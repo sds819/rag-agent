@@ -22,6 +22,7 @@ of the layer, and never changes the code of the layer.
 from __future__ import annotations
 
 import threading
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -181,7 +182,7 @@ class Model:
         usage = _usage(result.cost, result.tokens, self.priced, self.spec.model)
         return ranked, usage
 
-    def complete(self, messages: list[dict]) -> tuple[str, Usage]:
+    def complete(self, messages: list[dict[str, Any]]) -> tuple[str, Usage]:
         """The answer of the model, and what it cost."""
         gateway = ModelGateway(self._backend)
         text = self._call(gateway.complete, list(messages))
@@ -189,7 +190,7 @@ class Model:
         usage = _usage(gateway.total_cost, int(gateway.total_tokens), priced, self.spec.model)
         return str(text or ""), usage
 
-    def stream(self, messages: list[dict]):
+    def stream(self, messages: list[dict[str, Any]]) -> Iterator[str]:
         """The answer as it arrives: the pieces of the text."""
         gateway = ModelGateway(self._backend)
         for event in gateway.query_stream(list(messages)):

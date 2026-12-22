@@ -14,6 +14,7 @@ into its pairs of two characters here.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 WORDS = re.compile(r"[a-z0-9_]+", re.IGNORECASE)
 """A word of Latin letters or of digits. A hyphen separates words."""
@@ -34,6 +35,12 @@ def estimate(text: str) -> int:
     latin = sum(len(word) for word in WORDS.findall(text))
     cjk = sum(len(run) for run in CJK.findall(text))
     return max(1, round(latin / 4) + cjk)
+
+
+ESTIMATOR: Callable[[str], int] = estimate
+"""The one who counts the tokens. It may be replaced: the estimate is a guess,
+and a user with a real tokenizer may put it here. The cut of a document
+changes with it, so the fingerprint of the cut changes too."""
 
 
 def terms(text: str) -> list[str]:

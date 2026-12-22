@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from rag_agent.chunk import CHUNKER, Chunk, digest
+from rag_agent.chunk import CHUNKER, Chunk, digest, header_of
 from rag_agent.store import DEFAULT_COLLECTION, Store
 from rag_agent.tokenize import estimate, search_text
 
@@ -66,8 +66,9 @@ def migrate(
                     title=title,
                     token_count=estimate(body),
                     search_text=search_text(body),
-                    content_hash=digest(body),
+                    header=header_of(source, title),
                 )
+                chunk.content_hash = digest(chunk.embed_text)
                 store.add(document_id, chunk, _vector(vector, dims))
             store.commit()
         if pieces:

@@ -91,7 +91,7 @@ def candidates_by_role(registry: dict[str, Any] | None) -> dict[str, list[str]]:
     """Every entry of the registry that could do a role, the best one first."""
     found: dict[str, list[str]] = {role: [] for role in ROLES}
     for name in sorted(registry or {}):
-        mode = _mode_of(registry[name])
+        mode = _mode_of((registry or {})[name])
         if mode in ROLES:
             found[mode].append(name)
     return found

@@ -197,6 +197,19 @@ class Handler(BaseHTTPRequestHandler):
         return _page(self.token, question, answer, items, cost, self.language)
 
 
+class Server(ThreadingHTTPServer):
+    """The server that serves the page: it holds the settings of the page.
+
+    The settings belong to the server and not to the handler: two requests of
+    two threads share one page, and the page has one token.
+    """
+
+    token: str = ""
+    db: str = ""
+    language: str = "en"
+    collection: str = DEFAULT_COLLECTION
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8787,
@@ -205,7 +218,7 @@ def serve(
     collection: str = DEFAULT_COLLECTION,
 ) -> int:
     """The page is served until the user stops it."""
-    server = ThreadingHTTPServer((host, port), Handler)
+    server = Server((host, port), Handler)
     server.token = secrets.token_urlsafe(16)
     server.db = db
     server.language = language

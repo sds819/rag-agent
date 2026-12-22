@@ -104,8 +104,8 @@ def test_the_same_text_in_two_documents_is_embedded_once(tmp_path):
     indexer.add_text("a.md", "# A\n\nthe same words")
     indexer.add_text("b.md", "# B\n\nthe same words")
 
-    assert indexer.embedded == 1
-    assert indexer.reused == 1
+    assert indexer.embedded == 2
+    """The header is a part of the piece: the two documents are two places, so the two pieces are two."""
 
 
 def test_a_document_that_has_changed_is_written_again(tmp_path):
@@ -142,15 +142,18 @@ def test_many_documents_are_embedded_in_one_batch(tmp_path):
 
     assert count == 2
     assert len(embedder.calls) == 1
-    assert embedder.calls[0] == ["the first words", "the second words"]
+    assert embedder.calls[0] == [
+        "[《a》 > A]\n\nthe first words",
+        "[《b》 > B]\n\nthe second words",
+    ]
 
 
-def test_the_same_text_in_two_documents_of_one_batch_is_embedded_once(tmp_path):
-    """The second document takes the vector of the first: the words are paid for once."""
+def test_the_same_piece_of_one_batch_is_embedded_once(tmp_path):
+    """The second piece takes the vector of the first: the words are paid for once."""
     store = Store(tmp_path / "index.db")
     indexer = Indexer(store, FakeEmbedder())
 
-    indexer.add_batch([("a.md", "# A\n\nthe same words"), ("b.md", "# B\n\nthe same words")])
+    indexer.add_batch([("a.md", "# A\n\nthe same words\n\n# A\n\nthe same words")])
 
     assert indexer.embedded == 1
     assert indexer.reused == 1

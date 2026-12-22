@@ -135,3 +135,45 @@ def test_two_collections_live_side_by_side(tmp_path):
 
     assert one.count() == 1
     assert other.count() == 0
+
+
+def test_a_parent_is_not_a_piece_of_its_own(store):
+    """The parent is the context of the pieces; it is not found by itself."""
+    document_id = store.put_document("a.md", "hash")
+    parent_id = store.add(document_id, Chunk(source="a.md", ordinal=-1, text="the parent", title=""), [])
+    store.add(document_id, Chunk(source="a.md", ordinal=0, text="the child", title=""), [1.0, 0.0], parent_id)
+    store.commit()
+
+    assert store.count() == 1
+    assert store.search([1.0, 0.0], 5)[0][0].text == "the child"
+
+
+def test_the_text_of_the_parent_is_kept(store):
+    """A small piece finds the place; the big piece gives the context."""
+    document_id = store.put_document("a.md", "hash")
+    parent_id = store.add(document_id, Chunk(source="a.md", ordinal=-1, text="the parent", title=""), [])
+    child_id = store.add(
+        document_id, Chunk(source="a.md", ordinal=0, text="the child", title=""), [1.0, 0.0], parent_id
+    )
+    store.commit()
+
+    assert store.parent_text(child_id) == "the parent"
+
+
+def test_the_parents_are_not_found_by_their_words(store):
+    """The words of a parent are the words of its children: the children are the ones found."""
+    document_id = store.put_document("a.md", "hash")
+    parent_id = store.add(
+        document_id, Chunk(source="a.md", ordinal=-1, text="重排模型", title="", search_text="重排 模型"), []
+    )
+    store.add(
+        document_id,
+        Chunk(source="a.md", ordinal=0, text="the child", title="", search_text="重排 模型"),
+        [1.0, 0.0],
+        parent_id,
+    )
+    store.commit()
+
+    hits = store.search_bm25("重排", 5)
+
+    assert [hit[0].text for hit in hits] == ["the child"]

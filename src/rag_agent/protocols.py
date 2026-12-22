@@ -10,7 +10,7 @@ the money of such a call is unknown, not zero.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -66,5 +66,5 @@ class Reranker(Protocol):
 class Chatter(Protocol):
     """The model that writes the answer."""
 
-    def complete(self, messages: list[dict]) -> tuple[str, Usage]:
+    def complete(self, messages: list[dict[str, Any]]) -> tuple[str, Usage]:
         """The answer, and what it cost."""

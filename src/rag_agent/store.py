@@ -18,7 +18,7 @@ import sqlite3
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -135,6 +135,8 @@ class Row:
     ordinal: int
     title: str
     text: str
+    parent_id: int = 0
+    """The piece of the context this piece belongs to. Zero when it is one."""
 
 
 def unit(vector: Any) -> np.ndarray:
@@ -146,7 +148,15 @@ def unit(vector: Any) -> np.ndarray:
 
 def _row(row: Any) -> Row:
     """A row of the file, as a piece of the index."""
-    return Row(int(row[0]), int(row[1]), str(row[2]), int(row[3]), str(row[4]), str(row[5]))
+    return Row(
+        int(row[0]),
+        int(row[1]),
+        str(row[2]),
+        int(row[3]),
+        str(row[4]),
+        str(row[5]),
+        int(row[6]) if row[6] is not None else 0,
+    )
 
 
 class Store:
@@ -175,7 +185,8 @@ class Store:
 
     def collection_row(self) -> sqlite3.Row | None:
         """The row of the collection of this store, if it is there."""
-        return self.conn.execute("SELECT * FROM collection WHERE name = ?", (self.collection,)).fetchone()
+        row = self.conn.execute("SELECT * FROM collection WHERE name = ?", (self.collection,)).fetchone()
+        return cast("sqlite3.Row | None", row)
 
     def _write_collection(self, embedding_model: str, chunker: str) -> None:
         """The row of the collection is written down."""
@@ -243,9 +254,10 @@ class Store:
 
     def document(self, source: str) -> sqlite3.Row | None:
         """The document of a source, if it is in the index."""
-        return self.conn.execute(
+        row = self.conn.execute(
             "SELECT * FROM document WHERE collection = ? AND source = ?", (self.collection, source)
         ).fetchone()
+        return cast("sqlite3.Row | None", row)
 
     def put_document(
         self,
@@ -277,7 +289,7 @@ class Store:
                     stamp,
                 ),
             )
-            return int(cursor.lastrowid)
+            return int(cursor.lastrowid or 0)
         document_id = int(row["id"])
         self.conn.execute("DELETE FROM chunk WHERE document_id = ?", (document_id,))
         self.conn.execute(
@@ -308,16 +320,22 @@ class Store:
         """The documents of the index, with the number of their pieces."""
         rows = self.conn.execute(
             "SELECT d.source, COUNT(*) FROM chunk c JOIN document d ON d.id = c.document_id"
-            " WHERE d.collection = ? GROUP BY d.source ORDER BY d.source",
+            " WHERE d.collection = ? AND c.ordinal >= 0 GROUP BY d.source ORDER BY d.source",
             (self.collection,),
         ).fetchall()
         return [{"source": str(row[0]), "chunks": int(row[1])} for row in rows]
 
     def count(self) -> int:
-        """How many pieces the index holds."""
+        """How many pieces the index holds.
+
+        The parents are not counted: a parent is the context of a piece, not a
+        piece of its own. The parents are numbered backwards, and a piece that
+        is found is numbered from zero.
+        """
         return int(
             self.conn.execute(
-                "SELECT COUNT(*) FROM chunk c JOIN document d ON d.id = c.document_id WHERE d.collection = ?",
+                "SELECT COUNT(*) FROM chunk c JOIN document d ON d.id = c.document_id"
+                " WHERE d.collection = ? AND c.ordinal >= 0",
                 (self.collection,),
             ).fetchone()[0]
         )
@@ -325,22 +343,28 @@ class Store:
     def dims(self) -> int:
         """The width of the vectors of the index. Zero when the index is empty."""
         row = self.conn.execute(
-            "SELECT c.dims FROM chunk c JOIN document d ON d.id = c.document_id WHERE d.collection = ? LIMIT 1",
+            "SELECT c.dims FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND c.dims > 0 LIMIT 1",
             (self.collection,),
         ).fetchone()
         return int(row[0]) if row else 0
 
     # ---- the pieces ----
 
-    def add(self, document_id: int, chunk: Chunk, vector: Any) -> int:
-        """A piece of a document, and the vector of it."""
+    def add(self, document_id: int, chunk: Chunk, vector: Any, parent_id: int = 0) -> int:
+        """A piece of a document, and the vector of it.
+
+        A parent has no vector of its own: it is the context of the pieces that
+        find it, and it is found through them.
+        """
         value = unit(vector).astype(np.float32)
         cursor = self.conn.execute(
-            "INSERT INTO chunk (document_id, ordinal, title, text, search_text, token_count, content_hash, vector, dims)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO chunk (document_id, ordinal, parent_id, title, text, search_text, token_count, content_hash, vector, dims)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 int(document_id),
                 int(chunk.ordinal),
+                int(parent_id) or None,
                 chunk.title,
                 chunk.text,
                 chunk.search_text,
@@ -350,7 +374,15 @@ class Store:
                 int(value.size),
             ),
         )
-        return int(cursor.lastrowid)
+        return int(cursor.lastrowid or 0)
+
+    def parent_text(self, chunk_id: int) -> str:
+        """The text of the piece of context a piece belongs to."""
+        row = self.conn.execute(
+            "SELECT p.text FROM chunk c JOIN chunk p ON p.id = c.parent_id WHERE c.id = ?",
+            (int(chunk_id),),
+        ).fetchone()
+        return str(row[0]) if row else ""
 
     def search(self, vector: Any, k: int) -> list[tuple[Row, float]]:
         """The pieces that are the closest to a vector: the best first.
@@ -363,14 +395,14 @@ class Store:
         """
         query = unit(vector)
         rows = self.conn.execute(
-            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.vector"
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, c.vector"
             " FROM chunk c JOIN document d ON d.id = c.document_id"
             " WHERE c.dims = ? AND d.collection = ?",
             (int(query.size), self.collection),
         ).fetchall()
         if not rows:
             return []
-        matrix = np.frombuffer(b"".join(row[6] for row in rows), dtype=np.float32).reshape(len(rows), -1)
+        matrix = np.frombuffer(b"".join(row[7] for row in rows), dtype=np.float32).reshape(len(rows), -1)
         scores = matrix @ query
         order = np.argsort(-scores, kind="stable")[: int(k)]
         return [(_row(rows[int(at)]), float(scores[int(at)])) for at in order]
@@ -379,20 +411,21 @@ class Store:
         """The pieces that hold the words of the question.
 
         The words of the question are cut the way the words of the documents
-        were cut, or a question in Chinese would find nothing.
+        were cut, or a question in Chinese would find nothing. The parents are
+        left out: they are the context, not the pieces.
         """
         asked = search_query(query)
         if not asked:
             return []
         rows = self.conn.execute(
-            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, bm25(chunk_fts)"
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, bm25(chunk_fts)"
             " FROM chunk_fts JOIN chunk c ON c.id = chunk_fts.rowid"
             " JOIN document d ON d.id = c.document_id"
-            " WHERE chunk_fts MATCH ? AND d.collection = ?"
+            " WHERE chunk_fts MATCH ? AND d.collection = ? AND c.ordinal >= 0"
             " ORDER BY bm25(chunk_fts) LIMIT ?",
             (asked, self.collection, int(k)),
         ).fetchall()
-        return [(_row(row), -float(row[6])) for row in rows]
+        return [(_row(row), -float(row[7])) for row in rows]
 
     # ---- the cache of the embeddings ----
 

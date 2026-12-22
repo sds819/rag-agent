@@ -14,7 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from rag_agent.chunk import Chunk, chunk_text, digest
+from rag_agent.chunk import Chunk, Piece, chunk_document, digest
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 
@@ -33,7 +33,7 @@ def _hidden(path: Path) -> bool:
     return any(part.startswith(".") and part not in (".", "..") for part in path.parts)
 
 
-def _item(item: tuple) -> tuple[str, str, float, int]:
+def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int]:
     """A text to be indexed: a source, the text, and what is known of the file."""
     if len(item) == 4:
         return str(item[0]), str(item[1]), float(item[2]), int(item[3])
@@ -111,7 +111,7 @@ class Indexer:
         """A text goes into the index. The answer is how many pieces it became."""
         return self.add_batch([(source, text, mtime, size)])
 
-    def add_batch(self, items: list[tuple]) -> int:
+    def add_batch(self, items: list[tuple[Any, ...]]) -> int:
         """Many texts go in at once, and the model is asked in batches.
 
         The pieces of the documents of one group are embedded together: the
@@ -120,7 +120,7 @@ class Indexer:
         one is taken from the first.
         """
         self.store.bind(self.embedding_model, self.chunker)
-        group: list[tuple[str, str, float, int, list[Chunk]]] = []
+        group: list[tuple[str, str, float, int, list[Piece]]] = []
         pending = 0
         count = 0
         for item in items:
@@ -131,9 +131,9 @@ class Indexer:
                 """The document has not changed: it is not embedded again."""
                 self.skipped += 1
                 continue
-            chunks = chunk_text(text, source)
-            group.append((source, fingerprint, mtime, size, chunks))
-            pending += len(chunks)
+            pieces = chunk_document(text, source)
+            group.append((source, fingerprint, mtime, size, pieces))
+            pending += sum(len(piece.children) for piece in pieces)
             if pending >= GROUP:
                 count += self._write(group)
                 group = []
@@ -150,18 +150,26 @@ class Indexer:
         """Many documents of the disk go into the index, and the model is asked once."""
         return self.add_batch([_read(path) for path in paths])
 
-    def _write(self, group: list[tuple[str, str, float, int, list[Chunk]]]) -> int:
-        """The pieces of a group are embedded, and the documents are written."""
-        chunks = [chunk for _, _, _, _, pieces in group for chunk in pieces]
-        vectors = self._vectors(chunks)
+    def _write(self, group: list[tuple[str, str, float, int, list[Piece]]]) -> int:
+        """The pieces of a group are embedded, and the documents are written.
+
+        The parents are written with their children, and they have no vector
+        of their own: a parent is the context of a piece, and it is found
+        through the pieces that point at it.
+        """
+        children = [child for _, _, _, _, pieces in group for piece in pieces for child in piece.children]
+        vectors = self._vectors(children)
         count = 0
         at = 0
         for source, fingerprint, mtime, size, pieces in group:
             document_id = self.store.put_document(source, fingerprint, mtime, size)
-            for chunk, vector in zip(pieces, vectors[at : at + len(pieces)], strict=False):
-                self.store.add(document_id, chunk, vector)
-            at += len(pieces)
-            count += len(pieces)
+            for piece in pieces:
+                parent_id = self.store.add(document_id, piece.parent, [])
+                for child in piece.children:
+                    vector = vectors[at] if at < len(vectors) else []
+                    self.store.add(document_id, child, vector, parent_id)
+                    at += 1
+                    count += 1
         self.store.commit()
         if vectors:
             self.store.set_dims(len(vectors[0]))
@@ -190,7 +198,7 @@ class Indexer:
             self.reused += len(indices)
         for start in range(0, len(missing), self.batch):
             group = missing[start : start + self.batch]
-            texts = [chunks[groups[fingerprint][0]].text for fingerprint in group]
+            texts = [chunks[groups[fingerprint][0]].embed_text for fingerprint in group]
             found, usage = self.embedder.embed(texts)
             self.usage = self.usage + usage
             self.embedded += len(group)
