@@ -20,7 +20,7 @@ from urllib.parse import parse_qs
 
 from rag_agent import compat, config, words
 from rag_agent.agent import RagAgent
-from rag_agent.models import MissingModelError, Models
+from rag_agent.models import MissingModelError, Models, ModelTimeout
 from rag_agent.retrieve import Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store
 
@@ -173,7 +173,11 @@ class Handler(BaseHTTPRequestHandler):
                     "",
                 )
             retriever = Retriever(store, embedder, models.reranker())
-            answer = RagAgent(retriever, models.chatter()).ask(question)
+            try:
+                answer = RagAgent(retriever, models.chatter()).ask(question)
+            except ModelTimeout:
+                """The model did not answer in time: the page says so, and does not wait."""
+                return f'<div class="empty">{_escape(words.text("model_timeout", self.language))}</div>', "", ""
         pieces = "".join(
             f"<li>[{_escape(passage.identifier)}] {_escape(passage.where())} — {passage.score:.3f}</li>"
             for passage in answer.passages
@@ -197,6 +201,7 @@ class Handler(BaseHTTPRequestHandler):
             cost = (
                 f"{words.text('cost_unknown', self.language)}   {words.text('tokens', self.language)}: {answer.tokens}"
             )
+        cost += f"   {words.text('latency', self.language)}: {answer.latency_ms} ms"
         return body, f'<ul class="pieces">{pieces}</ul>', f'<div class="cost">{_escape(cost)}</div>'
 
     def _render(self, question: str, answer: str, sources: str, cost: str = "") -> str:

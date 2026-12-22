@@ -18,6 +18,7 @@ ranking is degraded.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
@@ -151,10 +152,23 @@ class Retriever:
         """What the embedding of the question cost."""
         self.rerank_usage = Usage()
         """What the reranking cost. Nothing when there is no reranker."""
+        self.search_ms = 0.0
+        """How long the two roads and the fusion took."""
         self.degraded: list[str] = []
         """The words of what the search could not do. The answer says them."""
         self.flagged: list[str] = []
         """The names of the pieces that tried to speak for themselves."""
+
+    def reset(self) -> None:
+        """The counters of the search start from nothing again.
+
+        One question may take the search more than once, so the counters are
+        cleared when the question starts and not when a search starts: the
+        money of the search belongs to the question.
+        """
+        self.embed_usage = Usage()
+        self.rerank_usage = Usage()
+        self.search_ms = 0.0
 
     def retrieve(self, question: str) -> list[Passage]:
         """The pieces that may answer the question: the best first."""
@@ -166,6 +180,7 @@ class Retriever:
         self.embed_usage = self.embed_usage + usage
         if not vectors:
             return []
+        started = time.perf_counter()
         dense = self._penalize(self.store.search(vectors[0], self.top_k, self.sources, self.metadata, self.fresh_after))
         sparse = self._penalize(
             self.store.search_bm25(question, self.top_k, self.sources, self.metadata, self.fresh_after)
@@ -183,6 +198,7 @@ class Retriever:
             pieces[key] = replace(piece, fused_score=score)
         confidence = max(scores.values()) / ceiling if ceiling else 0.0
         wide = _order(sorted(pieces.values(), key=lambda piece: -piece.fused_score))[: self.top_k]
+        self.search_ms += (time.perf_counter() - started) * 1000.0
         if self.reranker is not None:
             if not self.conditional or confidence < self.trigger:
                 wide = self._rerank(question, wide)

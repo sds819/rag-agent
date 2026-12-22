@@ -18,7 +18,7 @@ import re
 import sqlite3
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
 
@@ -169,6 +169,36 @@ class Row:
     """When the library read the document of the piece."""
 
 
+@dataclass
+class Run:
+    """One answer of the agent, as it is written down.
+
+    The money of a run is `None` when a model of it has no price: the money
+    is unknown, not zero. The tokens are always there — tokens are
+    comparable, money is not.
+    """
+
+    trace: str
+    """The name of the run: the same name is in the log and in the answer."""
+    question: str
+    """The question that was asked."""
+    started_at: float
+    """When the run began."""
+    latency_ms: int = 0
+    """How long the whole run took."""
+    tokens: int = 0
+    cost: float | None = None
+    priced: bool = True
+    route: str = ""
+    """The road the question took: single, loop or abstain."""
+    stages: dict[str, Any] = field(default_factory=dict)
+    """What each stage cost and how long it took."""
+    manifest: dict[str, Any] = field(default_factory=dict)
+    """What went into the context, and what was left out."""
+    citations: list[dict[str, Any]] = field(default_factory=list)
+    """The names the answer gave, and what is behind each of them."""
+
+
 def unit(vector: Any) -> np.ndarray:
     """The vector as a unit vector. The cosine is then the dot."""
     array = np.asarray(vector, dtype=np.float32)
@@ -188,6 +218,21 @@ def _row(row: Any) -> Row:
         int(row[6]) if row[6] is not None else 0,
         float(row[7]) if len(row) > 7 and row[7] is not None else 0.0,
     )
+
+
+def _plain(value: Any, empty: Any) -> Any:
+    """A column of JSON, as a plain thing.
+
+    A column that cannot be read is the empty thing and not an error: a run
+    that was written badly must not stop the history from being read.
+    """
+    if isinstance(value, type(empty)):
+        return value
+    try:
+        out = json.loads(str(value or ""))
+    except (TypeError, ValueError):
+        return empty
+    return out if isinstance(out, type(empty)) else empty
 
 
 class Store:
@@ -613,3 +658,57 @@ class Store:
         names = {identifier(str(row[0]), int(row[1]), self.collection) for row in rows}
         self._identifier_cache = (count, names)
         return names
+
+    def write_run(self, run: Run) -> int:
+        """The record of one answer is written down.
+
+        The run table is the history of the agent: which question was asked,
+        which road it took, how long it took, what it cost and what it said.
+        The money of a run is written as it is: `None` when it is unknown.
+        """
+        cursor = self.conn.execute(
+            "INSERT INTO run (trace, collection, question, started_at, latency_ms, tokens,"
+            " cost, priced, route, stages, manifest, citations)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                run.trace,
+                self.collection,
+                run.question,
+                float(run.started_at),
+                int(run.latency_ms),
+                int(run.tokens),
+                None if run.cost is None else float(run.cost),
+                1 if run.priced else 0,
+                run.route,
+                json.dumps(run.stages, ensure_ascii=False),
+                json.dumps(run.manifest, ensure_ascii=False),
+                json.dumps(run.citations, ensure_ascii=False),
+            ),
+        )
+        self.conn.commit()
+        return int(cursor.lastrowid or 0)
+
+    def runs(self, limit: int = 20) -> list[Run]:
+        """The last answers of the agent, the newest first."""
+        rows = self.conn.execute(
+            "SELECT trace, question, started_at, latency_ms, tokens, cost, priced, route,"
+            " stages, manifest, citations FROM run WHERE collection = ? ORDER BY id DESC LIMIT ?",
+            (self.collection, int(limit)),
+        ).fetchall()
+        return [self._run(row) for row in rows]
+
+    def _run(self, row: Any) -> Run:
+        """A row of the history, as a run."""
+        return Run(
+            trace=str(row[0]),
+            question=str(row[1]),
+            started_at=float(row[2]),
+            latency_ms=int(row[3]),
+            tokens=int(row[4]),
+            cost=None if row[5] is None else float(row[5]),
+            priced=bool(row[6]),
+            route=str(row[7]),
+            stages=_plain(row[8], {}),
+            manifest=_plain(row[9], {}),
+            citations=_plain(row[10], []),
+        )

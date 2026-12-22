@@ -15,17 +15,19 @@ never given to the model is written down as such, and not as a fact.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
 
 from rag_agent import citations as cite
-from rag_agent import context, tools, words
+from rag_agent import context, observe, tools, words
 from rag_agent import loop as agentloop
 from rag_agent import route as routing
 from rag_agent.protocols import Usage
 from rag_agent.retrieve import Passage, Retriever
+from rag_agent.store import Run
 
 SYSTEM = """You are the assistant of a library. You answer with the passages you are given.
 
@@ -73,6 +75,12 @@ class Answer:
     """The rule that sent the question that way."""
     steps: list[agentloop.Step] = field(default_factory=list)
     """What the loop did, when the loop took the road."""
+    trace: str = ""
+    """The name of this run: the same name is in the log and in the history."""
+    latency_ms: int = 0
+    """How long the whole answer took, in milliseconds."""
+    timings: dict[str, float] = field(default_factory=dict)
+    """How long each stage took, in milliseconds: embed, search, rerank, gen."""
 
     def sources(self) -> list[str]:
         """The places the answer came from."""
@@ -248,13 +256,90 @@ class RagAgent:
         question is answered by one search, a question that compares two
         things goes into the loop, and a question that says nothing is not
         answered at all.
+
+        The run is measured and written down: how long each stage took, what
+        it cost, and what the answer was made of.
         """
+        started = time.perf_counter()
+        epoch = time.time()
+        """The clock of the wall is for the history; the other one is for the duration."""
+        reset = getattr(self.retriever, "reset", None)
+        if callable(reset):
+            """The counters of the search belong to the question, not to a search."""
+            reset()
         road = routing.classify(question)
+        trace = observe.name_of(f"{question}|{started}")
+        observe.log(
+            "run.start",
+            trace=trace,
+            route=road.name,
+            reason=road.reason,
+            question=observe.name_of(question),
+            length=len(question or ""),
+        )
         if road.name == routing.ABSTAIN:
-            return self._nothing(question, road)
-        if road.name == routing.LOOP:
-            return self._walk(question, road)
-        return self._once(question, road)
+            answer = self._nothing(question, road)
+        elif road.name == routing.LOOP:
+            answer = self._walk(question, road)
+        else:
+            answer = self._once(question, road)
+        answer.trace = trace
+        answer.latency_ms = int((time.perf_counter() - started) * 1000.0)
+        answer.timings = self._timings(answer)
+        answer.timings["total"] = float(answer.latency_ms)
+        self._record(answer, question, epoch)
+        observe.log(
+            "run.end",
+            trace=trace,
+            route=answer.route,
+            ms=answer.latency_ms,
+            tokens=answer.tokens,
+            cost="unknown" if not answer.priced else f"{answer.cost or 0.0:.6f}",
+            pieces=len(answer.passages),
+        )
+        return answer
+
+    def _timings(self, answer: Answer) -> dict[str, float]:
+        """How long each stage of the answer took, in milliseconds."""
+        stages = answer.stages
+        return {
+            "embed": float(stages["embed"].ms) if "embed" in stages else 0.0,
+            "search": float(getattr(self.retriever, "search_ms", 0.0) or 0.0),
+            "rerank": float(stages["rerank"].ms) if "rerank" in stages else 0.0,
+            "gen": float(stages["chat"].ms) if "chat" in stages else 0.0,
+        }
+
+    def _record(self, answer: Answer, question: str, epoch: float) -> None:
+        """The run of this answer is written down, if there is an index to write it in.
+
+        The history is a convenience and not a duty: an index that cannot be
+        written is not a reason to fail the answer.
+        """
+        store = _store_of(self.retriever)
+        if store is None:
+            return
+        try:
+            store.write_run(
+                Run(
+                    trace=answer.trace,
+                    question=question,
+                    started_at=epoch,
+                    latency_ms=answer.latency_ms,
+                    tokens=answer.tokens,
+                    cost=answer.cost,
+                    priced=answer.priced,
+                    route=answer.route,
+                    stages={
+                        name: {"tokens": usage.tokens, "cost": usage.cost, "ms": usage.ms, "model": usage.model}
+                        for name, usage in answer.stages.items()
+                    }
+                    | {"timings": answer.timings},
+                    manifest=answer.manifest.as_dict(),
+                    citations=[citation.as_dict() for citation in answer.citations],
+                )
+            )
+        except Exception:  # noqa: BLE001 - a history that cannot be written is not a reason to fail
+            observe.log("run.unwritten", trace=answer.trace)
 
     def _once(self, question: str, road: routing.Route) -> Answer:
         """The answer of a question that one search answers."""

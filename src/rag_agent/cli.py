@@ -10,12 +10,13 @@ rag-agent migrate            bring an index of the old shape into a new one
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timezone
 from typing import Any
 
 from rag_agent import compat, config, index, migrate, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
-from rag_agent.models import MissingModelError, Models
+from rag_agent.models import MissingModelError, Models, ModelTimeout
 from rag_agent.retrieve import TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store
 
@@ -51,6 +52,11 @@ def _parser() -> argparse.ArgumentParser:
     move.add_argument("--from", dest="old", required=True, help="the index of the old shape")
     move.add_argument("--db", default="", help="the file of the new index")
     move.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+
+    history = sub.add_parser("runs", help=words.text("runs"))
+    history.add_argument("--db", default="", help="the file of the index")
+    history.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+    history.add_argument("--limit", type=int, default=20, help="how many runs are shown")
 
     return parser
 
@@ -108,7 +114,13 @@ def _ask(args: Any, language: str) -> int:
         models.reranker(),
         top_n=args.top_n or TOP_N,
     )
-    answer = RagAgent(retriever, models.chatter()).ask(args.question)
+    try:
+        answer = RagAgent(retriever, models.chatter()).ask(args.question)
+    except ModelTimeout:
+        """The model did not answer in time: the user is not kept waiting."""
+        store.close()
+        print(words.text("model_timeout", language))
+        return 3
     store.close()
     print(answer.text)
     print()
@@ -158,6 +170,27 @@ def _migrate(args: Any, language: str) -> int:
     return 0
 
 
+def _runs(args: Any, language: str) -> int:
+    """The history of the answers of the agent.
+
+    The history says which question was slow, which one was dear and which
+    one cited a piece that was not there.
+    """
+    store = _store(args.db, args.collection)
+    history = store.runs(args.limit)
+    store.close()
+    print(words.text("run_history", language))
+    for run in history:
+        when = datetime.fromtimestamp(run.started_at, tz=timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        money = words.text("cost_unknown", language) if not run.priced else f"{run.cost or 0.0:.6f}"
+        invalid = sum(1 for citation in run.citations if not citation.get("valid"))
+        print(
+            f"  {when}  {run.route:<8} {run.latency_ms:>7} ms  {run.tokens:>7} tokens  "
+            f"{money}  {words.text('invalid', language)}: {invalid}"
+        )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """The command of the agent."""
     parser = _parser()
@@ -171,6 +204,8 @@ def main(argv: list[str] | None = None) -> int:
         return _models_command(language)
     if args.command == "migrate":
         return _migrate(args, language)
+    if args.command == "runs":
+        return _runs(args, language)
     if args.command == "web":
         from rag_agent import web
 

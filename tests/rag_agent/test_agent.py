@@ -1,5 +1,7 @@
 """The agent: the prompt, the answer, and what the answer cost."""
 
+import json
+
 import pytest
 
 from rag_agent.agent import Answer, RagAgent, prompt
@@ -33,6 +35,12 @@ class _Costly(_Fixed):
         super().__init__()
         self.embed_usage = Usage(cost=0.01, tokens=100)
         self.rerank_usage = Usage(cost=0.02, tokens=50)
+
+    def retrieve(self, question):
+        """The search spends what it spends, every time it is asked."""
+        self.embed_usage = Usage(cost=0.01, tokens=100)
+        self.rerank_usage = Usage(cost=0.02, tokens=50)
+        return _passages()
 
 
 class _Conflicting(_Fixed):
@@ -305,3 +313,32 @@ def test_an_answer_that_nothing_backs_at_all_abstains():
 
     assert answer.abstained is True
     assert "no_claim" in answer.degraded
+
+
+def test_the_answer_has_a_name():
+    """The name of the run is the same in the log, in the answer and in the history."""
+    answer = RagAgent(_Fixed(), FakeChatter()).ask("a question")
+
+    assert len(answer.trace) == 6
+    assert answer.trace.isalnum()
+
+
+def test_every_stage_of_the_answer_is_timed():
+    """The agent says how long each stage took: the slow one is the one to look at."""
+    answer = RagAgent(_Costly(), FakeChatter()).ask("a question")
+
+    assert set(answer.timings) == {"embed", "search", "rerank", "gen", "total"}
+    assert answer.timings["total"] == float(answer.latency_ms)
+    assert answer.latency_ms >= 0
+
+
+def test_the_log_says_that_the_run_began_and_ended(monkeypatch, capsys):
+    """The log is the account of the run: it opens and it closes."""
+    monkeypatch.setenv("RAG_AGENT_LOG", "json")
+
+    RagAgent(_Fixed(), FakeChatter()).ask("a question")
+
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    events = [json.loads(line)["event"] for line in lines]
+    assert "run.start" in events
+    assert "run.end" in events

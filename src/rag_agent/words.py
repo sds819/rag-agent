@@ -188,6 +188,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the question is empty",
         "zh": "问题是空的",
     },
+    "runs": {
+        "en": "runs: the history of the answers",
+        "zh": "runs：回答的历史",
+    },
+    "run_history": {
+        "en": "the answers of the agent, the newest first",
+        "zh": "代理的回答，最新的在前",
+    },
+    "invalid": {
+        "en": "invalid citations",
+        "zh": "无效引用",
+    },
+    "latency": {
+        "en": "latency",
+        "zh": "耗时",
+    },
 }
 
 

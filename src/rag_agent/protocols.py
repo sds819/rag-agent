@@ -22,9 +22,11 @@ class Usage:
     tokens: int = 0
     priced: bool = True
     model: str = ""
+    ms: float = 0.0
+    """How long the call took. The layer does not say, so the agent measures it."""
 
     def __add__(self, other: Usage) -> Usage:
-        """Two calls, added: the money and the tokens of both."""
+        """Two calls, added: the money, the tokens and the time of both."""
         priced = self.priced and other.priced
         if not priced:
             cost = None
@@ -35,6 +37,7 @@ class Usage:
             tokens=self.tokens + other.tokens,
             priced=priced,
             model=self.model or other.model,
+            ms=self.ms + other.ms,
         )
 
 

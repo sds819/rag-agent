@@ -22,6 +22,7 @@ of the layer, and never changes the code of the layer.
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
@@ -124,9 +125,9 @@ def _batches(texts: list[str], size: int) -> list[list[str]]:
     return [texts[start : start + size] for start in range(0, len(texts), size)]
 
 
-def _usage(cost: float | None, tokens: int, priced: bool, model: str) -> Usage:
+def _usage(cost: float | None, tokens: int, priced: bool, model: str, ms: float = 0.0) -> Usage:
     """What a call used. A model without a price says the money is unknown."""
-    return Usage(cost=cost if priced else None, tokens=tokens, priced=priced, model=model)
+    return Usage(cost=cost if priced else None, tokens=tokens, priced=priced, model=model, ms=ms)
 
 
 def _too_many(error: Exception) -> bool:
@@ -188,6 +189,7 @@ class Model:
         half of it: the layer does not know the limit of the model, and the
         agent finds it out the hard way — once, and then it remembers it.
         """
+        started = time.perf_counter()
         try:
             result = self._call(self._backend.embed, group)
         except Exception as error:
@@ -198,23 +200,28 @@ class Model:
             first, spent = self._embed_group(group[:half])
             second, more = self._embed_group(group[half:])
             return first + second, spent + more
-        return list(result.vectors), _usage(result.cost, result.tokens, self.priced, self.spec.model)
+        elapsed = (time.perf_counter() - started) * 1000.0
+        return list(result.vectors), _usage(result.cost, result.tokens, self.priced, self.spec.model, elapsed)
 
     def rerank(self, query: str, documents: list[str]) -> tuple[list[Ranked], Usage]:
         """The documents, the best first."""
         if not documents:
             return [], _usage(0.0, 0, self.priced, self.spec.model)
+        started = time.perf_counter()
         result = self._call(self._backend.rerank, query, list(documents))
+        elapsed = (time.perf_counter() - started) * 1000.0
         ranked = [Ranked(index=int(item.index), score=float(item.score)) for item in result.results]
-        usage = _usage(result.cost, result.tokens, self.priced, self.spec.model)
+        usage = _usage(result.cost, result.tokens, self.priced, self.spec.model, elapsed)
         return ranked, usage
 
     def complete(self, messages: list[dict[str, Any]]) -> tuple[str, Usage]:
         """The answer of the model, and what it cost."""
         gateway = ModelGateway(self._backend)
+        started = time.perf_counter()
         text = self._call(gateway.complete, list(messages))
+        elapsed = (time.perf_counter() - started) * 1000.0
         priced = bool(gateway.priced)
-        usage = _usage(gateway.total_cost, int(gateway.total_tokens), priced, self.spec.model)
+        usage = _usage(gateway.total_cost, int(gateway.total_tokens), priced, self.spec.model, elapsed)
         return str(text or ""), usage
 
     def stream(self, messages: list[dict[str, Any]]) -> Iterator[str]:
