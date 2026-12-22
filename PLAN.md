@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：v0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：v0.6.0（493 个测试通过）——M4–M20 全部落地
+- 现在：v0.6.0（495 个测试通过）——M4–M20 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -822,7 +822,7 @@ uv run mypy src          # M6 起加入
 文件里带着裁判的答案，`--rescore` 能把这一列重算出来；裁判不回答时这一列是
 "未知"，不是 0。
 
-**状态：已完成**（2026-12-23，493 个测试通过）。落地产物：`faithful.py`（新）、
+**状态：已完成**（2026-12-23，495 个测试通过）。落地产物：`faithful.py`（新）、
 `evalrun.py`（`judge=` 参数与 `_judged`）、`evaluate.py`（`faithful` / `unfaithful` /
 `judge_cost` / `judge_tokens` / `judge_failed`）、`compat.py`（`judge_model`）、
 `config.py`（`judge`）、`cli.py`（`--faithful`、`config set judge`）、
@@ -870,7 +870,7 @@ DESIGN §13.6 第 11 条。这一轮**没有覆盖基线**：基线是不请裁�
 **验收**：层报 `ValueError("the layer says no")` 时，命令打印"模型没有回答：…"并
 退出 6；页面上是一句话，不是一摞栈；`pytest.raises` 依然能拿到原始的异常。
 
-**状态：已完成**（2026-12-23，493 个测试通过）。落地产物：`compat.py`
+**状态：已完成**（2026-12-23，495 个测试通过）。落地产物：`compat.py`
 （`ModelFailure` / `_guarded` / `_failure`）、`models.py`（转出这个名字）、
 `cli.py`（`_ask` / `_ingest` / `_eval` / `_eval_compare` 接住它，退出码 6）、
 `web.py`（页面上的一句话）、`words.py`（`model_failed`）、
