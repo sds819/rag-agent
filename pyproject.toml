@@ -37,7 +37,7 @@ dependencies = [
     "model-access>=0.10",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
     "pytest>=8.0",
     "ruff",
