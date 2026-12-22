@@ -116,6 +116,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "web: the page that asks",
         "zh": "web：提问的页面",
     },
+    "collection": {
+        "en": "the collection of the index",
+        "zh": "索引里的集合",
+    },
+    "embedded": {
+        "en": "embedded {embedded} pieces, {reused} taken from the cache, {skipped} left alone",
+        "zh": "新嵌入 {embedded} 块，{reused} 块来自缓存，{skipped} 篇没有变化",
+    },
+    "migrate": {
+        "en": "migrate: bring an index of the old shape into a new one",
+        "zh": "migrate：把旧形状的索引搬进新的索引",
+    },
+    "migrated": {
+        "en": "migrated {pieces} pieces, with their vectors",
+        "zh": "已迁移 {pieces} 块，向量一并带过",
+    },
 }
 
 

@@ -22,7 +22,7 @@ from rag_agent import compat, config, words
 from rag_agent.agent import RagAgent
 from rag_agent.models import MissingModelError, Models
 from rag_agent.retrieve import Retriever
-from rag_agent.store import Store
+from rag_agent.store import DEFAULT_COLLECTION, Store
 
 MAX_BODY = 1 << 20
 """How many bytes a request may bring. A question is not a file."""
@@ -103,6 +103,11 @@ class Handler(BaseHTTPRequestHandler):
         """The language of the words of the page."""
         return str(getattr(self.server, "language", "en"))
 
+    @property
+    def collection(self) -> str:
+        """The collection of the index the page reads."""
+        return str(getattr(self.server, "collection", DEFAULT_COLLECTION))
+
     def _refuse(self) -> None:
         """The request is not from this machine: it is refused."""
         self.send_response(403)
@@ -154,7 +159,7 @@ class Handler(BaseHTTPRequestHandler):
         """The answer of a question, with the pieces behind it and what it cost."""
         if not question:
             return "", "", ""
-        with closing(Store(self.db or config.index_path())) as store:
+        with closing(Store(self.db or config.index_path(), self.collection)) as store:
             if not store.count():
                 return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
             roles = config.roles(compat.registry())
@@ -183,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _render(self, question: str, answer: str, sources: str, cost: str = "") -> str:
         """The page, with the documents of the index below it."""
-        with closing(Store(self.db or config.index_path())) as store:
+        with closing(Store(self.db or config.index_path(), self.collection)) as store:
             rows = store.sources()
         if rows:
             items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
@@ -192,12 +197,19 @@ class Handler(BaseHTTPRequestHandler):
         return _page(self.token, question, answer, items, cost, self.language)
 
 
-def serve(host: str = "127.0.0.1", port: int = 8787, db: str = "", language: str = "en") -> int:
+def serve(
+    host: str = "127.0.0.1",
+    port: int = 8787,
+    db: str = "",
+    language: str = "en",
+    collection: str = DEFAULT_COLLECTION,
+) -> int:
     """The page is served until the user stops it."""
     server = ThreadingHTTPServer((host, port), Handler)
     server.token = secrets.token_urlsafe(16)
     server.db = db
     server.language = language
+    server.collection = collection
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
     try:
         server.serve_forever()

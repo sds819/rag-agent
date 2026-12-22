@@ -4,6 +4,7 @@ rag-agent ingest PATH...     read documents into the index
 rag-agent ask QUESTION       answer a question with the documents
 rag-agent models             the models of the roles
 rag-agent web                the page that asks
+rag-agent migrate            bring an index of the old shape into a new one
 """
 
 from __future__ import annotations
@@ -11,11 +12,12 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from rag_agent import compat, config, index, words
+from rag_agent import compat, config, index, migrate, words
 from rag_agent.agent import RagAgent
+from rag_agent.chunk import CHUNKER
 from rag_agent.models import MissingModelError, Models
 from rag_agent.retrieve import Retriever
-from rag_agent.store import Store
+from rag_agent.store import DEFAULT_COLLECTION, Store
 
 DEFAULT_PORT = 8787
 
@@ -29,10 +31,12 @@ def _parser() -> argparse.ArgumentParser:
     ingest = sub.add_parser("ingest", help=words.text("ingest"))
     ingest.add_argument("paths", nargs="+", help="the documents, or the directories of them")
     ingest.add_argument("--db", default="", help="the file of the index")
+    ingest.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
 
     ask = sub.add_parser("ask", help=words.text("ask"))
     ask.add_argument("question", help=words.text("question"))
     ask.add_argument("--db", default="", help="the file of the index")
+    ask.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
     ask.add_argument("--top-n", type=int, default=0, help="how many pieces go into the answer")
 
     sub.add_parser("models", help=words.text("models"))
@@ -41,13 +45,19 @@ def _parser() -> argparse.ArgumentParser:
     web.add_argument("--host", default="127.0.0.1", help="the address of the page")
     web.add_argument("--port", type=int, default=DEFAULT_PORT, help="the port of the page")
     web.add_argument("--db", default="", help="the file of the index")
+    web.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+
+    move = sub.add_parser("migrate", help=words.text("migrate"))
+    move.add_argument("--from", dest="old", required=True, help="the index of the old shape")
+    move.add_argument("--db", default="", help="the file of the new index")
+    move.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
 
     return parser
 
 
-def _store(given: str) -> Store:
+def _store(given: str, collection: str = DEFAULT_COLLECTION) -> Store:
     """The index: the file of the user, or the one that was given."""
-    return Store(given or config.index_path())
+    return Store(given or config.index_path(), collection)
 
 
 def _models() -> Models:
@@ -58,24 +68,29 @@ def _models() -> Models:
 
 def _ingest(args: Any, language: str) -> int:
     """The documents are read, and the index is written."""
-    store = _store(args.db)
+    store = _store(args.db, args.collection)
+    models = _models()
     try:
-        embedder = _models().embedder()
+        embedder = models.embedder()
     except MissingModelError:
         print(words.text("no_model", language).format(role="embedding"))
         return 2
-    indexer = index.Indexer(store, embedder)
+    indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER)
     files = index.documents(args.paths)
-    pieces = 0
-    for path in files:
-        pieces += indexer.add(path)
+    pieces = indexer.add_paths(files)
+    store.close()
     print(words.text("indexed", language).format(pieces=pieces, documents=len(files)))
+    print(
+        words.text("embedded", language).format(
+            embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
+        )
+    )
     return 0
 
 
 def _ask(args: Any, language: str) -> int:
     """The question is answered with the documents of the index."""
-    store = _store(args.db)
+    store = _store(args.db, args.collection)
     if not store.count():
         print(words.text("index_empty", language))
         return 1
@@ -92,6 +107,7 @@ def _ask(args: Any, language: str) -> int:
         top_n=args.top_n or 5,
     )
     answer = RagAgent(retriever, models.chatter()).ask(args.question)
+    store.close()
     print(answer.text)
     print()
     print(words.text("pieces_of", language))
@@ -124,6 +140,13 @@ def _models_command(language: str) -> int:
     return 0
 
 
+def _migrate(args: Any, language: str) -> int:
+    """An index of the old shape becomes an index of the new one."""
+    pieces = migrate.migrate(args.old, args.db or config.index_path(), args.collection)
+    print(words.text("migrated", language).format(pieces=pieces))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """The command of the agent."""
     parser = _parser()
@@ -135,10 +158,18 @@ def main(argv: list[str] | None = None) -> int:
         return _ask(args, language)
     if args.command == "models":
         return _models_command(language)
+    if args.command == "migrate":
+        return _migrate(args, language)
     if args.command == "web":
         from rag_agent import web
 
-        return web.serve(host=args.host, port=args.port, db=args.db, language=language)
+        return web.serve(
+            host=args.host,
+            port=args.port,
+            db=args.db,
+            language=language,
+            collection=args.collection,
+        )
     parser.print_help()
     return 0
 
