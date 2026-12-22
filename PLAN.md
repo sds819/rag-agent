@@ -129,11 +129,16 @@ uv run mypy src          # M6 起加入
 
 ## M6 · 切块 v3 与检索文本
 
+**状态：已完成**（2026-12-22，132 个测试通过）。落地产物：
+`chunk.py`（结构树 / 块 / 父子块 / 面包屑 / contextual header）、`tokenize.py`（可插拔的估算器）、
+`store.py`（父块与子块）、`index.py`（写父子块）、`migrate.py`（迁移的块也带头）、
+`pyproject.toml`（mypy 严格模式）、`tests/rag_agent/test_chunk.py`（重写）、`test_chunk_v3.py`（新）。
+
 **目标**：块以 token 计；块带结构与父块；中文能被 BM25 命中。
 
 | 任务 | 内容 |
 | --- | --- |
-| 6.1 `tokenize.py` | `estimate(text) -> int`（token 估算，可插拔）；`search_text(text) -> str`（拉丁词 + **CJK 二元组**，空格分隔） |
+| 6.1 `tokenize.py` | `estimate(text) -> int`（token 估算，可插拔：`tokenize.ESTIMATOR`）；`search_text(text) -> str`（拉丁词 + **CJK 二元组**，空格分隔） |
 | 6.2 同一函数 | 入库与查询用**同一个** `search_text` —— 写成一条测试守住 |
 | 6.3 token 级切块 | 子块 ~160 token（召回）、父块 ~800 token（上下文）、overlap ~40；字符数只作兜底 |
 | 6.4 结构感知 | 标题层级树（ATX/Setext/HTML）、段落、列表、代码块、表格；**代码块与表格整块不切** |
@@ -143,12 +148,23 @@ uv run mypy src          # M6 起加入
 | 6.8 mypy | `pyproject.toml` 加 mypy（`src` 严格）；CI 加一步 |
 
 **验收**（三条硬的）：
-- 2000 字中文 → 块 `token_count` 都在 160 附近（不是 800 字符）；
-- **一段中文资料写入后，FTS5 查"重排"能命中**（trigram 查不了二字词，见设计 §8）；
-- 代码块与表格未被切断。
+- 2000 字中文 → 块 `token_count` 都在 160 附近（不是 800 字符）；✓
+- **一段中文资料写入后，FTS5 查"重排"能命中**（trigram 查不了二字词，见设计 §8）；✓
+- 代码块与表格未被切断。✓
 
 **风险**：token 估算不准 → 估算器可插拔，先用启发式并在文档里写明是估算；
 父子块的自引用让删除与计数逻辑要多测。
+
+**实现的偏差**（记在这里）：
+
+1. **父子块在同一张表里**。子块 `ordinal ≥ 0`，父块 `ordinal < 0` 且**没有向量**
+   （`dims = 0`），所以父块不会出现在检索结果里；它在上下文里由子块带出来（M8）。
+   没有加列，schema 仍是 v3。
+2. **头进了哈希**。`content_hash` 是"头 + 正文"的指纹：同样的正文在不同的标题下
+   是两块，也是两个向量 —— 这正是 contextual header 的意思。
+   代价是"两篇文档里的同一段文字只嵌一次"这条不再成立（`test_index.py` 已改）。
+3. **CI 不存在**。这个仓库没有 CI 配置，所以 6.8 只落了 mypy 本身：
+   `uv run mypy` 是第五道门，写在 `PLAN.md` 顶部的门里。
 
 ---
 

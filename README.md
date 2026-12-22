@@ -35,13 +35,22 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 ## What it does
 
 - **cuts a document into pieces**: a heading opens a section, a paragraph is the
-  smallest piece, and a piece that is too long is cut again with an overlap
+  smallest piece, and a piece that is too long is cut again with an overlap —
+  and the cut is counted in **tokens**, not in characters, so a piece of Chinese
+  and a piece of English are worth the same
+- **keeps a child and a parent for every piece**: the child is about 160 tokens
+  and is the one the search finds; the parent is about 800 tokens and is the
+  context around it, and it is not searched at all
+- **knows where a piece came from**: every piece carries the path of the
+  headings above it ("Design > Storage > Vectors") and a header that says it;
+  the header is embedded **with** the piece, so the vector of a piece knows the
+  section it belongs to and not only its words
 - **keeps an index**: the pieces and their vectors, in one file of SQLite, with a
   full-text index of the words beside them — the Chinese of a piece becomes the
   pairs of two characters, so a question in Chinese finds it
 - **indexes only what changed**: the fingerprint of a document is in the index, so
-  a document that has not changed is not embedded again, and the same text is
-  embedded once however many documents hold it
+  a document that has not changed is not embedded again, and a piece that
+  appears twice in one batch is embedded once
 - **finds the pieces**: the vector recalls twenty of them, the model reranks
   them, and five go into the answer
 - **writes the answer**: with the number of the piece every claim came from
@@ -106,6 +115,8 @@ tests/rag_agent/ # the tests, against fake models
 uv sync --locked
 uv run pytest tests/rag_agent
 uv run ruff check src tests
+uv run ruff format --check src tests
+uv run mypy
 ```
 
 The tests do not touch the network: a fake model writes what a model would
