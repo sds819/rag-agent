@@ -85,6 +85,8 @@ def _ingest(args: Any, language: str) -> int:
             embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
         )
     )
+    if indexer.flagged:
+        print(words.text("flagged", language).format(count=indexer.flagged))
     return 0
 
 
@@ -112,11 +114,15 @@ def _ask(args: Any, language: str) -> int:
     print()
     print(words.text("pieces_of", language))
     for passage in answer.passages:
-        print(f"  {passage.where()}  {passage.score:.3f}")
+        print(f"  [{passage.identifier}] {passage.where()}  {passage.score:.3f}")
     if not answer.passages:
         print(words.text("no_pieces", language))
     for note in answer.degraded:
         print(f"  {words.text(note, language)}")
+    for citation in answer.invalid_citations():
+        print(f"  {words.text('citation_invalid', language).format(id=citation.id)}")
+    if answer.abstained:
+        print(words.text("abstained", language))
     print()
     if answer.priced:
         print(

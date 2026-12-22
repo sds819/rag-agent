@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import Chunk, identifier
 from rag_agent.store import SCHEMA_VERSION, Store, StoreMismatchError
 from rag_agent.tokenize import search_text, terms
 
@@ -207,3 +207,47 @@ def test_the_filter_of_the_words_is_pushed_into_the_query(store):
     hits = store.search_bm25("重排", 5, metadata={"kind": "letter"})
 
     assert hits == []
+
+
+def test_a_piece_that_tries_to_speak_for_itself_is_marked(store):
+    """The mark is written down: it is the audit of what was let through."""
+    document_id = store.put_document("a.md", "hash")
+    chunk_id = store.add(document_id, Chunk(source="a.md", ordinal=0, text="one", title=""), [1.0, 0.0])
+
+    store.flag(chunk_id, "ignore_previous")
+
+    assert store.flags() == {chunk_id: ["ignore_previous"]}
+
+
+def test_the_marks_go_with_the_pieces_that_are_taken_away(store):
+    """A piece that is taken away takes its mark with it."""
+    document_id = store.put_document("a.md", "hash")
+    chunk_id = store.add(document_id, Chunk(source="a.md", ordinal=0, text="one", title=""), [1.0, 0.0])
+    store.flag(chunk_id, "ignore_previous")
+    store.commit()
+
+    store.delete("a.md")
+
+    assert store.flags() == {}
+
+
+def test_the_names_of_the_pieces_are_the_names_of_the_index(store):
+    """The names are what a citation is checked against."""
+    document_id = store.put_document("a.md", "hash")
+    store.add(document_id, Chunk(source="a.md", ordinal=0, text="one", title=""), [1.0, 0.0])
+    store.commit()
+
+    assert store.identifiers() == {identifier("a.md", 0, "default")}
+
+
+def test_the_old_documents_are_not_read(store):
+    """The freshness of a document is the time of the file itself."""
+    old = store.put_document("old.md", "hash-old", mtime=100.0)
+    store.add(old, Chunk(source="old.md", ordinal=0, text="one", title=""), [1.0, 0.0])
+    new = store.put_document("new.md", "hash-new", mtime=1000.0)
+    store.add(new, Chunk(source="new.md", ordinal=0, text="two", title=""), [0.0, 1.0])
+    store.commit()
+
+    hits = store.search([1.0, 0.0], 10, fresh_after=500.0)
+
+    assert [hit[0].source for hit in hits] == ["new.md"]

@@ -174,10 +174,22 @@ class Handler(BaseHTTPRequestHandler):
                 )
             retriever = Retriever(store, embedder, models.reranker())
             answer = RagAgent(retriever, models.chatter()).ask(question)
-        pieces = "".join(f"<li>{_escape(passage.where())} — {passage.score:.3f}</li>" for passage in answer.passages)
+        pieces = "".join(
+            f"<li>[{_escape(passage.identifier)}] {_escape(passage.where())} — {passage.score:.3f}</li>"
+            for passage in answer.passages
+        )
         body = f'<div class="answer">{_escape(answer.text)}</div>'
         if not answer.passages:
             body += f'<div class="empty">{_escape(words.text("no_pieces", self.language))}</div>'
+        for citation in answer.invalid_citations():
+            body += (
+                f'<div class="empty">'
+                f"{_escape(words.text('citation_invalid', self.language).format(id=citation.id))}</div>"
+            )
+        if answer.abstained:
+            body += f'<div class="empty">{_escape(words.text("abstained", self.language))}</div>'
+        for note in answer.degraded:
+            body += f'<div class="empty">{_escape(words.text(note, self.language))}</div>'
         if answer.priced:
             cost = f"{words.text('cost', self.language)}: {answer.cost or 0.0:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
         else:

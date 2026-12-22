@@ -137,7 +137,7 @@ def test_the_manifest_is_a_plain_thing():
 
     thing = built.manifest.as_dict()
 
-    assert set(thing) == {"selected", "rejected", "trimmed", "budget", "cache"}
+    assert set(thing) == {"selected", "rejected", "trimmed", "budget", "cache", "conflicts"}
     assert thing["cache"]["prefix_hit"] is False
 
 
@@ -149,3 +149,60 @@ def test_every_reason_has_a_word_in_both_languages():
         assert key in words.WORDS
         assert words.WORDS[key]["en"]
         assert words.WORDS[key]["zh"]
+
+
+def test_two_documents_that_hold_the_same_section_are_a_conflict():
+    """The same section in two documents is a place where they may disagree."""
+    passages = [
+        Passage(
+            source="a.md",
+            ordinal=0,
+            title="Design > Storage",
+            text="the old words of the storage",
+            score=0.9,
+            identifier="one",
+            ingested_at=100.0,
+        ),
+        Passage(
+            source="b.md",
+            ordinal=0,
+            title="Design > Storage",
+            text="the new words of the storage",
+            score=0.8,
+            identifier="two",
+            ingested_at=200.0,
+        ),
+    ]
+
+    built = context.build(passages)
+
+    assert built.manifest.conflicts[0]["sources"] == ["a.md", "b.md"]
+    assert built.manifest.conflicts[0]["ids"] == ["two", "one"]
+
+
+def test_the_newer_document_comes_first_when_they_conflict():
+    """The rule is the plain one: the newer document wins, the older is still there."""
+    passages = [
+        Passage(
+            source="a.md",
+            ordinal=0,
+            title="Design > Storage",
+            text="the old words of the storage",
+            score=0.9,
+            identifier="one",
+            ingested_at=100.0,
+        ),
+        Passage(
+            source="b.md",
+            ordinal=0,
+            title="Design > Storage",
+            text="the new words of the storage",
+            score=0.8,
+            identifier="two",
+            ingested_at=200.0,
+        ),
+    ]
+
+    built = context.build(passages)
+
+    assert [piece.passage.source for piece in built.pieces] == ["b.md", "a.md"]

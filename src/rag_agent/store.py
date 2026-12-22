@@ -24,7 +24,7 @@ from typing import Any, cast
 
 import numpy as np
 
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import Chunk, identifier
 from rag_agent.tokenize import search_query
 
 SCHEMA_VERSION = 3
@@ -120,6 +120,17 @@ CREATE TABLE IF NOT EXISTS run (
     manifest   TEXT NOT NULL DEFAULT '{}',
     citations  TEXT NOT NULL DEFAULT '[]'
 );
+
+CREATE TABLE IF NOT EXISTS chunk_flag (
+    chunk_id INTEGER PRIMARY KEY REFERENCES chunk(id) ON DELETE CASCADE,
+    rule     TEXT NOT NULL,
+    at       REAL NOT NULL
+);
+"""
+"""The pieces that try to speak for themselves, and the rule that gave them away.
+
+The table is an addition, not a change: an index of the old shape has no flags,
+and a piece with no flag is a piece that is taken at its word.
 """
 
 
@@ -154,6 +165,8 @@ class Row:
     text: str
     parent_id: int = 0
     """The piece of the context this piece belongs to. Zero when it is one."""
+    ingested_at: float = 0.0
+    """When the library read the document of the piece."""
 
 
 def unit(vector: Any) -> np.ndarray:
@@ -173,6 +186,7 @@ def _row(row: Any) -> Row:
         str(row[4]),
         str(row[5]),
         int(row[6]) if row[6] is not None else 0,
+        float(row[7]) if len(row) > 7 and row[7] is not None else 0.0,
     )
 
 
@@ -408,7 +422,7 @@ class Store:
         change when the index is built again.
         """
         row = self.conn.execute(
-            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id"
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, d.ingested_at"
             " FROM chunk c JOIN document d ON d.id = c.document_id"
             " WHERE d.collection = ? AND d.source = ? AND c.ordinal = ?",
             (self.collection, source, int(ordinal)),
@@ -423,7 +437,7 @@ class Store:
         the path.
         """
         rows = self.conn.execute(
-            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id"
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, d.ingested_at"
             " FROM chunk c JOIN document d ON d.id = c.document_id"
             " WHERE d.collection = ? AND d.source = ? AND c.ordinal >= 0"
             " AND (c.title = ? OR c.title LIKE ?)"
@@ -438,6 +452,7 @@ class Store:
         k: int,
         sources: Sequence[str] | None = None,
         metadata: Mapping[str, Any] | None = None,
+        fresh_after: float | None = None,
     ) -> list[tuple[Row, float]]:
         """The pieces that are the closest to a vector: the best first.
 
@@ -451,16 +466,16 @@ class Store:
         are not wanted are not read at all.
         """
         query = unit(vector)
-        where, values = self._filter(sources, metadata)
+        where, values = self._filter(sources, metadata, fresh_after)
         rows = self.conn.execute(
-            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, c.vector"
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, d.ingested_at, c.vector"
             " FROM chunk c JOIN document d ON d.id = c.document_id"
             f" WHERE c.dims = ? AND d.collection = ?{where}",
             [int(query.size), self.collection, *values],
         ).fetchall()
         if not rows:
             return []
-        matrix = np.frombuffer(b"".join(row[7] for row in rows), dtype=np.float32).reshape(len(rows), -1)
+        matrix = np.frombuffer(b"".join(row[8] for row in rows), dtype=np.float32).reshape(len(rows), -1)
         scores = matrix @ query
         order = np.argsort(-scores, kind="stable")[: int(k)]
         return [(_row(rows[int(at)]), float(scores[int(at)])) for at in order]
@@ -471,6 +486,7 @@ class Store:
         k: int,
         sources: Sequence[str] | None = None,
         metadata: Mapping[str, Any] | None = None,
+        fresh_after: float | None = None,
     ) -> list[tuple[Row, float]]:
         """The pieces that hold the words of the question.
 
@@ -481,26 +497,30 @@ class Store:
         asked = search_query(query)
         if not asked:
             return []
-        where, values = self._filter(sources, metadata)
+        where, values = self._filter(sources, metadata, fresh_after)
         rows = self.conn.execute(
-            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, bm25(chunk_fts)"
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, d.ingested_at, bm25(chunk_fts)"
             " FROM chunk_fts JOIN chunk c ON c.id = chunk_fts.rowid"
             " JOIN document d ON d.id = c.document_id"
             f" WHERE chunk_fts MATCH ? AND d.collection = ? AND c.ordinal >= 0{where}"
             " ORDER BY bm25(chunk_fts) LIMIT ?",
             [asked, self.collection, *values, int(k)],
         ).fetchall()
-        return [(_row(row), -float(row[7])) for row in rows]
+        return [(_row(row), -float(row[8])) for row in rows]
 
     def _filter(
         self,
         sources: Sequence[str] | None,
         metadata: Mapping[str, Any] | None,
+        fresh_after: float | None = None,
     ) -> tuple[str, list[Any]]:
         """The words of a filter of the documents, and their values.
 
         The filter is a part of the query, not a walk over the pieces that
         were found: a library of a million pieces is still read once.
+
+        The freshness of a document is the time of the file itself: a document
+        that was not touched since before the line is not read at all.
         """
         clauses: list[str] = []
         values: list[Any] = []
@@ -515,6 +535,9 @@ class Store:
                     continue
                 clauses.append(f"CAST(json_extract(d.metadata, '$.{key}') AS TEXT) = ?")
                 values.append(_as_text(metadata[key]))
+        if fresh_after is not None:
+            clauses.append("d.mtime >= ?")
+            values.append(float(fresh_after))
         if not clauses:
             return "", values
         return " AND " + " AND ".join(clauses), values
@@ -542,3 +565,51 @@ class Store:
             " VALUES (?, ?, ?, ?, ?)",
             (model, content_hash, value.tobytes(), int(value.size), time.time()),
         )
+
+    # ---- the flags ----
+
+    def flag(self, chunk_id: int, rule: str) -> None:
+        """A piece is marked: it tried to speak for itself.
+
+        The mark is a rule and a time, and it stays in the index: the audit
+        of what was found and what was let through.
+        """
+        self.conn.execute(
+            "INSERT OR REPLACE INTO chunk_flag (chunk_id, rule, at) VALUES (?, ?, ?)",
+            (int(chunk_id), str(rule), time.time()),
+        )
+
+    def flags(self) -> dict[int, list[str]]:
+        """The pieces that are marked, and the rules that marked them."""
+        rows = self.conn.execute(
+            "SELECT f.chunk_id, f.rule FROM chunk_flag f JOIN chunk c ON c.id = f.chunk_id"
+            " JOIN document d ON d.id = c.document_id WHERE d.collection = ?",
+            (self.collection,),
+        ).fetchall()
+        marked: dict[int, list[str]] = {}
+        for row in rows:
+            marked.setdefault(int(row[0]), []).append(str(row[1]))
+        return marked
+
+    def identifiers(self) -> set[str]:
+        """The names of every piece of the collection.
+
+        The name of a piece is the same wherever it is asked for: the number
+        of the piece in the document and the collection it belongs to. The
+        names are what a citation is checked against.
+
+        The names are kept until the index changes: a question is asked more
+        often than an index is written.
+        """
+        count = self.count()
+        cached = getattr(self, "_identifier_cache", None)
+        if cached is not None and cached[0] == count:
+            return cast("set[str]", cached[1])
+        rows = self.conn.execute(
+            "SELECT d.source, c.ordinal FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND c.ordinal >= 0",
+            (self.collection,),
+        ).fetchall()
+        names = {identifier(str(row[0]), int(row[1]), self.collection) for row in rows}
+        self._identifier_cache = (count, names)
+        return names

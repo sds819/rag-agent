@@ -11,8 +11,8 @@ from tests.rag_agent.fakes import FakeChatter
 
 def _passages() -> list[Passage]:
     return [
-        Passage(source="a.md", ordinal=0, title="A title", text="the first piece", score=0.9),
-        Passage(source="b.md", ordinal=3, title="", text="the second piece", score=0.5),
+        Passage(source="a.md", ordinal=0, title="A title", text="the first piece", score=0.9, identifier="c7f3a2"),
+        Passage(source="b.md", ordinal=3, title="", text="the second piece", score=0.5, identifier="a1b2c3"),
     ]
 
 
@@ -35,10 +35,36 @@ class _Costly(_Fixed):
         self.rerank_usage = Usage(cost=0.02, tokens=50)
 
 
+class _Conflicting(_Fixed):
+    """A search that finds two documents holding the same section."""
+
+    def retrieve(self, question):
+        return [
+            Passage(
+                source="a.md",
+                ordinal=0,
+                title="Design > Storage",
+                text="the old words of the storage",
+                score=0.9,
+                identifier="c7f3a2",
+                ingested_at=100.0,
+            ),
+            Passage(
+                source="b.md",
+                ordinal=0,
+                title="Design > Storage",
+                text="the new words of the storage",
+                score=0.8,
+                identifier="a1b2c3",
+                ingested_at=200.0,
+            ),
+        ]
+
+
 def test_the_prompt_carries_the_numbers_of_the_pieces():
     body = prompt("a question", _passages())
 
-    assert "[1]" in body and "[2]" in body
+    assert "[c7f3a2]" in body and "[a1b2c3]" in body
     assert "the first piece" in body
     assert "a.md — A title (#1)" in body
     assert "b.md (#4)" in body
@@ -48,9 +74,10 @@ def test_every_piece_is_between_markers():
     """A piece is data: the marks say where it begins and where it ends."""
     body = prompt("a question", _passages())
 
-    assert '<<<PASSAGE id=1 source="a.md" title="A title">>' in body
-    assert "<<<END id=1>>>" in body
-    assert '<<<PASSAGE id=2 source="b.md" title="">>' in body
+    assert '<<<PASSAGE id=c7f3a2 source="a.md" title="A title">>' in body
+    assert "<<<END c7f3a2>>>" in body
+    assert '<<<PASSAGE id=a1b2c3 source="b.md" title="">>' in body
+    assert "<<<END a1b2c3>>>" in body
 
 
 def test_the_model_is_told_that_a_piece_is_data():
@@ -85,7 +112,7 @@ def test_the_agent_tells_the_model_to_cite():
 
     system = chatter.messages[0]["content"]
     assert "[" in system and "passages" in system
-    assert "[1]" in chatter.messages[1]["content"]
+    assert "[c7f3a2]" in chatter.messages[1]["content"]
 
 
 def test_the_cost_of_the_answer_is_kept():
@@ -152,3 +179,38 @@ def test_the_budget_of_the_agent_is_the_room_of_the_context():
 
     assert answer.manifest.budget["total"] == 1000
     assert answer.manifest.budget["knowledge"] == 100
+
+
+def test_the_citations_of_the_answer_are_checked():
+    """A claim that names a piece that was never given is written down as such."""
+    chatter = FakeChatter(answer="the first piece is here [c7f3a2] and this one [zz9999]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("a question")
+
+    assert [item.id for item in answer.citations] == ["c7f3a2", "zz9999"]
+    assert answer.citations[0].valid is True
+    assert answer.citations[1].valid is False
+    assert [item.id for item in answer.invalid_citations()] == ["zz9999"]
+
+
+def test_an_answer_without_a_citation_makes_no_claim_of_the_library():
+    """The evidence is missing: the answer says what it can and no more."""
+    answer = RagAgent(_Fixed(), FakeChatter(answer="the library has nothing about it")).ask("a question")
+
+    assert answer.abstained is True
+
+
+def test_an_answer_with_a_citation_makes_a_claim():
+    answer = RagAgent(_Fixed(), FakeChatter(answer="the piece says so [c7f3a2]")).ask("a question")
+
+    assert answer.abstained is False
+
+
+def test_two_documents_that_hold_the_same_section_are_said_out():
+    """The conflict is not hidden: the answer says that the documents differ."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+
+    answer = RagAgent(_Conflicting(), chatter).ask("a question")
+
+    assert "conflict" in answer.degraded
+    assert answer.manifest.conflicts[0]["sources"] == ["a.md", "b.md"]

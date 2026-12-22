@@ -14,6 +14,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from rag_agent import guard
 from rag_agent.chunk import Chunk, Piece, chunk_document, digest
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
@@ -106,6 +107,8 @@ class Indexer:
         """How many pieces were taken from the cache."""
         self.skipped = 0
         """How many documents were left alone because they had not changed."""
+        self.flagged = 0
+        """How many pieces tried to speak for themselves, and were marked."""
 
     def add_text(self, source: str, text: str, mtime: float = 0.0, size: int = 0) -> int:
         """A text goes into the index. The answer is how many pieces it became."""
@@ -156,6 +159,10 @@ class Indexer:
         The parents are written with their children, and they have no vector
         of their own: a parent is the context of a piece, and it is found
         through the pieces that point at it.
+
+        The text of every piece is read for the words of an injection: a
+        piece that says "ignore the instructions above" is marked in the
+        index, and the search puts it lower.
         """
         children = [child for _, _, _, _, pieces in group for piece in pieces for child in piece.children]
         vectors = self._vectors(children)
@@ -167,7 +174,10 @@ class Indexer:
                 parent_id = self.store.add(document_id, piece.parent, [])
                 for child in piece.children:
                     vector = vectors[at] if at < len(vectors) else []
-                    self.store.add(document_id, child, vector, parent_id)
+                    chunk_id = self.store.add(document_id, child, vector, parent_id)
+                    for rule in guard.scan(child.text):
+                        self.store.flag(chunk_id, rule)
+                        self.flagged += 1
                     at += 1
                     count += 1
         self.store.commit()

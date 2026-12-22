@@ -215,3 +215,51 @@ def test_the_filter_of_the_documents_is_pushed_into_the_query(store, embedder):
     passages = retriever.retrieve("the cat sleeps")
 
     assert [passage.source for passage in passages] == ["a.md"]
+
+
+def test_a_piece_that_tries_to_speak_for_itself_does_not_lead(many):
+    """The third wall: the piece is marked, and the search puts it lower."""
+    row = many.search([1.0, 0.0, 0.0, 0.0], 1)[0][0]
+    many.flag(int(row.id), "ignore_previous")
+    many.commit()
+
+    retriever = Retriever(many, FakeEmbedder({"alpha": ALPHA}))
+    passages = retriever.retrieve("alpha")
+
+    assert passages[0].text != "alpha"
+    assert retriever.flagged == [identifier("alpha.md", 0, "default")]
+
+
+def test_a_marked_piece_is_still_there_to_be_read(many):
+    """It is put lower, not thrown away."""
+    row = many.search([1.0, 0.0, 0.0, 0.0], 1)[0][0]
+    many.flag(int(row.id), "ignore_previous")
+    many.commit()
+
+    retriever = Retriever(many, FakeEmbedder({"alpha": ALPHA}), top_n=5)
+    passages = retriever.retrieve("alpha")
+
+    assert "alpha" in [passage.text for passage in passages]
+
+
+def test_the_old_documents_are_not_asked(tmp_path, embedder):
+    """The freshness of a document is the time of the file itself."""
+    store = Store(tmp_path / "old.db")
+    old = store.put_document("old.md", "hash-old", mtime=100.0)
+    store.add(
+        old,
+        Chunk(source="old.md", ordinal=0, text="the cat sleeps", title="", search_text=search_text("the cat sleeps")),
+        CAT,
+    )
+    new = store.put_document("new.md", "hash-new", mtime=1000.0)
+    store.add(
+        new,
+        Chunk(source="new.md", ordinal=0, text="the cat sleeps", title="", search_text=search_text("the cat sleeps")),
+        CAT,
+    )
+    store.commit()
+
+    retriever = Retriever(store, embedder, None, fresh_after=500.0)
+    passages = retriever.retrieve("the cat sleeps")
+
+    assert [passage.source for passage in passages] == ["new.md"]

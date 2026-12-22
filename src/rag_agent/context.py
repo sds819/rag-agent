@@ -83,6 +83,8 @@ class Manifest:
     trimmed: dict[str, int] = field(default_factory=dict)
     budget: dict[str, Any] = field(default_factory=dict)
     cache: dict[str, Any] = field(default_factory=dict)
+    conflicts: list[dict[str, Any]] = field(default_factory=list)
+    """The places where two documents say something about the same section."""
 
     def as_dict(self) -> dict[str, Any]:
         """The manifest as a plain thing: it goes into the run table as it is."""
@@ -92,6 +94,7 @@ class Manifest:
             "trimmed": self.trimmed,
             "budget": self.budget,
             "cache": self.cache,
+            "conflicts": self.conflicts,
         }
 
 
@@ -130,6 +133,46 @@ def _edges(pieces: list[Piece]) -> list[Piece]:
     if len(pieces) <= 2:
         return list(pieces)
     return [pieces[0], *pieces[2:], pieces[1]]
+
+
+def _newest_first(pieces: list[Piece]) -> list[Piece]:
+    """The pieces that talk about the same section: the newest one comes first.
+
+    Two documents may hold the same section, and they may not say the same
+    thing about it. The rule is the plain one: the newer document wins, and
+    the older one is still there to be read.
+    """
+    out = list(pieces)
+    for at in range(len(out)):
+        for other in range(at + 1, len(out)):
+            first, second = out[at], out[other]
+            if not first.passage.title or first.passage.title != second.passage.title:
+                continue
+            if first.passage.source == second.passage.source:
+                continue
+            if second.passage.ingested_at > first.passage.ingested_at:
+                out[at], out[other] = second, first
+    return out
+
+
+def _conflicts(pieces: list[Piece]) -> list[dict[str, Any]]:
+    """The sections that two documents both hold: a place where they may disagree."""
+    groups: dict[str, list[Piece]] = {}
+    for piece in pieces:
+        if piece.passage.title:
+            groups.setdefault(piece.passage.title, []).append(piece)
+    out: list[dict[str, Any]] = []
+    for title, group in sorted(groups.items()):
+        sources = sorted({piece.passage.source for piece in group})
+        if len(sources) > 1:
+            out.append(
+                {
+                    "title": title,
+                    "sources": sources,
+                    "ids": [piece.passage.identifier for piece in group],
+                }
+            )
+    return out
 
 
 def build(
@@ -187,7 +230,7 @@ def build(
         seen.append(words)
         chosen.append(Piece(passage=passage, text=text, tokens=tokens, score=passage.score))
 
-    ordered = _edges(chosen)
+    ordered = _edges(_newest_first(chosen))
     manifest = Manifest(
         selected=[
             {
@@ -198,6 +241,7 @@ def build(
                 "score_rerank": piece.passage.rerank_score,
                 "score_fused": piece.passage.fused_score,
                 "tokens": piece.tokens,
+                "flagged": piece.passage.flagged,
             }
             for piece in ordered
         ],
@@ -211,5 +255,6 @@ def build(
             "fill_rate": round(used / room, 4) if room else 0.0,
         },
         cache={"prefix_hit": False},
+        conflicts=_conflicts(ordered),
     )
     return Context(pieces=ordered, manifest=manifest)

@@ -152,6 +152,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document of the piece is not wanted",
         "zh": "这块所属的文档不在要找的范围里",
     },
+    "conflict": {
+        "en": "two documents hold the same section: the newest one is written first",
+        "zh": "两份文档写着同一节：更新的那份排在前面",
+    },
+    "citation_invalid": {
+        "en": "the claim names a piece that is not in the library: {id}",
+        "zh": "这条结论指向的资料不在库里：{id}",
+    },
+    "abstained": {
+        "en": "the answer makes no claim of the documents",
+        "zh": "回答没有从资料里得出任何结论",
+    },
+    "flagged": {
+        "en": "{count} pieces tried to speak for themselves, and were marked",
+        "zh": "有 {count} 块资料试图发号施令，已被标记",
+    },
 }
 
 
