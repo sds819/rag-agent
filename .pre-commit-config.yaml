@@ -1,0 +1,40 @@
+# The hooks of the repository: the same doors as the CI, before the commit.
+#
+#   pip install pre-commit && pre-commit install
+#
+# The hooks do not touch the network and do not spend money: ruff reads the
+# files, and mypy reads the types.
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-toml
+      - id: check-yaml
+      - id: end-of-file-fixer
+        exclude: ^(eval/corpus/.*|LICENSE\.md)$
+      - id: trailing-whitespace
+        exclude: ^(eval/corpus/.*)$
+
+  - repo: local
+    hooks:
+      - id: mypy
+        name: mypy
+        entry: uv run mypy
+        language: system
+        pass_filenames: false
+        types: [python]
+
+      - id: pytest
+        name: pytest
+        entry: uv run pytest tests/rag_agent -q
+        language: system
+        pass_filenames: false
+        types: [python]

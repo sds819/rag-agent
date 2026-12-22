@@ -59,6 +59,56 @@ def test_the_file_of_the_user_is_written(tmp_path, monkeypatch):
     assert "rerank" not in path.read_text(encoding="utf-8")
 
 
+def test_setting_one_role_keeps_the_others(tmp_path, monkeypatch):
+    """The user pins one role and does not unpin the rest."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_roles({"embedding": "E", "chat": "C"})
+
+    config.write_roles({"chat": "OTHER"})
+
+    roles = config.roles(REGISTRY)
+    assert roles.embedding == "E"
+    assert roles.chat == "OTHER"
+
+
+def test_a_role_that_is_set_to_nothing_is_unpinned(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_roles({"embedding": "E"})
+
+    config.write_roles({"embedding": ""})
+
+    assert config.roles(REGISTRY).embedding == "B_EMBED"
+
+
+def test_every_role_says_where_it_came_from(tmp_path, monkeypatch):
+    """A setting without a source is a guess: the user wants to know who decided."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_roles({"chat": "MINE"})
+
+    sources = config.sources(REGISTRY)
+
+    assert sources["chat"] == config.USER
+    assert sources["embedding"] == config.REGISTRY
+    assert sources["rerank"] == config.REGISTRY
+
+
+def test_a_role_that_nobody_offers_says_so():
+    assert config.sources({"A_CHAT": {"mode": "chat"}})["embedding"] == config.NONE
+
+
+def test_the_configuration_is_described_with_its_sources(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_roles({"chat": "MINE"})
+
+    shown = config.describe(REGISTRY)
+
+    assert shown["home"] == str(tmp_path)
+    assert shown["settings_exists"] is True
+    assert shown["roles"]["chat"] == {"name": "MINE", "source": config.USER}
+    assert shown["roles"]["embedding"]["source"] == config.REGISTRY
+    assert shown["index"].endswith("index.db")
+
+
 @pytest.mark.parametrize("key", sorted(words.WORDS))
 def test_every_word_exists_in_both_languages(key):
     word = words.WORDS[key]

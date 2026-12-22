@@ -123,12 +123,20 @@ def roles(registry: dict[str, Any]) -> Roles:
 
 
 def write_roles(given: dict[str, Any]) -> Path:
-    """The roles of the user are written down. The empty ones are left out."""
-    payload = {}
+    """The roles of the user are written down.
+
+    A role that is not in `given` keeps what it had: setting one role does
+    not unpin the others. A role that is in `given` and is empty is unpinned.
+    """
+    payload = dict(_written())
     for role in ROLES:
-        value = str(given.get(role) or "").strip()
+        if role not in given:
+            continue
+        value = str(given[role] or "").strip()
         if value:
             payload[role] = value
+        else:
+            payload.pop(role, None)
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=True), encoding="utf-8")
@@ -138,3 +146,51 @@ def write_roles(given: dict[str, Any]) -> Path:
 def index_path() -> Path:
     """The file of the index: the chunks of the documents and their vectors."""
     return home() / "index.db"
+
+
+USER = "user"
+"""The source of a role that the file of the user pinned."""
+
+REGISTRY = "registry"
+"""The source of a role that the registry of the layer offers."""
+
+NONE = "none"
+"""The source of a role that nobody offers."""
+
+
+def sources(registry: dict[str, Any]) -> dict[str, str]:
+    """Where the model of every role comes from.
+
+    The file of the user comes first: the user wins. The registry is what is
+    left when the user has not said. A role that nobody offers says so.
+    """
+    written = _written()
+    found = _by_role(registry)
+    out: dict[str, str] = {}
+    for role in ROLES:
+        if str(written.get(role) or "").strip():
+            out[role] = USER
+        elif found.get(role):
+            out[role] = REGISTRY
+        else:
+            out[role] = NONE
+    return out
+
+
+def describe(registry: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The configuration of the agent, and the source of every part of it.
+
+    A setting without a source is a guess: the user wants to know which layer
+    decided, so that a wrong answer can be put where it belongs.
+    """
+    the_registry = registry or {}
+    chosen = roles(the_registry)
+    from_layer = sources(the_registry)
+    return {
+        "home": str(home()),
+        "settings": str(settings_path()),
+        "settings_exists": settings_path().exists(),
+        "index": str(index_path()),
+        "roles": {role: {"name": chosen.of(role), "source": from_layer[role]} for role in ROLES},
+        "candidates": {role: chosen.options(role) for role in ROLES},
+    }

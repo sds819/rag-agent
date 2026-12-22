@@ -14,12 +14,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from rag_agent import guard
+from rag_agent import guard, loader
 from rag_agent.chunk import Chunk, Piece, chunk_document, digest
+from rag_agent.loader import read as read_file
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 
-SUFFIXES = (".md", ".markdown", ".txt", ".rst")
+SUFFIXES = tuple(sorted(loader.kinds()))
 """The kinds of file that are read. A file of another kind is not a document."""
 
 BATCH = 32
@@ -44,10 +45,10 @@ def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int]:
 def _read(path: Path) -> tuple[str, str, float, int]:
     """A document of the disk: its text, and when it was last touched.
 
-    The mark of the byte order of a file written by a Windows tool is taken
-    away: it is not part of the words of the document.
+    The text comes from the loader: every kind of file has its own reader, and
+    a kind the agent does not know is an error with the name of the file in it.
     """
-    text = path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
+    text = read_file(path)
     stat = path.stat()
     return str(path), text, float(stat.st_mtime), int(stat.st_size)
 
@@ -56,7 +57,9 @@ def documents(paths: list[str]) -> list[Path]:
     """The files of the paths: a file, or every document under a directory.
 
     The same file is given once: a directory given twice does not write the
-    same document twice.
+    same document twice. A directory holds only the kinds the agent reads; a
+    file that is named on the command line is kept whatever it is, so that the
+    loader can say which kind it does not know.
     """
     out: list[Path] = []
     seen: set[str] = set()
@@ -66,7 +69,7 @@ def documents(paths: list[str]) -> list[Path]:
             found = [
                 item
                 for item in sorted(path.rglob("*"))
-                if item.is_file() and item.suffix.lower() in SUFFIXES and not _hidden(item)
+                if item.is_file() and loader.supports(item) and not _hidden(item)
             ]
         elif path.is_file():
             found = [path]
@@ -91,6 +94,7 @@ class Indexer:
         embedding_model: str = "",
         chunker: str = "",
         batch: int = BATCH,
+        rebuild: bool = False,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -99,6 +103,12 @@ class Indexer:
         self.chunker = chunker
         """The fingerprint of the cut. A collection is bound to it too."""
         self.batch = batch
+        self.rebuild = rebuild
+        """True when nothing is taken from the cache: everything is embedded again.
+
+        A rebuild is asked for when the model of the vectors changed, or when
+        the user does not trust the index. It costs money, and it says so.
+        """
         self.usage = Usage()
         """What the embedding of the documents cost. Unknown is not zero."""
         self.embedded = 0
@@ -130,7 +140,7 @@ class Indexer:
             source, text, mtime, size = _item(item)
             fingerprint = digest(text)
             known = self.store.document(source)
-            if known is not None and str(known["content_hash"]) == fingerprint:
+            if not self.rebuild and known is not None and str(known["content_hash"]) == fingerprint:
                 """The document has not changed: it is not embedded again."""
                 self.skipped += 1
                 continue
@@ -199,7 +209,7 @@ class Indexer:
             groups.setdefault(chunk.content_hash, []).append(at)
         missing: list[str] = []
         for fingerprint, indices in groups.items():
-            found = self.store.cached_vector(self.embedding_model, fingerprint)
+            found = None if self.rebuild else self.store.cached_vector(self.embedding_model, fingerprint)
             if found is None:
                 missing.append(fingerprint)
                 continue

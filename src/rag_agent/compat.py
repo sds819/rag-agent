@@ -29,6 +29,7 @@ from typing import Any
 
 from models_access.backends import LiteLLMBackend, has_price
 from models_access.config import settings as layer_settings
+from models_access.config import settings_path as layer_settings_path
 from models_access.dashscope import VENDOR, embed_face, rerank_face
 from models_access.env import load_env
 from models_access.gateway import ModelGateway
@@ -96,6 +97,15 @@ class ModelSpec:
 def registry() -> dict[str, dict[str, Any]]:
     """The registry of the layer: the entries of the models, read only."""
     return dict(layer_settings().models or {})
+
+
+def settings_path() -> Any:
+    """The file of the layer that holds its registry.
+
+    The path is told to the user, and the file is never written by the agent:
+    the layer owns it, and the user may change it.
+    """
+    return layer_settings_path()
 
 
 def _supports(mode: str, family: str, protocol: str, api_base: str) -> tuple[str, ...]:

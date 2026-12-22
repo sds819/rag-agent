@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import html
 import secrets
+import threading
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from string import Template
@@ -26,6 +27,25 @@ from rag_agent.store import DEFAULT_COLLECTION, Store
 
 MAX_BODY = 1 << 20
 """How many bytes a request may bring. A question is not a file."""
+
+MAX_QUESTIONS = 4
+"""How many questions the page answers at the same time.
+
+The models of the layer are the shared thing: a page that asks ten questions
+at once spends ten times the money of one question. The page says "wait" to
+the ones that do not fit.
+"""
+
+REQUEST_TIMEOUT = 30.0
+"""How long the page waits for the words of a request. A client that stops
+talking does not hold a thread of the page forever."""
+
+DRAIN = 8 << 20
+"""How many bytes of a body that is too big are read and dropped.
+
+A body that is dropped without being read leaves the client with a broken
+connection instead of an answer, and the answer is what the client wants.
+"""
 
 PAGE = Template(
     """<!doctype html>
@@ -50,9 +70,11 @@ PAGE = Template(
 <h1>rag-agent</h1>
 <form method="post" action="/">
   <input type="hidden" name="token" value="$token">
+  <input type="hidden" name="before" value="$before">
   <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
   <button type="submit">$ask</button>
 </form>
+$last
 $answer
 <div class="cost">$cost</div>
 <h2>$documents</h2>
@@ -68,22 +90,38 @@ def _escape(text: str) -> str:
     return html.escape(str(text), quote=True)
 
 
-def _page(token: str, question: str, answer: str, sources: str, cost: str, language: str) -> str:
+def _page(token: str, question: str, answer: str, sources: str, cost: str, language: str, before: str = "") -> str:
     """The page: the form, and what the last question brought."""
     return PAGE.substitute(
         token=_escape(token),
         question=_escape(question),
+        before=_escape(before),
         placeholder=_escape(words.text("question", language)),
         ask=_escape(words.text("ask", language)),
         answer=answer,
+        last=_last(before, language),
         sources=sources,
         cost=cost,
         documents=_escape(words.text("documents", language)),
     )
 
 
+def _last(before: str, language: str) -> str:
+    """The question before, shown above the answer.
+
+    The state of the talk is data: the page carries the question before in
+    the form, and it shows it, so that the user sees what the answer is about.
+    """
+    if not (before or "").strip():
+        return ""
+    return f'<div class="empty">{_escape(words.text("the_last_question", language))}: {_escape(before)}</div>'
+
+
 class Handler(BaseHTTPRequestHandler):
     """The requests of the page: the form, and the answer."""
+
+    timeout = REQUEST_TIMEOUT
+    """The page waits for the words of the client, and not forever."""
 
     def log_message(self, format: str, *args: object) -> None:
         """The page says nothing on the console: the agent is a library first."""
@@ -115,6 +153,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"forbidden")
 
+    def _too_big(self) -> None:
+        """The body of the request is not a question: it is too big to be one."""
+        self.send_response(413)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"too large")
+
+    def _drain(self, length: int) -> None:
+        """The body is read and dropped, so that the client gets an answer.
+
+        A body that is dropped without being read leaves the client with a
+        broken connection, and the client cannot tell a refusal from a
+        failure.
+        """
+        left = min(length, DRAIN)
+        while left > 0:
+            chunk = self.rfile.read(min(65536, left))
+            if not chunk:
+                break
+            left -= len(chunk)
+
     def _send(self, body: str) -> None:
         """The page is sent."""
         self.send_response(200)
@@ -133,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_is_local():
             self._refuse()
             return
-        self._send(self._render("", "", ""))
+        self._send(self._render("", "", "", "", ""))
 
     def do_POST(self) -> None:
         """A question is asked, and the answer is written on the page."""
@@ -143,7 +202,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length", "0") or 0)
         if length > MAX_BODY:
             """A body that is too big is not a question."""
-            self._refuse()
+            self._drain(length)
+            self._too_big()
             return
         form = parse_qs(self.rfile.read(length).decode("utf-8", errors="replace"))
         given = form.get("token", [""])[0]
@@ -152,13 +212,26 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse()
             return
         question = form.get("question", [""])[0].strip()
-        answer, sources, cost = self._answer(question)
-        self._send(self._render(question, answer, sources, cost))
+        before = form.get("before", [""])[0].strip()
+        answer, sources, cost = self._answer(question, before)
+        self._send(self._render(question, answer, sources, cost, before))
 
-    def _answer(self, question: str) -> tuple[str, str, str]:
+    def _answer(self, question: str, before: str = "") -> tuple[str, str, str]:
         """The answer of a question, with the pieces behind it and what it cost."""
         if not question:
             return "", "", ""
+        slots = getattr(self.server, "slots", None)
+        if slots is not None and not slots.acquire(blocking=False):
+            """The page is already answering as many questions as it may."""
+            return f'<div class="empty">{_escape(words.text("too_busy", self.language))}</div>', "", ""
+        try:
+            return self._answer_now(question, before)
+        finally:
+            if slots is not None:
+                slots.release()
+
+    def _answer_now(self, question: str, before: str) -> tuple[str, str, str]:
+        """The answer of the question, with the index opened for the asking."""
         with closing(Store(self.db or config.index_path(), self.collection)) as store:
             if not store.count():
                 return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
@@ -174,7 +247,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             retriever = Retriever(store, embedder, models.reranker())
             try:
-                answer = RagAgent(retriever, models.chatter()).ask(question)
+                answer = RagAgent(retriever, models.chatter()).ask(question, before=before)
             except ModelTimeout:
                 """The model did not answer in time: the page says so, and does not wait."""
                 return f'<div class="empty">{_escape(words.text("model_timeout", self.language))}</div>', "", ""
@@ -185,6 +258,14 @@ class Handler(BaseHTTPRequestHandler):
         body = f'<div class="answer">{_escape(answer.text)}</div>'
         if not answer.passages:
             body += f'<div class="empty">{_escape(words.text("no_pieces", self.language))}</div>'
+        for citation in answer.citations:
+            """Every name of the answer is shown with what is behind it."""
+            mark = (
+                words.text("citation_ok", self.language)
+                if citation.valid
+                else words.text("citation_bad", self.language)
+            )
+            body += f'<div class="empty">[{_escape(citation.id)}] {_escape(mark)}</div>'
         for citation in answer.invalid_citations():
             body += (
                 f'<div class="empty">'
@@ -204,7 +285,7 @@ class Handler(BaseHTTPRequestHandler):
         cost += f"   {words.text('latency', self.language)}: {answer.latency_ms} ms"
         return body, f'<ul class="pieces">{pieces}</ul>', f'<div class="cost">{_escape(cost)}</div>'
 
-    def _render(self, question: str, answer: str, sources: str, cost: str = "") -> str:
+    def _render(self, question: str, answer: str, sources: str, cost: str = "", before: str = "") -> str:
         """The page, with the documents of the index below it."""
         with closing(Store(self.db or config.index_path(), self.collection)) as store:
             rows = store.sources()
@@ -212,7 +293,7 @@ class Handler(BaseHTTPRequestHandler):
             items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
         else:
             items = f'<li class="empty">{_escape(words.text("nothing_indexed", self.language))}</li>'
-        return _page(self.token, question, answer, items, cost, self.language)
+        return _page(self.token, question, answer, items, cost, self.language, before)
 
 
 class Server(ThreadingHTTPServer):
@@ -226,6 +307,8 @@ class Server(ThreadingHTTPServer):
     db: str = ""
     language: str = "en"
     collection: str = DEFAULT_COLLECTION
+    slots: threading.BoundedSemaphore = threading.BoundedSemaphore(MAX_QUESTIONS)
+    """How many questions the page answers at the same time."""
 
 
 def serve(
@@ -241,6 +324,7 @@ def serve(
     server.db = db
     server.language = language
     server.collection = collection
+    server.slots = threading.BoundedSemaphore(MAX_QUESTIONS)
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
     try:
         server.serve_forever()
