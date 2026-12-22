@@ -1,6 +1,6 @@
 """The version of the agent."""
 
-VERSION = "0.5.0"
+VERSION = "0.6.0"
 """The version of the agent. It does not follow the version of the layer."""
 
 __version__ = VERSION

@@ -3,6 +3,49 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.6.0 — the judge and the words of a failure
+
+The last metric that existed only on paper is measured now, and a failure of the
+layer is said in the words of the agent.
+
+- **The answer can be measured against its pieces.** A judge reads the answer and
+  the pieces behind it and says, claim by claim, what the pieces support. The
+  share of the claims that are supported is the number; a claim the pieces do
+  not carry is named in the output, so a low number has a name behind it.
+- **The judge is never the model that wrote the answer.** That is a rule and not
+  a preference: the agent refuses to judge itself. "A judge of another family"
+  is a wish, and the registry of the layer holds one family of chat models
+  today — so a judge of the same family is *said out loud* (the command prints
+  it, the baseline keeps the name and the family of the judge) instead of being
+  refused. And when the two names differ only by the protocol in front of them
+  (`anthropic/X` and `openai/X`), the command says the stronger thing: it is the
+  same model, reached by another road.
+- **A verdict that cannot be read is unknown, not a zero.** A judge that wrote
+  prose, or did not answer at all, or an answer with no claim to judge: the
+  number is missing, because a zero would say the answer was unfaithful when
+  nobody knows.
+- **The judge's money is its own.** It is another model call, and it is counted
+  apart from the money of the answer; a judge without a price has an unknown
+  cost, like every other model without a price.
+- **The judge is off by default.** `rag-agent eval --faithful` asks for it;
+  `rag-agent config set judge NAME` pins one. Without them, the column of the
+  table reads "unknown" and nothing is spent.
+- **A failure has words.** When the model does not answer, the layer's error is
+  wrapped in the agent's own (`ModelFailure`), the command says a sentence and
+  leaves with the code 6, and the page says "the model did not answer". The
+  words of the layer are kept inside the words of the agent, so the reason is
+  still there — and the stack of somebody else's library is not shown to the
+  user.
+- The columns of the baseline grew by one (`faithful`), and the baseline can be
+  scored again for free: the judge is asked once, and the verdicts are kept in
+  the file of the run.
+- Measured on the golden set of fifty-six questions with a judge: the
+  faithfulness of the whole set is 0.955, and four questions have a claim that
+  the pieces do not carry — the number names the claim, so a low number has an
+  evidence behind it. One of the four is a refusal ("the manual does not
+  provide that key"): a piece cannot back a "there is none", and the measure
+  says so rather than hiding it.
+
 ## 0.5.0 — the clean refusal
 
 The words of a refusal are read in one place, and the two readers of them — the

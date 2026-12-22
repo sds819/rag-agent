@@ -99,6 +99,14 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
   runs on every push
 - **keeps a checklist of failures**: the eight ways a RAG agent goes wrong are
   written down as suites that run offline and for free (`rag-agent eval --suites`)
+- **can measure whether the answer is faithful**: an optional judge reads the
+  answer and the pieces behind it and says, claim by claim, what the pieces
+  support; the judge is never the model that wrote the answer, a verdict that
+  cannot be read is "unknown" and not a zero, and the judge is off by default
+  because it is another model call
+- **says a failure in its own words**: when the model does not answer, the
+  command says so in a sentence and leaves with a code of its own — the stack of
+  somebody else's library is not shown to the user
 - **shows the documents**: a page that asks, on the machine of the user
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
@@ -116,7 +124,9 @@ rag-agent config set chat NAME  # pin a model of the registry
 rag-agent runs                  # the history of the answers: slow, dear, wrong
 rag-agent eval                 # the scores of the golden set, one class apart
 rag-agent eval --suites        # the eight failure suites: offline, free
+rag-agent eval --faithful      # the same run, with a judge that reads the answer
 rag-agent eval --rescore eval/baseline.json  # score a run again, for free
+rag-agent config set judge NAME  # pin the model that judges the answers
 rag-agent web                   # the page that asks, on 127.0.0.1:8787
 rag-agent migrate --from old.db # bring an index of the old shape into a new one
 rag-agent collections          # the collections of the index, and their models

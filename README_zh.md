@@ -58,6 +58,11 @@ pip install rag-agent
   旧的一轮可以免费重新打分；门里免费的那一半，每次推送都会跑
 - **留一份失败的清单**：RAG 代理出错的八种方式写成套件，离线免费跑
   （`rag-agent eval --suites`）
+- **能量答案忠于资料**：可选的裁判读答案和它背后的资料，逐条判撑不撑得住；
+  裁判绝不是写答案的那个模型，读不出来的裁决是"未知"而不是 0；
+  裁判默认关着，因为它是一次额外的模型调用
+- **失败用自己的话说**：模型不回答时，命令给一句话和一个自己的退出码，
+  别人的库的一摞栈不端给用户看
 - **展示文档**：本机上一个提问的页面
 
 设计方案在 [`DESIGN.md`](DESIGN.md)（中文）。
@@ -75,7 +80,9 @@ rag-agent config set chat NAME  # 钉死注册表里的一个模型
 rag-agent runs                  # 问答的历史：慢的、贵的、错的
 rag-agent eval                 # golden set 的分数，一类一类地看
 rag-agent eval --suites        # 八个失败套件：离线、免费
+rag-agent eval --faithful      # 同一轮，外加一个读答案的裁判
 rag-agent eval --rescore eval/baseline.json  # 免费给旧的一轮重新打分
+rag-agent config set judge NAME  # 钉死裁判用的模型
 rag-agent web                   # 提问的页面，127.0.0.1:8787
 rag-agent migrate --from old.db # 把旧形状的索引搬进新的索引
 rag-agent collections          # 索引里的各个集合，以及各自由什么模型做成
