@@ -11,7 +11,7 @@ from __future__ import annotations
 import argparse
 from typing import Any
 
-from rag_agent import config, index, words
+from rag_agent import compat, config, index, words
 from rag_agent.agent import RagAgent
 from rag_agent.models import MissingModelError, Models
 from rag_agent.retrieve import Retriever
@@ -52,7 +52,7 @@ def _store(given: str) -> Store:
 
 def _models() -> Models:
     """The models of the roles."""
-    roles = config.roles()
+    roles = config.roles(compat.registry())
     return Models(roles.embedding, roles.rerank, roles.chat)
 
 
@@ -101,7 +101,9 @@ def _ask(args: Any, language: str) -> int:
         print(words.text("no_pieces", language))
     print()
     if answer.priced:
-        print(f"{words.text('cost', language)}: {answer.cost:.6f}   {words.text('tokens', language)}: {answer.tokens}")
+        print(
+            f"{words.text('cost', language)}: {answer.cost or 0.0:.6f}   {words.text('tokens', language)}: {answer.tokens}"
+        )
     else:
         print(f"{words.text('cost_unknown', language)}   {words.text('tokens', language)}: {answer.tokens}")
     return 0
@@ -109,7 +111,7 @@ def _ask(args: Any, language: str) -> int:
 
 def _models_command(language: str) -> int:
     """The models of the roles, and where they come from."""
-    roles = config.roles()
+    roles = config.roles(compat.registry())
     models = _models()
     print(words.text("roles_of", language))
     for role in ("embedding", "rerank", "chat"):

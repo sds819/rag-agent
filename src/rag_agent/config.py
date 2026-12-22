@@ -9,12 +9,15 @@ that embeds. The user may pin one with a file of their own, and then the user wi
     embedding: QIANWEN_TEXT_EMBEDDING
     rerank: QIANWEN_TEXT_RERANKER
     chat: MiniMax-M2.5
+
+This module knows nothing of the layer: the registry is given to it. The one
+that reads the layer is `compat`, and it is the only one.
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -44,10 +47,21 @@ class Roles:
     embedding: str = ""
     rerank: str = ""
     chat: str = ""
+    candidates: dict[str, list[str]] = field(default_factory=dict)
+    """Every entry that could do a role, the best one first.
+
+    The user may pin another one: the candidates are what the command shows.
+    """
 
     def of(self, role: str) -> str:
         """The name of the entry of a role."""
         return getattr(self, role, "") if role in ROLES else ""
+
+    def options(self, role: str) -> list[str]:
+        """The entries that could do a role, the chosen one first."""
+        chosen = self.of(role)
+        others = [name for name in self.candidates.get(role, []) if name != chosen]
+        return [chosen, *others] if chosen else others
 
 
 def _written() -> dict[str, Any]:
@@ -62,27 +76,37 @@ def _written() -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-def _by_role(registry: dict[str, Any]) -> dict[str, str]:
-    """The first entry of the registry of each role.
+def _mode_of(entry: Any) -> str:
+    """What an entry of the registry does.
 
     An entry without a mode chats: that is what the layer says of a model whose
-    kind it does not know.
+    kind it does not know. An entry that says a mode the agent does not know
+    does nothing: the agent does not guess.
     """
-    found: dict[str, str] = {}
+    mode = str((entry or {}).get("mode") or "").strip() or "chat"
+    return mode
+
+
+def candidates_by_role(registry: dict[str, Any] | None) -> dict[str, list[str]]:
+    """Every entry of the registry that could do a role, the best one first."""
+    found: dict[str, list[str]] = {role: [] for role in ROLES}
     for name in sorted(registry or {}):
-        entry = registry[name] or {}
-        mode = str(entry.get("mode") or "").strip() or "chat"
-        if mode in ROLES and mode not in found:
-            found[mode] = name
+        mode = _mode_of(registry[name])
+        if mode in ROLES:
+            found[mode].append(name)
     return found
 
 
-def roles(registry: dict[str, Any] | None = None) -> Roles:
-    """The roles of the agent: the file of the user first, the registry after."""
-    if registry is None:
-        from models_access.config import settings as layer_settings
+def _by_role(registry: dict[str, Any] | None) -> dict[str, str]:
+    """The first entry of the registry of each role."""
+    return {role: names[0] for role, names in candidates_by_role(registry).items() if names}
 
-        registry = layer_settings().models or {}
+
+def roles(registry: dict[str, Any]) -> Roles:
+    """The roles of the agent: the file of the user first, the registry after.
+
+    The registry is given: this module does not read the layer.
+    """
     written = _written()
     found = _by_role(registry)
 
@@ -90,7 +114,12 @@ def roles(registry: dict[str, Any] | None = None) -> Roles:
         given = str(written.get(role) or "").strip()
         return given or found.get(role, "")
 
-    return Roles(embedding=pick("embedding"), rerank=pick("rerank"), chat=pick("chat"))
+    return Roles(
+        embedding=pick("embedding"),
+        rerank=pick("rerank"),
+        chat=pick("chat"),
+        candidates=candidates_by_role(registry),
+    )
 
 
 def write_roles(given: dict[str, Any]) -> Path:

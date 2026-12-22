@@ -14,10 +14,22 @@ pip install rag-agent
 The distribution is `rag-agent`, the import name is `rag_agent`.
 
 ```python
+from rag_agent import compat, config
 from rag_agent.agent import RagAgent
 from rag_agent.models import Models
 from rag_agent.retrieve import Retriever
 from rag_agent.store import Store
+
+roles = config.roles(compat.registry())
+models = Models(roles.embedding, roles.rerank, roles.chat)
+
+store = Store("index.db")
+retriever = Retriever(store, models.embedder(), models.reranker())
+answer = RagAgent(retriever, models.chatter()).ask("what is it?")
+
+print(answer.text)
+print(answer.cost)      # None when a model has no price
+print(answer.stages)    # what the embedding, the rerank and the talk cost
 ```
 
 ## What it does
@@ -69,9 +81,11 @@ agent asks the layer for a model and gets a backend that is already resolved.
 
 ## The cost
 
-The layer reports the money of every call. A model that has no price in the
+The layer reports the money of every call, and the agent adds them up: the
+embedding, the reranking and the writing of the answer are three stages, and
+`answer.stages` says what each of them cost. A model that has no price in the
 table of litellm is **unknown**, not free: the agent says "cost unknown" instead
-of writing a zero.
+of writing a zero, and the whole answer is unknown when one of its stages is.
 
 ## The layout of this repository
 

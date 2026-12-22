@@ -1,39 +1,15 @@
 """The fakes of the models: they write what a model would write, without a network.
 
 A model of the agent has three methods: `embed()`, `rerank()` and `complete()`.
-A fake of the first two returns the same shape as the layer does.
+Each of them answers with what it did and what it cost, so that the money of a
+whole answer can be told apart from the money of its stages.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-
-@dataclass
-class Embedding:
-    """The vectors of the texts: one for every text, in the order of the texts."""
-
-    vectors: list[list[float]]
-    cost: float = 0.0
-    tokens: int = 0
-
-
-@dataclass
-class Ranked:
-    """A document of a ranking: where it was, and how much it is worth."""
-
-    index: int
-    score: float
-    document: str = ""
-
-
-@dataclass
-class Reranking:
-    """The documents, the best first."""
-
-    results: list[Ranked] = field(default_factory=list)
-    cost: float = 0.0
-    tokens: int = 0
+from rag_agent.protocols import Ranked, Usage
 
 
 def vector_of(text: str) -> list[float]:
@@ -46,56 +22,66 @@ def vector_of(text: str) -> list[float]:
     ]
 
 
+@dataclass
 class FakeEmbedder:
     """A model that embeds: every text gets its own vector."""
 
-    def __init__(self, table: dict[str, list[float]] | None = None) -> None:
-        self.table = table or {}
-        self.calls: list[list[str]] = []
+    table: dict[str, list[float]] = field(default_factory=dict)
+    cost: float = 0.0
+    priced: bool = True
+    calls: list[list[str]] = field(default_factory=list)
 
-    def embed(self, texts: list[str]) -> Embedding:
-        """The vectors of the texts."""
+    def embed(self, texts: list[str]) -> tuple[list[list[float]], Usage]:
+        """The vectors of the texts, and what the call cost."""
         self.calls.append(list(texts))
         vectors = [self.table.get(text, vector_of(text)) for text in texts]
-        return Embedding(vectors=vectors, tokens=sum(len(text) for text in texts))
+        tokens = sum(len(text) for text in texts)
+        usage = Usage(cost=self.cost if self.priced else None, tokens=tokens, priced=self.priced, model="fake-embed")
+        return vectors, usage
 
 
+@dataclass
 class FakeReranker:
     """A model that reranks: the documents that hold a word of the question win."""
 
-    def __init__(self, word: str = "", reverse: bool = False) -> None:
-        self.word = word
-        self.reverse = reverse
-        self.calls: list[tuple[str, list[str]]] = []
+    word: str = ""
+    reverse: bool = False
+    cost: float = 0.0
+    priced: bool = True
+    calls: list[tuple[str, list[str]]] = field(default_factory=list)
 
-    def rerank(self, query: str, documents: list[str]) -> Reranking:
-        """The documents, the best first."""
+    def rerank(self, query: str, documents: list[str]) -> tuple[list[Ranked], Usage]:
+        """The documents, the best first, and what the call cost."""
         self.calls.append((query, list(documents)))
-        word = self.word or query.split()[0] if query.split() else ""
+        word = self.word or (query.split()[0] if query.split() else "")
         scored = []
         for index, document in enumerate(documents):
             score = 1.0 if word and word in document else 0.1
-            scored.append(Ranked(index=index, score=score, document=document))
+            scored.append(Ranked(index=index, score=score))
         if self.reverse:
             scored.reverse()
         scored.sort(key=lambda item: item.score, reverse=True)
-        return Reranking(results=scored, tokens=sum(len(document) for document in documents))
+        tokens = sum(len(document) for document in documents)
+        usage = Usage(cost=self.cost if self.priced else None, tokens=tokens, priced=self.priced, model="fake-rerank")
+        return scored, usage
 
 
+@dataclass
 class FakeChatter:
     """A model that talks: it writes what it was told to write."""
 
-    def __init__(self, answer: str = "an answer", priced: bool = True, cost: float = 0.5) -> None:
-        self.answer = answer
-        self.priced = priced
-        self.cost = cost
-        self.total_cost = 0.0
-        self.total_tokens = 0
-        self.messages: list[dict] = []
+    answer: str = "an answer"
+    priced: bool = True
+    cost: float = 0.5
+    messages: list[dict] = field(default_factory=list)
 
-    def complete(self, messages: list[dict]) -> str:
+    def complete(self, messages: list[dict]) -> tuple[str, Usage]:
         """The answer, and the money it costs."""
         self.messages = list(messages)
-        self.total_cost += self.cost
-        self.total_tokens += len(str(messages))
-        return self.answer
+        usage = Usage(
+            cost=self.cost if self.priced else None,
+            tokens=len(str(messages)),
+            priced=self.priced,
+            model="fake-chat",
+        )
+        return self.answer, usage

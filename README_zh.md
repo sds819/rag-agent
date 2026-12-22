@@ -55,8 +55,31 @@ cc-switch 选中的中继。代理向层要模型，拿到的后端已经解析�
 
 ## 花费
 
-层报每一次调用的钱。价格表里没有价格的模型是**未知**，不是免费：代理写
-"cost unknown"，而不是写一个零。
+层报每一次调用的钱，代理把它们加起来：嵌入、重排、写回答是三个阶段，
+`answer.stages` 写着每个阶段花了多少。价格表里没有价格的模型是**未知**，
+不是免费：代理写 "cost unknown"，而不是写一个零；只要有一个阶段未知，
+整个回答的花费就是未知。
+
+## 代理怎么用
+
+```python
+from rag_agent import compat, config
+from rag_agent.agent import RagAgent
+from rag_agent.models import Models
+from rag_agent.retrieve import Retriever
+from rag_agent.store import Store
+
+roles = config.roles(compat.registry())
+models = Models(roles.embedding, roles.rerank, roles.chat)
+
+store = Store("index.db")
+retriever = Retriever(store, models.embedder(), models.reranker())
+answer = RagAgent(retriever, models.chatter()).ask("这是什么？")
+
+print(answer.text)
+print(answer.cost)      # 模型没有价格时是 None
+print(answer.stages)    # 嵌入、重排、写作各花了多少
+```
 
 ## 仓库结构
 

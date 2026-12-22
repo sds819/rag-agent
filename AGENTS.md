@@ -4,9 +4,11 @@ The agent is a library first: it is written to be taken away, and to be read.
 
 ## The rules
 
-1. **The layer owns the models.** `src/rag_agent/models.py` is the only module
-   that imports `model-access`. Every other module talks to a model through
-   `embed()`, `rerank()` and `complete()`. A test writes a fake of its own.
+1. **The layer owns the models.** `src/rag_agent/compat.py` is the only module
+   that imports `model-access`; `models.py` is only its name. Every other
+   module talks to a model through `embed()`, `rerank()` and `complete()`, and
+   every call answers with a `Usage` that says what it cost — `None` when the
+   model has no price. A test writes a fake of its own.
 2. **The agent names roles, not models.** It asks the registry for a model that
    embeds, one that reranks, one that chats. The user may pin one in
    `~/.rag-agent/settings.yaml`, and then the user wins.

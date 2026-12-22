@@ -2,7 +2,8 @@
 
 import pytest
 
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import Chunk, identifier
+from rag_agent.protocols import Usage
 from rag_agent.retrieve import Retriever
 from rag_agent.store import Store
 from tests.rag_agent.fakes import FakeEmbedder, FakeReranker
@@ -72,3 +73,31 @@ def test_only_the_asked_number_of_pieces_is_given(store, embedder):
     retriever = Retriever(store, embedder, None, top_n=1)
 
     assert len(retriever.retrieve("the cat sleeps")) == 1
+
+
+def test_a_reranker_that_answers_for_half_does_not_mix_the_scales(store, embedder):
+    """The score of the vector and the score of the reranker are not added up."""
+
+    class Half(FakeReranker):
+        def rerank(self, query, documents):
+            ranked, _ = super().rerank(query, documents)
+            return ranked[:1], Usage(cost=0.0)
+
+    retriever = Retriever(store, embedder, Half(word="dog"))
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    answered = [passage for passage in passages if passage.rerank_score is not None]
+    silent = [passage for passage in passages if passage.rerank_score is None]
+    assert len(answered) == 1 and len(silent) == 1
+    """The piece the reranker did not answer for comes after the one it did."""
+    assert passages[0].rerank_score is not None
+
+
+def test_the_pieces_have_a_name_that_does_not_change(store, embedder):
+    retriever = Retriever(store, embedder, None)
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    assert passages[0].identifier
+    assert passages[0].identifier == identifier("a.md", 0)

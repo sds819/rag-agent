@@ -3,21 +3,29 @@
 The page is served by the standard library: the agent carries no web framework.
 It listens on the machine of the user, it refuses a request that comes from
 another site, and it never shows a key.
+
+The settings of the page belong to the server that serves it, and the index is
+opened for the length of a request and closed after it: a page that is asked a
+thousand questions does not hold a thousand connections to the file.
 """
 
 from __future__ import annotations
 
 import html
 import secrets
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from string import Template
 from urllib.parse import parse_qs
 
-from rag_agent import config, words
+from rag_agent import compat, config, words
 from rag_agent.agent import RagAgent
 from rag_agent.models import MissingModelError, Models
 from rag_agent.retrieve import Retriever
 from rag_agent.store import Store
+
+MAX_BODY = 1 << 20
+"""How many bytes a request may bring. A question is not a file."""
 
 PAGE = Template(
     """<!doctype html>
@@ -77,12 +85,23 @@ def _page(token: str, question: str, answer: str, sources: str, cost: str, langu
 class Handler(BaseHTTPRequestHandler):
     """The requests of the page: the form, and the answer."""
 
-    token = ""
-    db = ""
-    language = "en"
-
     def log_message(self, format: str, *args: object) -> None:
         """The page says nothing on the console: the agent is a library first."""
+
+    @property
+    def token(self) -> str:
+        """The token of the page: it belongs to the server that serves it."""
+        return str(getattr(self.server, "token", ""))
+
+    @property
+    def db(self) -> str:
+        """The file of the index."""
+        return str(getattr(self.server, "db", ""))
+
+    @property
+    def language(self) -> str:
+        """The language of the words of the page."""
+        return str(getattr(self.server, "language", "en"))
 
     def _refuse(self) -> None:
         """The request is not from this machine: it is refused."""
@@ -117,8 +136,13 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse()
             return
         length = int(self.headers.get("Content-Length", "0") or 0)
+        if length > MAX_BODY:
+            """A body that is too big is not a question."""
+            self._refuse()
+            return
         form = parse_qs(self.rfile.read(length).decode("utf-8", errors="replace"))
-        if form.get("token", [""])[0] != self.token:
+        given = form.get("token", [""])[0]
+        if not secrets.compare_digest(given, self.token):
             """The request does not come from the page of the user."""
             self._refuse()
             return
@@ -128,29 +152,29 @@ class Handler(BaseHTTPRequestHandler):
 
     def _answer(self, question: str) -> tuple[str, str, str]:
         """The answer of a question, with the pieces behind it and what it cost."""
-        store = Store(self.db or config.index_path())
         if not question:
             return "", "", ""
-        if not store.count():
-            return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
-        roles = config.roles()
-        models = Models(roles.embedding, roles.rerank, roles.chat)
-        try:
-            embedder = models.embedder()
-        except MissingModelError:
-            return (
-                f'<div class="empty">{_escape(words.text("no_model", self.language).format(role="embedding"))}</div>',
-                "",
-                "",
-            )
-        retriever = Retriever(store, embedder, models.reranker())
-        answer = RagAgent(retriever, models.chatter()).ask(question)
+        with closing(Store(self.db or config.index_path())) as store:
+            if not store.count():
+                return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
+            roles = config.roles(compat.registry())
+            models = Models(roles.embedding, roles.rerank, roles.chat)
+            try:
+                embedder = models.embedder()
+            except MissingModelError:
+                return (
+                    f'<div class="empty">{_escape(words.text("no_model", self.language).format(role="embedding"))}</div>',
+                    "",
+                    "",
+                )
+            retriever = Retriever(store, embedder, models.reranker())
+            answer = RagAgent(retriever, models.chatter()).ask(question)
         pieces = "".join(f"<li>{_escape(passage.where())} — {passage.score:.3f}</li>" for passage in answer.passages)
         body = f'<div class="answer">{_escape(answer.text)}</div>'
         if not answer.passages:
             body += f'<div class="empty">{_escape(words.text("no_pieces", self.language))}</div>'
         if answer.priced:
-            cost = f"{words.text('cost', self.language)}: {answer.cost:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
+            cost = f"{words.text('cost', self.language)}: {answer.cost or 0.0:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
         else:
             cost = (
                 f"{words.text('cost_unknown', self.language)}   {words.text('tokens', self.language)}: {answer.tokens}"
@@ -159,8 +183,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def _render(self, question: str, answer: str, sources: str, cost: str = "") -> str:
         """The page, with the documents of the index below it."""
-        store = Store(self.db or config.index_path())
-        rows = store.sources()
+        with closing(Store(self.db or config.index_path())) as store:
+            rows = store.sources()
         if rows:
             items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
         else:
@@ -170,10 +194,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def serve(host: str = "127.0.0.1", port: int = 8787, db: str = "", language: str = "en") -> int:
     """The page is served until the user stops it."""
-    Handler.token = secrets.token_urlsafe(16)
-    Handler.db = db
-    Handler.language = language
     server = ThreadingHTTPServer((host, port), Handler)
+    server.token = secrets.token_urlsafe(16)
+    server.db = db
+    server.language = language
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
     try:
         server.serve_forever()

@@ -7,6 +7,7 @@ an overlap, so that a sentence that falls on the border is in two pieces.
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass
 
 SIZE = 800
@@ -24,6 +25,16 @@ class Chunk:
     ordinal: int
     text: str
     title: str = ""
+
+
+def identifier(source: str, ordinal: int) -> str:
+    """The name of a piece: the same piece has the same name, always.
+
+    The name is short, and it does not change when the index is built again:
+    a citation that points at a piece keeps pointing at it.
+    """
+    digest = hashlib.sha1(f"{source}\0{ordinal}".encode()).hexdigest()
+    return digest[:6]
 
 
 def sections(text: str) -> list[tuple[str, str]]:

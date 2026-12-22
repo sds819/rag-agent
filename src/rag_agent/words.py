@@ -68,6 +68,18 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the registry has no model of the role '{role}'",
         "zh": "注册表里没有角色 '{role}' 的模型",
     },
+    "no_rerank": {
+        "en": "the pieces are ordered by the vector alone: the registry has no rerank model",
+        "zh": "块只按向量排序：注册表里没有重排模型",
+    },
+    "model_timeout": {
+        "en": "the model did not answer in time",
+        "zh": "模型没有在时限内回答",
+    },
+    "degraded": {
+        "en": "the answer is degraded: {what}",
+        "zh": "回答已降级：{what}",
+    },
     "documents": {
         "en": "the documents of the index",
         "zh": "索引里的文档",
