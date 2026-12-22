@@ -12,10 +12,14 @@ claim of it can be followed to a piece of the library.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 CITE = re.compile(r"\[([A-Za-z0-9_]{4,16})\]")
 """The shape of a citation: the name of a piece between square brackets."""
+
+BRACKET = re.compile(r"\[([^\[\]\n]{2,80})\]")
+"""A bracket of any words: the model may have written the title of a piece."""
 
 ID = re.compile(r"^[a-f0-9]{6}$")
 """The shape of the name of a piece: six characters of a digest."""
@@ -45,6 +49,27 @@ def parse(text: str) -> list[str]:
         if name not in seen:
             seen.append(name)
     return seen
+
+
+def normalize(text: str, aliases: Mapping[str, str]) -> str:
+    """The answer with the titles the model wrote turned back into names.
+
+    A model that writes the title of a piece instead of its name still points
+    at that piece: the title is known, and the name is behind it. The names
+    are the ones we gave to the model, so everything that is checked
+    afterwards — the claims, the citations — stays the same.
+
+    A bracket that is not a title is left alone: it may be a word of the
+    answer and not a reference at all.
+    """
+    if not aliases:
+        return text or ""
+
+    def swap(match: re.Match[str]) -> str:
+        piece = aliases.get(match.group(1).strip())
+        return f"[{piece}]" if piece else match.group(0)
+
+    return BRACKET.sub(swap, text or "")
 
 
 def check(text: str, retrieved: set[str], known: set[str] | None = None) -> list[Citation]:

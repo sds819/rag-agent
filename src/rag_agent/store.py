@@ -659,6 +659,43 @@ class Store:
         self._identifier_cache = (count, names)
         return names
 
+    def identifiers_of(self, source: str) -> set[str]:
+        """The names of the pieces of one document.
+
+        The annotations of the golden set name documents, not pieces: the
+        evaluation has to know which pieces belong to a document before it
+        can say whether the right one was recalled.
+        """
+        rows = self.conn.execute(
+            "SELECT c.ordinal FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND d.source = ?",
+            (self.collection, source),
+        ).fetchall()
+        return {identifier(str(source), int(row[0]), self.collection) for row in rows}
+
+    def pieces_of(self, source: str) -> list[dict[str, Any]]:
+        """The pieces of one document: their names, their sections and their text.
+
+        The evaluation needs to know which pieces are about the question: the
+        annotation names a section, and a section is the path of the headings
+        above a piece.
+        """
+        rows = self.conn.execute(
+            "SELECT c.ordinal, c.title, c.text FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND d.source = ? AND c.ordinal >= 0"
+            " ORDER BY c.ordinal",
+            (self.collection, source),
+        ).fetchall()
+        return [
+            {
+                "id": identifier(str(source), int(row[0]), self.collection),
+                "ordinal": int(row[0]),
+                "title": str(row[1]),
+                "text": str(row[2]),
+            }
+            for row in rows
+        ]
+
     def write_run(self, run: Run) -> int:
         """The record of one answer is written down.
 

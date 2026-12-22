@@ -204,6 +204,134 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "latency",
         "zh": "耗时",
     },
+    "eval": {
+        "en": "eval: the scores of the golden set",
+        "zh": "eval：黄金集的分数",
+    },
+    "the_scores": {
+        "en": "the scores of the questions, one class after the other",
+        "zh": "这些问题的分数，一类一类地看",
+    },
+    "annotations_invalid": {
+        "en": "the annotations were made against another cut: {count} questions are not scored",
+        "zh": "标注是按另一种切法做的：{count} 个问题不计分",
+    },
+    "the_suites": {
+        "en": "the failure suites",
+        "zh": "失败分类套件",
+    },
+    "suite_pass": {
+        "en": "passed",
+        "zh": "通过",
+    },
+    "suite_fail": {
+        "en": "failed",
+        "zh": "没通过",
+    },
+    "suite_todo": {
+        "en": "not built yet",
+        "zh": "还没做",
+    },
+    "the_baseline": {
+        "en": "the baseline of the scores",
+        "zh": "分数的基线",
+    },
+    "the_floors": {
+        "en": "the hard line the scores may not go under",
+        "zh": "分数不能越过的硬底线",
+    },
+    "regression": {
+        "en": "the score fell against the baseline",
+        "zh": "分数比基线退步了",
+    },
+    "the_run_is_over": {
+        "en": "the questions of the run: {count}",
+        "zh": "这次跑的问题：{count}",
+    },
+    "the_golden_is_empty": {
+        "en": "the golden set is empty, or the corpus has no document",
+        "zh": "黄金集是空的，或者语料里没有文档",
+    },
+    "config": {
+        "en": "config: the settings of the agent, and where they come from",
+        "zh": "config：代理的配置，以及它们来自哪一层",
+    },
+    "the_config": {
+        "en": "the configuration of the agent",
+        "zh": "代理的配置",
+    },
+    "home": {
+        "en": "home",
+        "zh": "家目录",
+    },
+    "settings": {
+        "en": "settings",
+        "zh": "设置文件",
+    },
+    "index": {
+        "en": "index",
+        "zh": "索引",
+    },
+    "registry": {
+        "en": "registry of the layer",
+        "zh": "模型层的注册表",
+    },
+    "the_roles": {
+        "en": "the model of every role, and the layer that decided it",
+        "zh": "每个角色的模型，以及是哪一层定的",
+    },
+    "no_such_role": {
+        "en": "there is no role called '{role}'",
+        "zh": "没有叫 '{role}' 的角色",
+    },
+    "no_such_model": {
+        "en": "the registry has no model called '{name}'",
+        "zh": "注册表里没有叫 '{name}' 的模型",
+    },
+    "role_set": {
+        "en": "the role '{role}' is now '{name}'",
+        "zh": "角色 '{role}' 现在是 '{name}'",
+    },
+    "cannot_read": {
+        "en": "the document was not read: {what}",
+        "zh": "文档没有读进来：{what}",
+    },
+    "can_do": {
+        "en": "can do",
+        "zh": "能做的角色",
+    },
+    "price_known": {
+        "en": "the price of the model is known",
+        "zh": "该模型有价格",
+    },
+    "price_unknown": {
+        "en": "the price of the model is unknown: the money of its calls is unknown",
+        "zh": "该模型没有价格：它的调用花费未知",
+    },
+    "no_such_run": {
+        "en": "there is no run in '{path}'",
+        "zh": "'{path}' 里没有跑过的记录",
+    },
+    "the_run_is_empty": {
+        "en": "the run has no question that the golden set still knows",
+        "zh": "这次跑的记录里，黄金集已经不认识任何一道题了",
+    },
+    "too_busy": {
+        "en": "the page is answering as many questions as it may: ask again in a moment",
+        "zh": "页面正在回答它能回答的那么多问题：请过一会儿再问",
+    },
+    "citation_ok": {
+        "en": "the name points at a piece of the library",
+        "zh": "这个名字指向库里的一块资料",
+    },
+    "citation_bad": {
+        "en": "the name points at nothing",
+        "zh": "这个名字什么也不指向",
+    },
+    "the_last_question": {
+        "en": "the question before",
+        "zh": "上一问",
+    },
 }
 
 

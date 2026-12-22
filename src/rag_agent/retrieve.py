@@ -158,6 +158,12 @@ class Retriever:
         """The words of what the search could not do. The answer says them."""
         self.flagged: list[str] = []
         """The names of the pieces that tried to speak for themselves."""
+        self.candidates: list[Passage] = []
+        """The wide list of the last search: every piece the search ranked,
+        before the room of the context cut it down.
+
+        The measure of the search is made on this list, and the measure of the
+        context is made on the shorter one: two things, two numbers."""
 
     def reset(self) -> None:
         """The counters of the search start from nothing again.
@@ -206,6 +212,7 @@ class Retriever:
             self.degraded.append("no_rerank")
         if not sparse:
             self.degraded.append("no_words")
+        self.candidates = list(wide)
         return self._diverse(wide)
 
     def _marks(self) -> dict[int, list[str]]:

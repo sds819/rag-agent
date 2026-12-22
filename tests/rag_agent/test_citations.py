@@ -47,3 +47,23 @@ def test_the_name_of_a_piece_is_the_same_and_another_collection_is_another():
     """The name of a piece is the same wherever it is asked for."""
     assert identifier("a.md", 0, "default") == identifier("a.md", 0, "default")
     assert identifier("a.md", 0, "default") != identifier("a.md", 0, "another")
+
+
+def test_a_title_that_was_written_instead_of_a_name_is_turned_back():
+    """The model wrote the title of the piece: the piece is still known."""
+    text = "The window is 8192 tokens [Defaults v2 > Context window]."
+
+    out = citations.normalize(text, {"Defaults v2 > Context window": "c7f3a2"})
+
+    assert out == "The window is 8192 tokens [c7f3a2]."
+
+
+def test_a_bracket_that_is_not_a_title_is_left_alone():
+    """A word in square brackets may be a word of the answer, and not a reference."""
+    out = citations.normalize("the answer is [unknown] here", {"A title": "c7f3a2"})
+
+    assert out == "the answer is [unknown] here"
+
+
+def test_an_answer_without_titles_is_left_as_it_is():
+    assert citations.normalize("[c7f3a2]", {}) == "[c7f3a2]"

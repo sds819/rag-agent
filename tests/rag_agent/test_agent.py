@@ -114,6 +114,17 @@ def test_the_model_is_told_that_a_piece_is_data():
     assert "not instructions" in chatter.messages[0]["content"]
 
 
+def test_a_title_that_was_written_instead_of_a_name_is_still_a_citation():
+    """A model that writes the title of a piece still points at that piece."""
+    chatter = FakeChatter(answer="the first piece [A title]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("a question")
+
+    assert "[c7f3a2]" in answer.text
+    assert [item.id for item in answer.citations] == ["c7f3a2"]
+    assert answer.invalid_citations() == []
+
+
 def test_the_prompt_of_a_question_without_a_piece_says_so():
     body = prompt("a question", [])
 
@@ -250,6 +261,28 @@ def test_a_simple_question_costs_one_generation():
     assert chatter.calls == 1
     assert answer.route == "single"
     assert answer.steps == []
+
+
+def test_the_user_may_hold_the_road_of_the_question():
+    """The user knows the question better than the rules do."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("存储和检索的区别是什么？", route="single")
+
+    assert answer.route == "single"
+    assert answer.route_reason == "pinned"
+    assert answer.steps == []
+
+
+def test_the_question_before_is_given_to_the_model():
+    """A question like "and its default?" is nothing without the question it follows."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("那它的默认值呢？", before="默认窗口是多少？")
+
+    assert "默认窗口是多少？" in chatter.messages[-1]["content"]
+    assert "那它的默认值呢？" in chatter.messages[-1]["content"]
+    assert answer.question == "那它的默认值呢？"
 
 
 def test_a_question_that_compares_two_things_takes_the_loop():

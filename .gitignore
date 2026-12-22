@@ -14,3 +14,11 @@ htmlcov/
 *.db
 *.db-wal
 *.db-shm
+
+# The scratch of a run: the log of the console and the smoke scores are written
+# again every time. The baseline of the full run is a product: it is committed.
+eval/full-run.log
+eval/smoke.json
+eval/smoke-run.log
+eval/smoke-topn1.json
+eval/smoke-topn1-run.log
