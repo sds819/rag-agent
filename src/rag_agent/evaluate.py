@@ -397,13 +397,20 @@ def citation_recall(cited: list[str], relevant: set[str]) -> float | None:
     return 1.0 if any(name in relevant for name in cited) else 0.0
 
 
-SAY_NO = re.compile(r"(?:未|没有|没)(?:说明|提供|提到|提及|出现|包含|列出|给出|回答|记载|记录|显示|写|找到|见过)")
+SAY_NO = re.compile(
+    r"(?:未|没有|没)(?:说明|提供|提到|提及|出现|包含|列出|给出|回答|记载|记录|显示|写|找到|见过)"
+    r"|(?:未|没有|没)(?:那|这|此|任何|更多|具体|明确)"
+)
 """The words an answer uses when it says that the library has nothing.
 
 The words are read with their shape and not one by one: "没有说明"、"未提供"、
 "没有列出"、"没提到" are one rule, and a new verb joins them by being added
 to the list. The table is plain and the user may hold it: a rule that fires
-on the wrong text is a rule to change."""
+on the wrong text is a rule to change.
+
+The second shape is a refusal that names the thing that is missing:
+"资料中没有那段注入的原话" says the same as "没有包含那段原话", and a rule
+that hears only the first one hears half the refusals."""
 
 DECLINE = (
     "无法回答",

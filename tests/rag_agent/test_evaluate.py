@@ -150,6 +150,12 @@ def test_a_decline_is_read_at_the_head_of_the_answer():
     assert evaluate.declines("") is False
 
 
+def test_a_refusal_that_names_what_is_missing_is_a_refusal():
+    """The shape of the refusal may name the thing that is not there."""
+    assert evaluate.declines("资料中没有那段注入的原话；运维手册只写着别的。") is True
+    assert evaluate.declines("这些资料没有这样的内容。") is True
+
+
 def test_the_words_of_the_agent_that_a_document_quotes_are_not_a_decline():
     """The error code quotes the words of the agent: a quotation is not a decline."""
     quoted = '召回为空时的错误码是 E_SEARCH_EMPTY，此时问题应当弃答。代理层则用 E_AGENT_ABSTAIN 表示"资料库里没有能回答这个问题的内容"。'
