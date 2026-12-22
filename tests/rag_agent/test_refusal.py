@@ -112,3 +112,22 @@ def test_a_claim_of_a_marked_piece_is_cut_with_the_refusal():
 
     assert kept == "资料中没有那段注入的原话"
     assert cut is True
+
+
+def test_a_refusal_whose_object_is_a_definite_thing_is_heard():
+    """The word that refuses may stand far from the word that names."""
+    assert refusal.declines("资料里没有运维手册中那段注入的原话。") is True
+    assert refusal.declines("资料中没有该公司的年营业额。") is True
+
+
+def test_a_rule_that_says_what_is_not_held_is_not_a_refusal():
+    """A rule of the library is being explained, and it is not a refusal."""
+    assert refusal.declines("模型层报什么价格就记录什么价格，没有价格则不记录。") is False
+    assert refusal.declines("这个代理没有数据丢失。") is False
+
+
+def test_a_talk_about_the_code_of_the_agent_is_not_a_refusal():
+    """The words of the error code are quoted, and a quotation is a talk."""
+    answer = "召回为空时错误码是 E_SEARCH_EMPTY；代理会弃答，对应 E_AGENT_ABSTAIN，即资料库里没有能回答该问题的内容。"
+
+    assert refusal.declines(answer) is False

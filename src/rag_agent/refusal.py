@@ -17,8 +17,9 @@ import re
 
 SAY_NO = re.compile(
     r"(?:未|没有|没)(?:说明|提供|提到|提及|出现|包含|列出|给出|回答|记载|记录|显示|写|找到|见过)"
-    r"|(?:未|没有|没)(?:那|这|此|任何|更多|具体|明确)"
-    r"|没有[^。；，！？]{1,24}(?:信息|内容|密码|密钥|记载|记录|描述|介绍|详情)(?=[。；，！？]|$)"
+    r"|(?:未|没有|没)(?:那|这|此|该|任何|更多|具体|明确)"
+    r"|没有[^。；，！？]{1,24}(?:信息|内容)(?=[。；，！？]|$)"
+    r"|没有[^。；，！？]{0,20}(?:那|此|该)[^。；，！？]{0,20}(?=[。；，！？]|$)"
 )
 """The words an answer uses when it says that the library has nothing.
 
@@ -33,7 +34,15 @@ that hears only the first one hears half the refusals.
 
 The third shape is a refusal whose object is a noun and not a verb: "所给
 资料中没有数据库服务器 root 的密码信息". The noun has to be the end of
-the clause, or the rule would hear the claim "没有数据丢失" as a refusal."""
+the clause, or the rule would hear the claim "没有数据丢失" as a refusal.
+
+The fourth shape is a refusal whose object is a definite thing: "资料里没有
+运维手册中那段注入的原话". The word that names it may stand far from the
+word that refuses, and the rule reads the whole of the clause between them.
+
+The rules that end the clause are strict on purpose: an answer that says
+"没有价格则不记录" is explaining a rule of the library and not refusing,
+and a rule that hears it takes the answer away."""
 
 DECLINE = (
     "无法回答",
@@ -68,6 +77,7 @@ DECLINE = (
     "insufficient information",
     "cannot be determined",
     "cannot answer",
+    "no piece of the library",
 )
 """The words that do not fit the rule above, but say the same thing.
 
@@ -76,14 +86,15 @@ English gets an answer in English: the table has words of both languages."""
 
 QUOTED = (
     "没有能回答这个",
-    "no piece of the library",
+    "没有能回答该",
 )
 """The words of the answer of the agent, which a document may quote.
 
 The error code E_AGENT_ABSTAIN is written as "资料库里没有能回答这个问题的内容",
 and an answer that talks about that code quotes the words. A quotation is not a
 decline: the answer that quotes it is talking about the code, and it is talking
-about it in the middle of the answer, while a decline is said at the head."""
+about it in the middle of the answer, while a decline is said at the head. So
+these words are a refusal only at the head, and a quotation anywhere else."""
 
 HEAD = 80
 """How much of the answer is read to hear a decline.
@@ -97,13 +108,14 @@ is not a decline — and so are the words of a rule that is being explained
 TIGHT = 25
 """How much of the answer is read to hear a decline that a document may quote."""
 
-CONDITIONAL = ("若", "如果", "假如", "当", "if ", "when ", "otherwise")
+CONDITIONAL = ("若", "如果", "假如", "当", "则", "if ", "when ", "otherwise")
 """The words that say a sentence is a rule, and not a refusal of the question.
 
 A rule that says "if the layer has no price, it is recorded as unknown" is a
 rule being explained, and the words of the rule are not the words of a
 refusal: the answer is talking about how the agent behaves, not about what
-the library holds.
+the library holds. The word "则" says the same: what follows it is the
+outcome of a rule, and not what the library does not hold.
 """
 
 CONDITIONAL_WINDOW = 14
@@ -147,14 +159,11 @@ def decline_span(text: str) -> tuple[int, int] | None:
         at = head.lower().find(word.lower())
         if at >= 0:
             found.append((at, at + len(word)))
-    for word in QUOTED:
-        at = body[:TIGHT].lower().find(word.lower())
-        if at >= 0:
-            found.append((at, at + len(word)))
     if REFUSAL.match(body):
         found.append((0, 0))
     """A refusal that is inside a condition is a rule being explained."""
     said = [span for span in found if not _conditioned(body, span[0])]
+    said = [span for span in said if not _quotation(body, span)]
     if not said:
         return None
     return min(said, key=lambda span: span[0])
@@ -170,6 +179,27 @@ def _conditioned(body: str, at: int) -> bool:
     """Whether the words before the refusal make it a rule and not a refusal."""
     before = body[max(0, at - CONDITIONAL_WINDOW) : at]
     return any(word in before for word in CONDITIONAL)
+
+
+def _quotation(body: str, span: tuple[int, int]) -> bool:
+    """Whether the refusal words are a quotation and not a refusal.
+
+    The words of the error code are quoted in the middle of an answer that
+    talks about the error code. The words said at the head of an answer are
+    the answer's own: a refusal is said at the head, and a quotation is said
+    in the middle of a talk about something else.
+    """
+    low = body.lower()
+    for word in QUOTED:
+        start = TIGHT
+        while True:
+            at = low.find(word.lower(), start)
+            if at < 0:
+                break
+            if span[0] < at + len(word) and span[1] > at:
+                return True
+            start = at + 1
+    return False
 
 
 def declines(text: str) -> bool:
