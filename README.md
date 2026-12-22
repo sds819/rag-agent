@@ -76,6 +76,16 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 - **checks its own answer**: every claim of the loop's answer is checked
   against the pieces, a claim that nothing backs is taken out, and the answer
   is never written twice
+- **says how long it took and what it cost**: every stage of the answer is timed
+  — the embedding, the search, the rerank, the writing — and the whole run has a
+  name that is the same in the answer, in the log and in the history
+- **keeps a history**: every answer leaves a row behind — the road it took, the
+  time, the tokens, the cost, the context manifest and the citations — and
+  `rag-agent runs` shows which one was slow, which one was dear and which one
+  cited a piece that was not there
+- **writes a log**: one line per run, in text for people or in JSON for a
+  machine (`RAG_AGENT_LOG=json`); the question itself is not written down, only
+  how long it was and a short name of it
 - **shows the documents**: a page that asks, on the machine of the user
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
@@ -86,6 +96,7 @@ The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
 rag-agent ingest docs/          # read the documents into the index
 rag-agent ask "what is it?"     # answer a question with the documents
 rag-agent models                # the models of the roles
+rag-agent runs                  # the history of the answers: slow, dear, wrong
 rag-agent web                   # the page that asks, on 127.0.0.1:8787
 rag-agent migrate --from old.db # bring an index of the old shape into a new one
 ```
