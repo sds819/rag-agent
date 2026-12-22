@@ -177,3 +177,33 @@ def test_the_parents_are_not_found_by_their_words(store):
     hits = store.search_bm25("重排", 5)
 
     assert [hit[0].text for hit in hits] == ["the child"]
+
+
+def test_the_filter_of_the_documents_is_pushed_into_the_query(store):
+    """The pieces of the documents that are not wanted are not read at all."""
+    one = store.put_document("a.md", "hash-a", metadata={"kind": "note"})
+    store.add(one, Chunk(source="a.md", ordinal=0, text="one", title=""), [1.0, 0.0])
+    two = store.put_document("b.md", "hash-b", metadata={"kind": "letter"})
+    store.add(two, Chunk(source="b.md", ordinal=0, text="two", title=""), [0.0, 1.0])
+    store.commit()
+
+    by_source = store.search([1.0, 0.0], 10, sources=["a.md"])
+    by_metadata = store.search([1.0, 0.0], 10, metadata={"kind": "letter"})
+
+    assert [hit[0].source for hit in by_source] == ["a.md"]
+    assert [hit[0].source for hit in by_metadata] == ["b.md"]
+
+
+def test_the_filter_of_the_words_is_pushed_into_the_query(store):
+    """The words of the question are asked of the documents that are wanted."""
+    document_id = store.put_document("a.md", "hash", metadata={"kind": "note"})
+    store.add(
+        document_id,
+        Chunk(source="a.md", ordinal=0, text="重排模型", title="", search_text=search_text("重排模型")),
+        [1.0, 0.0],
+    )
+    store.commit()
+
+    hits = store.search_bm25("重排", 5, metadata={"kind": "letter"})
+
+    assert hits == []

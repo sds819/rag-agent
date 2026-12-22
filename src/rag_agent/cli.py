@@ -16,7 +16,7 @@ from rag_agent import compat, config, index, migrate, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.models import MissingModelError, Models
-from rag_agent.retrieve import Retriever
+from rag_agent.retrieve import TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store
 
 DEFAULT_PORT = 8787
@@ -104,7 +104,7 @@ def _ask(args: Any, language: str) -> int:
         store,
         embedder,
         models.reranker(),
-        top_n=args.top_n or 5,
+        top_n=args.top_n or TOP_N,
     )
     answer = RagAgent(retriever, models.chatter()).ask(args.question)
     store.close()
@@ -115,6 +115,8 @@ def _ask(args: Any, language: str) -> int:
         print(f"  {passage.where()}  {passage.score:.3f}")
     if not answer.passages:
         print(words.text("no_pieces", language))
+    for note in answer.degraded:
+        print(f"  {words.text(note, language)}")
     print()
     if answer.priced:
         print(

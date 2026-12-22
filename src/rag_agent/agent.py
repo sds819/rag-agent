@@ -41,6 +41,8 @@ class Answer:
     """False when a model has no price: the money of the answer is unknown, not zero."""
     stages: dict[str, Usage] = field(default_factory=dict)
     """What each stage spent: the embedding, the reranking, the writing."""
+    degraded: list[str] = field(default_factory=list)
+    """The words of what the search could not do. The answer says them."""
 
     def sources(self) -> list[str]:
         """The places the answer came from."""
@@ -119,6 +121,7 @@ class RagAgent:
             stages["rerank"] = rerank
         stages["chat"] = usage
         cost, tokens, priced = _total(stages)
+        degraded = list(getattr(self.retriever, "degraded", []) or [])
         return Answer(
             question=question,
             text=str(text or ""),
@@ -127,4 +130,5 @@ class RagAgent:
             tokens=tokens,
             priced=priced,
             stages=stages,
+            degraded=degraded,
         )

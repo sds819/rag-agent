@@ -14,8 +14,10 @@ are not comparable, and mixing them is worse than having two.
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -123,6 +125,21 @@ CREATE TABLE IF NOT EXISTS run (
 
 class StoreMismatchError(RuntimeError):
     """The collection was made by another model, or by another cut."""
+
+
+METADATA_KEY = re.compile(r"^[A-Za-z0-9_]+$")
+"""The name of a field of the metadata. Only the plain names are asked for."""
+
+
+def _as_text(value: Any) -> str:
+    """The value of a field of the metadata, as the words of it."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float)):
+        return str(value)
+    return str(value)
 
 
 @dataclass
@@ -384,7 +401,13 @@ class Store:
         ).fetchone()
         return str(row[0]) if row else ""
 
-    def search(self, vector: Any, k: int) -> list[tuple[Row, float]]:
+    def search(
+        self,
+        vector: Any,
+        k: int,
+        sources: Sequence[str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> list[tuple[Row, float]]:
         """The pieces that are the closest to a vector: the best first.
 
         The pieces whose vector has another width are left out: they were made
@@ -392,13 +415,17 @@ class Store:
         matrix multiplied by one vector: a loop over the rows would be a call
         of numpy per row, and the index of ten thousand pieces would take a
         second instead of a millisecond.
+
+        The filter of the documents is pushed into the query: the pieces that
+        are not wanted are not read at all.
         """
         query = unit(vector)
+        where, values = self._filter(sources, metadata)
         rows = self.conn.execute(
             "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, c.vector"
             " FROM chunk c JOIN document d ON d.id = c.document_id"
-            " WHERE c.dims = ? AND d.collection = ?",
-            (int(query.size), self.collection),
+            f" WHERE c.dims = ? AND d.collection = ?{where}",
+            [int(query.size), self.collection, *values],
         ).fetchall()
         if not rows:
             return []
@@ -407,7 +434,13 @@ class Store:
         order = np.argsort(-scores, kind="stable")[: int(k)]
         return [(_row(rows[int(at)]), float(scores[int(at)])) for at in order]
 
-    def search_bm25(self, query: str, k: int) -> list[tuple[Row, float]]:
+    def search_bm25(
+        self,
+        query: str,
+        k: int,
+        sources: Sequence[str] | None = None,
+        metadata: Mapping[str, Any] | None = None,
+    ) -> list[tuple[Row, float]]:
         """The pieces that hold the words of the question.
 
         The words of the question are cut the way the words of the documents
@@ -417,15 +450,43 @@ class Store:
         asked = search_query(query)
         if not asked:
             return []
+        where, values = self._filter(sources, metadata)
         rows = self.conn.execute(
             "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, bm25(chunk_fts)"
             " FROM chunk_fts JOIN chunk c ON c.id = chunk_fts.rowid"
             " JOIN document d ON d.id = c.document_id"
-            " WHERE chunk_fts MATCH ? AND d.collection = ? AND c.ordinal >= 0"
+            f" WHERE chunk_fts MATCH ? AND d.collection = ? AND c.ordinal >= 0{where}"
             " ORDER BY bm25(chunk_fts) LIMIT ?",
-            (asked, self.collection, int(k)),
+            [asked, self.collection, *values, int(k)],
         ).fetchall()
         return [(_row(row), -float(row[7])) for row in rows]
+
+    def _filter(
+        self,
+        sources: Sequence[str] | None,
+        metadata: Mapping[str, Any] | None,
+    ) -> tuple[str, list[Any]]:
+        """The words of a filter of the documents, and their values.
+
+        The filter is a part of the query, not a walk over the pieces that
+        were found: a library of a million pieces is still read once.
+        """
+        clauses: list[str] = []
+        values: list[Any] = []
+        if sources:
+            names = list(sources)
+            clauses.append(f"d.source IN ({','.join('?' for _ in names)})")
+            values += names
+        if metadata:
+            for key in sorted(metadata):
+                if not METADATA_KEY.match(key):
+                    """A name that is not plain is not asked for: the query of it is not written."""
+                    continue
+                clauses.append(f"CAST(json_extract(d.metadata, '$.{key}') AS TEXT) = ?")
+                values.append(_as_text(metadata[key]))
+        if not clauses:
+            return "", values
+        return " AND " + " AND ".join(clauses), values
 
     # ---- the cache of the embeddings ----
 

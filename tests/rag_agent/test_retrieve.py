@@ -6,10 +6,16 @@ from rag_agent.chunk import Chunk, identifier
 from rag_agent.protocols import Usage
 from rag_agent.retrieve import Retriever
 from rag_agent.store import Store
+from rag_agent.tokenize import search_text
 from tests.rag_agent.fakes import FakeEmbedder, FakeReranker
 
 CAT = [1.0, 0.0, 0.0, 0.0]
 DOG = [0.0, 1.0, 0.0, 0.0]
+ALPHA = [1.0, 0.0, 0.0, 0.0]
+BETA = [0.0, 1.0, 0.0, 0.0]
+GAMMA = [0.0, 0.0, 1.0, 0.0]
+DELTA = [0.0, 0.0, 0.0, 1.0]
+EPSILON = [0.0, 0.0, 0.0, -1.0]
 
 
 @pytest.fixture
@@ -21,7 +27,11 @@ def store(tmp_path):
         ("b.md", "the dog runs", "B", DOG),
     ):
         document_id = store.put_document(source, f"hash-{source}")
-        store.add(document_id, Chunk(source=source, ordinal=0, text=text, title=title), vector)
+        store.add(
+            document_id,
+            Chunk(source=source, ordinal=0, text=text, title=title, search_text=search_text(text)),
+            vector,
+        )
     store.commit()
     return store
 
@@ -30,6 +40,27 @@ def store(tmp_path):
 def embedder():
     """A model that knows the two texts of the index."""
     return FakeEmbedder({"the cat sleeps": CAT, "the dog runs": DOG})
+
+
+@pytest.fixture
+def many(tmp_path):
+    """An index with five pieces in it, each with a vector of its own."""
+    store = Store(tmp_path / "many.db")
+    for source, text, vector in (
+        ("alpha.md", "alpha", ALPHA),
+        ("beta.md", "beta", BETA),
+        ("gamma.md", "gamma", GAMMA),
+        ("delta.md", "delta", DELTA),
+        ("epsilon.md", "epsilon", EPSILON),
+    ):
+        document_id = store.put_document(source, f"hash-{source}")
+        store.add(
+            document_id,
+            Chunk(source=source, ordinal=0, text=text, title=source, search_text=search_text(text)),
+            vector,
+        )
+    store.commit()
+    return store
 
 
 def test_the_pieces_are_the_ones_that_are_the_closest(store, embedder):
@@ -105,4 +136,82 @@ def test_the_pieces_have_a_name_that_does_not_change(store, embedder):
     passages = retriever.retrieve("the cat sleeps")
 
     assert passages[0].identifier
-    assert passages[0].identifier == identifier("a.md", 0)
+    assert passages[0].identifier == identifier("a.md", 0, "default")
+
+
+def test_the_word_road_finds_what_the_vector_road_misses(store):
+    """The vector of the question says nothing about the dog: the words do."""
+    retriever = Retriever(store, FakeEmbedder({"dog": CAT}))
+
+    passages = retriever.retrieve("dog")
+
+    assert passages[0].text == "the dog runs"
+
+
+def test_the_vector_road_finds_what_the_word_road_misses(store, embedder):
+    """The words of the question are in no piece: the vector speaks alone."""
+    retriever = Retriever(store, embedder)
+
+    passages = retriever.retrieve("这只猫")
+
+    assert passages[0].text == "the cat sleeps"
+    assert "no_words" in retriever.degraded
+
+
+def test_the_two_roads_are_fused(store, embedder):
+    """The pieces of the two roads are put together, and the best of them wins."""
+    retriever = Retriever(store, embedder)
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    cat = next(passage for passage in passages if passage.text == "the cat sleeps")
+    assert cat.fused_score > 0.0
+    assert cat.vector_score > 0.0
+
+
+def test_the_reranker_is_asked_when_the_two_roads_do_not_agree(many):
+    """The roads disagree, so the model is asked to say the order."""
+    reranker = FakeReranker(word="epsilon")
+    retriever = Retriever(many, FakeEmbedder({"epsilon": ALPHA}), reranker, conditional=True)
+
+    retriever.retrieve("epsilon")
+
+    assert reranker.calls
+
+
+def test_the_reranker_is_left_out_when_the_two_roads_agree(many):
+    """The roads put the same piece first: the money of the reranker is saved."""
+    reranker = FakeReranker(word="alpha")
+    retriever = Retriever(many, FakeEmbedder({"alpha": ALPHA}), reranker, conditional=True)
+
+    retriever.retrieve("alpha")
+
+    assert not reranker.calls
+
+
+def test_the_reranker_is_asked_even_when_the_roads_agree(many):
+    """The conditional way is off by default: the sharpest thing the agent has is used."""
+    reranker = FakeReranker(word="alpha")
+    retriever = Retriever(many, FakeEmbedder({"alpha": ALPHA}), reranker)
+
+    retriever.retrieve("alpha")
+
+    assert reranker.calls
+
+
+def test_the_search_says_that_it_is_degraded(store, embedder):
+    """No rerank model: the answer says that the order is the fusion's."""
+    retriever = Retriever(store, embedder, None)
+
+    retriever.retrieve("the cat sleeps")
+
+    assert "no_rerank" in retriever.degraded
+
+
+def test_the_filter_of_the_documents_is_pushed_into_the_query(store, embedder):
+    """The pieces that are not wanted are not read at all."""
+    retriever = Retriever(store, embedder, None, sources=["a.md"])
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    assert [passage.source for passage in passages] == ["a.md"]

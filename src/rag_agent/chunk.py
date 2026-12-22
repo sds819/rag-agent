@@ -110,13 +110,14 @@ def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def identifier(source: str, ordinal: int) -> str:
+def identifier(source: str, ordinal: int, collection: str = "") -> str:
     """The name of a piece: the same piece has the same name, always.
 
     The name is short, and it does not change when the index is built again:
-    a citation that points at a piece keeps pointing at it.
+    a citation that points at a piece keeps pointing at it. The collection is
+    part of it, because the same document in two collections is two pieces.
     """
-    return hashlib.sha1(f"{source}\0{ordinal}".encode()).hexdigest()[:6]
+    return hashlib.sha1(f"{collection}\0{source}\0{ordinal}".encode()).hexdigest()[:6]
 
 
 def header_of(source: str, path: str) -> str:
