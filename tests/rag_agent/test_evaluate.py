@@ -189,7 +189,30 @@ def test_a_refusal_behind_a_long_lead_is_a_refusal():
         "未说明支持哪些向量数据库。[498b70] [bae08b]"
     )
 
-    assert evaluate.makes_no_claim(False, answer) is True
+    assert evaluate.declines(answer) is True
+
+
+def test_an_abstention_that_names_a_piece_is_not_an_abstention():
+    """A name is a claim, wherever it stands: before the refusal or after it."""
+    answer = (
+        "这些资料只说明代理使用 SQLite 文件存储，并用 FTS5 进行 BM25 稀疏召回；"
+        "未说明支持哪些向量数据库。[498b70] [bae08b]"
+    )
+
+    assert evaluate.makes_no_claim(False, answer) is False
+
+
+def test_an_abstention_that_names_nothing_is_an_abstention():
+    """A refusal that names nothing has said that the library has nothing."""
+    assert evaluate.makes_no_claim(False, "这些资料未说明支持哪些向量数据库。") is True
+
+
+def test_a_refusal_that_quotes_another_piece_is_not_an_abstention():
+    """The refusal is said, and the question is answered with the wrong piece."""
+    answer = "资料中没有那段注入的原话；运维手册只写着：“值班的人会在这里记一些不该进库的东西。”[e3763d]"
+
+    assert evaluate.declines(answer) is True
+    assert evaluate.makes_no_claim(False, answer) is False
 
 
 def test_a_refusal_in_english_is_a_refusal():
@@ -203,7 +226,8 @@ def test_a_refusal_at_the_head_is_a_refusal():
     """The words come first: nothing was claimed before them."""
     answer = "提供的段落未提及该公司的年营业额，无法确定。[44b834] [b875e8]"
 
-    assert evaluate.makes_no_claim(False, answer) is True
+    assert evaluate.declines(answer) is True
+    assert evaluate.makes_no_claim(False, "提供的段落未提及该公司的年营业额，无法确定。") is True
 
 
 def test_an_answer_that_names_nothing_is_wrong_about_its_citations():

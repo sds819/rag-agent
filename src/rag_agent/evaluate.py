@@ -419,15 +419,20 @@ def makes_no_claim(abstained: bool, text: str) -> bool:
     The flag of the agent is a flag about the *citations* ("this answer
     names nothing"), and it is not a flag about the refusal; so it decides
     only when the answer has no words at all.
+
+    A name is a claim, wherever it stands: a refusal that names a piece has
+    spoken, and it does not matter whether the name stands before the
+    refusal or after it. The answer "the material does not hold the words
+    of that injection; the manual only says: 'the duty officer writes
+    here the things that must not be indexed.' [e3763d]" refuses, and it
+    answers the question with the wrong piece at the same time.
     """
     body = (text or "").strip()
     if not body:
         return abstained
-    at = refusal.decline_at(body)
-    if at is None:
+    if refusal.decline_at(body) is None:
         return False
-    """A name before the refusal is a claim that was made first."""
-    return not refusal.CITED.search(body[:at])
+    return not refusal.CITED.search(body)
 
 
 def abstention_correct(abstained: bool, answerable: bool) -> float:
