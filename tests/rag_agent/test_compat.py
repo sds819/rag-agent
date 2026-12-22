@@ -146,13 +146,28 @@ def test_a_call_that_hangs_is_given_up_on():
 
 
 def test_the_error_of_the_layer_is_given_back():
+    """The failure of the layer is the failure of the agent, said in its words."""
     model = _model(timeout=1.0)
 
     def broken() -> None:
         raise ValueError("the layer says no")
 
-    with pytest.raises(ValueError):
+    with pytest.raises(compat.ModelFailure) as caught:
         model._call(broken)
+    assert "the layer says no" in str(caught.value)
+    assert isinstance(caught.value.__cause__, ValueError)
+
+
+def test_a_call_without_a_deadline_also_says_the_failure_in_words():
+    """A model with no timeout is guarded as well: the words do not depend on the deadline."""
+    model = _model(timeout=0.0)
+
+    def broken() -> None:
+        raise ValueError("the layer says no")
+
+    with pytest.raises(compat.ModelFailure) as caught:
+        model._call(broken)
+    assert "the layer says no" in str(caught.value)
 
 
 class _Small:
@@ -185,6 +200,7 @@ def test_a_batch_the_model_cannot_hold_is_cut_in_half():
 
 
 def test_an_error_that_is_not_about_the_batch_is_given_back():
+    """The error of the layer comes back in the words of the agent."""
     model = _model()
 
     def broken(texts: list[str]):
@@ -192,8 +208,10 @@ def test_an_error_that_is_not_about_the_batch_is_given_back():
 
     model._backend = SimpleNamespace(embed=broken)
 
-    with pytest.raises(ValueError):
+    with pytest.raises(compat.ModelFailure) as caught:
         model.embed(["a", "b"])
+    assert "the layer says no" in str(caught.value)
+    assert isinstance(caught.value.__cause__, ValueError)
 
 
 def test_the_entry_of_a_model_is_found_by_the_model_behind_it():

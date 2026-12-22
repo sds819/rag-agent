@@ -7,6 +7,6 @@ does not have to know where the layer is.
 
 from __future__ import annotations
 
-from rag_agent.compat import MissingModelError, Model, Models, ModelSpec, ModelTimeout
+from rag_agent.compat import MissingModelError, Model, ModelFailure, Models, ModelSpec, ModelTimeout
 
-__all__ = ["MissingModelError", "Model", "ModelSpec", "ModelTimeout", "Models"]
+__all__ = ["MissingModelError", "Model", "ModelFailure", "ModelSpec", "ModelTimeout", "Models"]

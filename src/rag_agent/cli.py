@@ -22,7 +22,7 @@ from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
 from rag_agent.evalrun import run as run_golden
-from rag_agent.models import MissingModelError, Models, ModelTimeout
+from rag_agent.models import MissingModelError, ModelFailure, Models, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store, StoreMismatchError
 
@@ -259,6 +259,11 @@ def _ingest(args: Any, language: str) -> int:
             store.close()
             print(words.text("collection_mismatch", language).format(name=name, what=str(error)))
             return 5
+        except ModelFailure as error:
+            """The model did not answer: the user is told in words."""
+            store.close()
+            print(words.text("model_failed", language).format(what=str(error)))
+            return 6
         gone = index.prune(store, owners, keep=bool(getattr(args, "keep_missing", False)))
         store.close()
         print(words.text("indexed", language).format(pieces=pieces, documents=len(files)))
@@ -313,6 +318,11 @@ def _ask(args: Any, language: str) -> int:
         store.close()
         print(words.text("model_timeout", language))
         return 3
+    except ModelFailure as error:
+        """The model did not answer at all: the user is told in words."""
+        store.close()
+        print(words.text("model_failed", language).format(what=str(error)))
+        return 6
     store.close()
     if args.json:
         _write_json(args.json, report.answer(answer))
@@ -787,7 +797,11 @@ def _eval(args: Any, language: str) -> int:
     names = [name.strip() for name in str(args.compare or "").split(",") if name.strip()]
     if names:
         return _eval_compare(args, chosen, names, language, judge)
-    scores, items = _run_golden(args, chosen, args.embedding, language, judge)
+    try:
+        scores, items = _run_golden(args, chosen, args.embedding, language, judge)
+    except ModelFailure as error:
+        print(words.text("model_failed", language).format(what=str(error)))
+        return 6
     if not items:
         return 1
     print(words.text("the_run_is_over", language).format(count=len(items)))
@@ -835,7 +849,11 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
             """A model of the registry that is not there is said so."""
             print(words.text("no_such_model", language).format(name=name))
             return 1
-        scores, items = _run_golden(args, chosen, name, language, judge)
+        try:
+            scores, items = _run_golden(args, chosen, name, language, judge)
+        except ModelFailure as error:
+            print(words.text("model_failed", language).format(what=str(error)))
+            return 6
         if not items:
             return 1
         print(words.text("the_run_is_over", language).format(count=len(items)))

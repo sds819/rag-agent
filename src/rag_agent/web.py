@@ -22,7 +22,7 @@ from urllib.parse import parse_qs
 from rag_agent import config, words
 from rag_agent.agent import RagAgent
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
-from rag_agent.models import MissingModelError, ModelTimeout
+from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
 from rag_agent.retrieve import Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store
 
@@ -262,6 +262,14 @@ class Handler(BaseHTTPRequestHandler):
             except ModelTimeout:
                 """The model did not answer in time: the page says so, and does not wait."""
                 return f'<div class="empty">{_escape(words.text("model_timeout", self.language))}</div>', "", ""
+            except ModelFailure as error:
+                """The model did not answer at all: the page says so in words."""
+                return (
+                    f'<div class="empty">'
+                    f"{_escape(words.text('model_failed', self.language).format(what=str(error)))}</div>",
+                    "",
+                    "",
+                )
         pieces = "".join(
             f"<li>[{_escape(passage.identifier)}] {_escape(passage.where())} — {passage.score:.3f}</li>"
             for passage in answer.passages

@@ -58,6 +58,16 @@ class ModelTimeout(RuntimeError):
     """The model did not answer in time. The agent went on without it."""
 
 
+class ModelFailure(RuntimeError):
+    """The model did not answer at all.
+
+    The layer says why — a key that is not there, a relay that is down, a
+    model that refuses the question. The agent says it in its own words: the
+    failure of the layer is a failure of the agent, and a user should read a
+    sentence and not a stack of somebody else's library.
+    """
+
+
 @dataclass(frozen=True)
 class ModelSpec:
     """A model of the registry, as the agent sees it.
@@ -292,9 +302,13 @@ class Model:
         the call is made in a thread and waited for no longer than the
         deadline. A thread cannot be killed: the call may still finish, and
         still cost money, after the agent has given up on it.
+
+        A call that fails is the layer's failure, and the agent says it in
+        its own words: the reason is kept, the stack of somebody else's
+        library is not.
         """
         if not self.timeout:
-            return function(*args, **kwargs)
+            return self._guarded(function, *args, **kwargs)
         box: dict[str, Any] = {}
 
         def run() -> None:
@@ -307,10 +321,24 @@ class Model:
         thread.start()
         thread.join(self.timeout)
         if "error" in box:
-            raise box["error"]
+            raise self._failure(box["error"]) from box["error"]
         if "value" not in box:
             raise ModelTimeout(f"the model {self.spec.model} did not answer within {self.timeout:g}s")
         return box["value"]
+
+    def _guarded(self, function: Any, *args: Any, **kwargs: Any) -> Any:
+        """The call of the layer, and the failure of it in the words of the agent."""
+        try:
+            return function(*args, **kwargs)
+        except ModelTimeout:
+            raise
+        except Exception as error:  # noqa: BLE001 - the failure of the layer is the failure of the agent
+            raise self._failure(error) from error
+
+    def _failure(self, error: BaseException) -> ModelFailure:
+        """The failure of the layer, said in the words of the agent."""
+        what = str(error).strip() or error.__class__.__name__
+        return ModelFailure(f"the model {self.spec.model} did not answer: {what}")
 
 
 class Models:

@@ -573,3 +573,34 @@ def test_a_collection_of_another_model_is_said_so(tmp_path, monkeypatch, capsys)
     out = capsys.readouterr().out
     assert code == 5
     assert "green" in out
+
+
+class _FailingAgent:
+    """The agent whose model does not answer at all."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        """The agent takes the pieces and the model; neither is used here."""
+
+    def ask(self, *args: object, **kwargs: object):
+        """The model of the agent says no, in the words of the agent."""
+        raise cli.ModelFailure("the model openai/a did not answer: the key is not there")
+
+
+def test_a_model_that_does_not_answer_is_said_so(tmp_path, monkeypatch, capsys):
+    """The layer's failure is a sentence of the agent, and the code is six."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    assert cli.main(["ingest", str(document), "--db", str(db)]) == 0
+    monkeypatch.setattr(cli, "_models_of_collection", lambda db, name, fallback="": FakeModels())
+    monkeypatch.setattr(cli, "_embedding_model_of_collection", lambda db, name: "")
+    monkeypatch.setattr(cli, "RagAgent", _FailingAgent)
+
+    code = cli.main(["ask", "what is it?", "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 6
+    assert "the key is not there" in out
