@@ -3,6 +3,26 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.2.0 — the blue-green
+
+The agent can hold more than one collection, and change its embedding model
+without overwriting what it has.
+
+- **`rag-agent collections`** lists the collections of the index, the model
+  that made each of them, and which one is in use.
+- **`ingest --embedding NAME`** builds a collection with a named model of the
+  registry; **`ingest --also COLLECTION`** writes the same documents into
+  another collection, each with its own model.
+- **`eval --compare A,B`** asks the golden set with two models and prints the
+  two tables and the difference between them, in points.
+- **`config set collection NAME`** switches: it pins a setting, and the old
+  collection is not touched.
+- **The question is asked in the space of its collection.** `ask` and the page
+  embed the question with the model that made the vectors of that collection,
+  and refuse when the registry has no such model.
+- A metric that is unknown on one side is unknown in the difference: unknown
+  is not zero.
+
 ## 0.1.0 — the first house
 
 The agent reads documents, answers with them, and says where every claim came

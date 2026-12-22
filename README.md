@@ -113,11 +113,31 @@ rag-agent eval --suites        # the eight failure suites: offline, free
 rag-agent eval --rescore eval/baseline.json  # score a run again, for free
 rag-agent web                   # the page that asks, on 127.0.0.1:8787
 rag-agent migrate --from old.db # bring an index of the old shape into a new one
+rag-agent collections          # the collections of the index, and their models
 ```
 
 `python -m rag_agent` is the same command. `--lang zh` speaks Chinese.
 `--collection NAME` names the collection: a collection is bound to the model
 that made its vectors, so two models never share one table.
+
+## The blue-green
+
+To change the embedding model, do not overwrite the old vectors: the vectors of
+two models are not comparable, and mixing them makes the order of the search
+meaningless. Build the new one beside the old one, compare them on the golden
+set, and switch by pinning a setting.
+
+```bash
+rag-agent collections                     # what is there, and which model made it
+rag-agent ingest docs/ --collection blue --embedding NEW_MODEL --also default
+                                           # the new collection, and the old one written again
+rag-agent eval --compare OLD_MODEL,NEW_MODEL
+                                           # the same questions, twice, side by side
+rag-agent config set collection blue      # the switch: a setting, and the old one is untouched
+```
+
+The switch is a setting in `~/.rag-agent/settings.yaml`, so the way back is
+`rag-agent config set collection default`.
 
 The documents that are read are markdown, text, rst and html; a pdf needs the
 extra `pip install 'rag-agent[pdf]'`, and a file of a kind the agent does not

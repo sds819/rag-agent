@@ -75,11 +75,30 @@ rag-agent eval --suites        # 八个失败套件：离线、免费
 rag-agent eval --rescore eval/baseline.json  # 免费给旧的一轮重新打分
 rag-agent web                   # 提问的页面，127.0.0.1:8787
 rag-agent migrate --from old.db # 把旧形状的索引搬进新的索引
+rag-agent collections          # 索引里的各个集合，以及各自由什么模型做成
 ```
 
 `python -m rag_agent` 是同一个命令。`--lang zh` 说中文。
 `--collection NAME` 指明集合：集合绑定在做出那些向量的模型上，
 两个模型的向量永远不放在同一张表里。
+
+## blue-green
+
+换嵌入模型**不覆盖**旧的向量：两个模型的向量不可比，混在一起，
+检索出来的顺序就没有意义了。把新的建在旧的旁边，在黄金集上比一比，
+再用一个设置切过去。
+
+```bash
+rag-agent collections                     # 现在有哪些集合，各自由什么模型做成
+rag-agent ingest docs/ --collection blue --embedding NEW_MODEL --also default
+                                           # 新集合；旧集合同时再写一遍
+rag-agent eval --compare OLD_MODEL,NEW_MODEL
+                                           # 同一份题，跑两遍，并排看
+rag-agent config set collection blue      # 切换：一个设置，旧集合一个字节都不动
+```
+
+切换是 `~/.rag-agent/settings.yaml` 里的一个键，所以退路一直在：
+`rag-agent config set collection default`。
 
 读进来的文档有 markdown、文本、rst 和 html；pdf 要额外的
 `pip install 'rag-agent[pdf]'`；不认识的文件类型会报错并说出文件名，
