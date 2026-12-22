@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from rag_agent import citations as cite
-from rag_agent import context, observe, tools, words
+from rag_agent import context, observe, refusal, tools, words
 from rag_agent import loop as agentloop
 from rag_agent import route as routing
 from rag_agent.protocols import Usage
@@ -395,7 +395,11 @@ class RagAgent:
         built.manifest.cache["prefix_hit"] = self._prefix_hit()
         pieces = [replace(piece.passage, text=piece.text) for piece in built.pieces]
         text, usage = self._talk(question, pieces)
-        return self._answer(question, road, pieces, built.manifest, text, usage)
+        text, cut = refusal.refusal_only(text)
+        """A refusal that goes on to quote another piece answers with the wrong piece."""
+        return self._answer(
+            question, road, pieces, built.manifest, text, usage, None, ["refusal_cleaned"] if cut else []
+        )
 
     def _walk(self, question: str, road: routing.Route) -> Answer:
         """The answer of a question that needs more than one hop.
@@ -419,6 +423,10 @@ class RagAgent:
         notes: list[str] = []
         if dropped:
             notes.append("self_check")
+        kept, cut = refusal.refusal_only(kept)
+        if cut:
+            """The names of a refusal are taken out, so the answer names nothing."""
+            notes.append("refusal_cleaned")
         if not kept:
             """Nothing of the answer stands behind the library: the answer says so."""
             answer = self._nothing(question, road)

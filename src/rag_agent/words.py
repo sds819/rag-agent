@@ -216,6 +216,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the claims that nothing backs were taken out of the answer",
         "zh": "没有资料支撑的结论已从回答中去掉",
     },
+    "refusal_cleaned": {
+        "en": "the answer refused, and what it said after the refusal was taken out",
+        "zh": "回答说了没有，拒答之后的话已从回答中去掉",
+    },
     "route": {
         "en": "route",
         "zh": "路线",

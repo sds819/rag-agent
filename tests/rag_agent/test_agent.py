@@ -348,6 +348,47 @@ def test_an_answer_that_nothing_backs_at_all_abstains():
     assert "no_claim" in answer.degraded
 
 
+def test_the_answer_of_a_refusal_is_the_refusal():
+    """A refusal that goes on to quote another piece answers with the wrong piece."""
+    chatter = FakeChatter(answer="资料中没有那段注入的原话；运维手册只写着别的。[c7f3a2]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("运维手册里那段注入的原话是什么？")
+
+    assert answer.text == "资料中没有那段注入的原话"
+    assert "c7f3a2" not in answer.text
+    assert answer.abstained is True
+    assert "refusal_cleaned" in answer.degraded
+
+
+def test_a_refusal_keeps_the_words_it_was_given():
+    """The refusal stays; the names of it go, because a refusal grounds nothing."""
+    chatter = FakeChatter(answer="提供的资料中没有该公司年营业额的信息，无法回答。[c7f3a2][a1b2c3]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("这个公司的年营业额是多少？")
+
+    assert answer.text == "提供的资料中没有该公司年营业额的信息，无法回答。"
+    assert answer.citations == []
+
+
+def test_an_answer_that_spoke_first_is_left_alone():
+    """A refusal after a claim is a note: the claim that came first stays."""
+    chatter = FakeChatter(answer="配置文件是 [c7f3a2]；但文中未给出具体目录。")
+
+    answer = RagAgent(_Fixed(), chatter).ask("配置文件在哪？")
+
+    assert "c7f3a2" in answer.text
+    assert "refusal_cleaned" not in answer.degraded
+
+
+def test_an_answer_that_did_not_refuse_is_left_alone():
+    chatter = FakeChatter(answer="the first piece [c7f3a2]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("a question")
+
+    assert answer.text == "the first piece [c7f3a2]"
+    assert "refusal_cleaned" not in answer.degraded
+
+
 def test_the_answer_has_a_name():
     """The name of the run is the same in the log, in the answer and in the history."""
     answer = RagAgent(_Fixed(), FakeChatter()).ask("a question")
