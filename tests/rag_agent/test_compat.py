@@ -153,3 +153,44 @@ def test_the_error_of_the_layer_is_given_back():
 
     with pytest.raises(ValueError):
         model._call(broken)
+
+
+class _Small:
+    """A model that holds two texts and says so."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    def embed(self, texts: list[str]):
+        """The vectors of the texts — or a complaint about the size of them."""
+        self.calls.append(list(texts))
+        if len(texts) > 2:
+            raise ValueError("batch size is invalid, it should not be larger than 2")
+        return SimpleNamespace(vectors=[[1.0, 0.0] for _ in texts], cost=0.0, tokens=1)
+
+
+def test_a_batch_the_model_cannot_hold_is_cut_in_half():
+    """The layer does not know the limit of the model: the agent finds it out."""
+    model = _model()
+    backend = _Small()
+    model._backend = backend
+
+    vectors, usage = model.embed(["a", "b", "c", "d"])
+
+    assert len(vectors) == 4
+    assert usage.tokens == 2
+    assert model.batch == 2
+    assert backend.calls[0] == ["a", "b", "c", "d"]
+    assert all(len(call) <= 2 for call in backend.calls[1:])
+
+
+def test_an_error_that_is_not_about_the_batch_is_given_back():
+    model = _model()
+
+    def broken(texts: list[str]):
+        raise ValueError("the layer says no")
+
+    model._backend = SimpleNamespace(embed=broken)
+
+    with pytest.raises(ValueError):
+        model.embed(["a", "b"])

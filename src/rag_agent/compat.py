@@ -129,6 +129,14 @@ def _usage(cost: float | None, tokens: int, priced: bool, model: str) -> Usage:
     return Usage(cost=cost if priced else None, tokens=tokens, priced=priced, model=model)
 
 
+def _too_many(error: Exception) -> bool:
+    """The model says the group was too big for it: the words of the complaint."""
+    text = str(error).lower()
+    return "batch" in text and any(
+        word in text for word in ("too large", "invalid", "larger than", "exceed", "limit", "too many")
+    )
+
+
 class Model:
     """One model of one role, seen from the agent.
 
@@ -168,10 +176,29 @@ class Model:
         vectors: list[list[float]] = []
         usage = _usage(0.0, 0, self.priced, self.spec.model)
         for group in _batches(texts, self.batch):
-            result = self._call(self._backend.embed, group)
-            vectors += list(result.vectors)
-            usage = usage + _usage(result.cost, result.tokens, self.priced, self.spec.model)
+            found, spent = self._embed_group(group)
+            vectors += found
+            usage = usage + spent
         return vectors, usage
+
+    def _embed_group(self, group: list[str]) -> tuple[list[list[float]], Usage]:
+        """The vectors of a group of texts, and what the call of it cost.
+
+        A model that holds fewer texts than the group is asked again with
+        half of it: the layer does not know the limit of the model, and the
+        agent finds it out the hard way — once, and then it remembers it.
+        """
+        try:
+            result = self._call(self._backend.embed, group)
+        except Exception as error:
+            if len(group) <= 1 or not _too_many(error):
+                raise
+            half = max(1, len(group) // 2)
+            self.batch = min(self.batch, half)
+            first, spent = self._embed_group(group[:half])
+            second, more = self._embed_group(group[half:])
+            return first + second, spent + more
+        return list(result.vectors), _usage(result.cost, result.tokens, self.priced, self.spec.model)
 
     def rerank(self, query: str, documents: list[str]) -> tuple[list[Ranked], Usage]:
         """The documents, the best first."""
