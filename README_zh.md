@@ -104,6 +104,33 @@ rag-agent config set collection blue      # 切换：一个设置，旧集合一
 `pip install 'rag-agent[pdf]'`；不认识的文件类型会报错并说出文件名，
 绝不会一声不响地跳过。
 
+## 旋钮
+
+检索的数字值得拧，也值得记住。
+
+```bash
+rag-agent config set top_n 3          # 进上下文的有几块
+rag-agent config set weights 1.0,0.8  # 稠密路与词路各占多少
+rag-agent config show                  # 每个数字，以及是哪一层定的
+rag-agent ask "问题是什么" --top-n 4   # 只这一次
+rag-agent eval --top-n 1              # 量一量这个数字值多少
+```
+
+命令行压过设置文件，设置文件压过内置的默认。文件里写的不是数字，就**没有钉住**：
+用默认值——用户的文件没有资格把检索的形状写坏。
+
+## 消失的文档
+
+文件不在了，就回答不了任何问题，却还在占召回的名额。所以**目录拥有它底下的文件**：
+再摄取一次这个目录，消失的文件连同它们的块一起被取走。
+
+```bash
+rag-agent ingest docs/                # 文档进去了，消失的文件被取走
+rag-agent ingest docs/ --keep-missing # 退路：消失的文件留下
+```
+
+单独指名的文件**永远不会被自动取走**——没人说过它所在的目录就是全部。
+
 ## 角色
 
 代理自己不留模型清单。它向层的注册表要某个角色的模型：写着 `mode: embedding`

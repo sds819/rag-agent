@@ -3,6 +3,22 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.3.0 — the knobs and the vanished documents
+
+The numbers of the search can be turned, and remembered. A document whose file
+is gone is taken out of the index.
+
+- **The knobs**: `top_k`, `top_n`, `weights` and `mmr_lambda` are set with
+  `config set`, shown with `config show`, and may be overridden for one run
+  (`ask --top-n 3`, `eval --weights 1.0,0.8`). The command line beats the
+  settings file, and the settings file beats the built-in default.
+- **A number that is not a number is not pinned**: the default is used. The
+  file of the user does not get to break the shape of the search.
+- **`ingest` takes the vanished documents away.** A directory owns the files
+  under it: ingest it again, and the files that are gone go with it. A file
+  that was named by itself is never taken away, and `--keep-missing` keeps
+  what the default would remove.
+
 ## 0.2.0 — the blue-green
 
 The agent can hold more than one collection, and change its embedding model

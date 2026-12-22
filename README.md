@@ -143,6 +143,38 @@ The documents that are read are markdown, text, rst and html; a pdf needs the
 extra `pip install 'rag-agent[pdf]'`, and a file of a kind the agent does not
 know is an error with its name in it — never a silence.
 
+## The knobs
+
+The numbers of the search are worth turning, and worth remembering.
+
+```bash
+rag-agent config set top_n 3          # how many pieces go into the answer
+rag-agent config set weights 1.0,0.8  # the weight of the dense road and the word road
+rag-agent config show                  # every number, and the layer that decided it
+rag-agent ask "what is it?" --top-n 4 # for this one run only
+rag-agent eval --top-n 1              # measure what a number is worth
+```
+
+The command line beats the settings file, and the settings file beats the
+built-in default. A value in the file that is not a number is not pinned: the
+default is used, because the file of the user does not get to break the shape
+of the search.
+
+## The documents that are gone
+
+A file that is not there any more cannot answer anything, and it still takes
+its place in the search. So a directory owns the files under it: ingest it
+again, and the files that are gone are taken out of the index with their
+pieces.
+
+```bash
+rag-agent ingest docs/                # the documents, and the ones that are gone go away
+rag-agent ingest docs/ --keep-missing # the way out: the gone ones stay
+```
+
+A file that was named by itself is never taken away — nobody said that the
+directory it lives in is the whole truth.
+
 ## The roles
 
 The agent does not keep a list of models of its own. It asks the registry of the
