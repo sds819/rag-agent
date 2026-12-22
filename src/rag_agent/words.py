@@ -1,0 +1,126 @@
+"""The words of the command: English and Chinese.
+
+Every word of the command exists in both languages, and the test asks for it.
+"""
+
+from __future__ import annotations
+
+import os
+
+WORDS: dict[str, dict[str, str]] = {
+    "lang_option": {
+        "en": "the language of the words of the command: en or zh",
+        "zh": "命令输出的语言：en 或 zh",
+    },
+    "indexed": {
+        "en": "indexed {pieces} pieces of {documents} documents",
+        "zh": "已索引 {documents} 篇文档，共 {pieces} 块",
+    },
+    "index_empty": {
+        "en": "the index is empty: read a document first",
+        "zh": "索引是空的：先用 ingest 读入文档",
+    },
+    "answer_of": {
+        "en": "the answer",
+        "zh": "回答",
+    },
+    "pieces_of": {
+        "en": "the pieces the answer was made of",
+        "zh": "回答所依据的资料",
+    },
+    "no_pieces": {
+        "en": "no piece of the library answers the question",
+        "zh": "资料库里没有能回答这个问题的内容",
+    },
+    "cost": {
+        "en": "cost",
+        "zh": "花费",
+    },
+    "cost_unknown": {
+        "en": "cost unknown: the model has no price",
+        "zh": "花费未知：该模型没有价格",
+    },
+    "tokens": {
+        "en": "tokens",
+        "zh": "tokens",
+    },
+    "roles_of": {
+        "en": "the models of the agent",
+        "zh": "代理用的模型",
+    },
+    "role": {
+        "en": "role",
+        "zh": "角色",
+    },
+    "model": {
+        "en": "model",
+        "zh": "模型",
+    },
+    "source": {
+        "en": "source",
+        "zh": "来源",
+    },
+    "none": {
+        "en": "none: the agent works without it",
+        "zh": "没有：代理没有它也能工作",
+    },
+    "no_model": {
+        "en": "the registry has no model of the role '{role}'",
+        "zh": "注册表里没有角色 '{role}' 的模型",
+    },
+    "documents": {
+        "en": "the documents of the index",
+        "zh": "索引里的文档",
+    },
+    "pieces": {
+        "en": "pieces",
+        "zh": "块数",
+    },
+    "nothing_indexed": {
+        "en": "nothing is indexed yet",
+        "zh": "还没有索引任何文档",
+    },
+    "the_page_is_at": {
+        "en": "the page is at",
+        "zh": "页面在",
+    },
+    "question": {
+        "en": "question",
+        "zh": "问题",
+    },
+    "ask": {
+        "en": "ask",
+        "zh": "提问",
+    },
+    "ingest": {
+        "en": "ingest: read documents into the index",
+        "zh": "ingest：把文档读进索引",
+    },
+    "models": {
+        "en": "models: the models of the roles",
+        "zh": "models：各角色的模型",
+    },
+    "web": {
+        "en": "web: the page that asks",
+        "zh": "web：提问的页面",
+    },
+}
+
+
+def text(key: str, language: str = "en") -> str:
+    """The word of a key, in a language."""
+    word = WORDS.get(key) or {}
+    return word.get(language) or word.get("en") or key
+
+
+def language_of(given: str = "") -> str:
+    """The language of the words: what the user says, or what the machine speaks."""
+    if given in ("en", "zh"):
+        return given
+    for name in ("LANG", "LC_ALL", "LANGUAGE"):
+        value = str(os.environ.get(name, ""))
+        if value.lower().startswith("zh"):
+            return "zh"
+        if value.lower().startswith("en"):
+            return "en"
+    return "en"

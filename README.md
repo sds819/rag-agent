@@ -1,0 +1,94 @@
+# rag-agent
+
+An agent that answers with the documents it has read.
+
+It stands on the model layer — [`model-access`](https://github.com/sds819/model-access) —
+and it does not do what the layer does: it does not find a key, it does not name a
+provider, it does not call a vendor. It asks the layer for **a model of a role** —
+one that embeds, one that reranks, one that chats — and it reads documents.
+
+```bash
+pip install rag-agent
+```
+
+The distribution is `rag-agent`, the import name is `rag_agent`.
+
+```python
+from rag_agent.agent import RagAgent
+from rag_agent.models import Models
+from rag_agent.retrieve import Retriever
+from rag_agent.store import Store
+```
+
+## What it does
+
+- **cuts a document into pieces**: a heading opens a section, a paragraph is the
+  smallest piece, and a piece that is too long is cut again with an overlap
+- **keeps an index**: the pieces and their vectors, in one file of SQLite
+- **finds the pieces**: the vector recalls twenty of them, the model reranks
+  them, and five go into the answer
+- **writes the answer**: with the number of the piece every claim came from
+- **shows the documents**: a page that asks, on the machine of the user
+
+The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
+
+## The command
+
+```bash
+rag-agent ingest docs/          # read the documents into the index
+rag-agent ask "what is it?"     # answer a question with the documents
+rag-agent models                # the models of the roles
+rag-agent web                   # the page that asks, on 127.0.0.1:8787
+```
+
+`python -m rag_agent` is the same command. `--lang zh` speaks Chinese.
+
+## The roles
+
+The agent does not keep a list of models of its own. It asks the registry of the
+layer for a model of a role: an entry that says `mode: embedding` is the entry
+that embeds, an entry that says `mode: rerank` is the one that reranks, and the
+rest chat.
+
+```yaml
+# ~/.rag-agent/settings.yaml
+embedding: QIANWEN_TEXT_EMBEDDING
+rerank: QIANWEN_TEXT_RERANKER
+chat: anthropic/MiniMax-M2.5
+```
+
+The file of the user wins over the registry: pin a model there when the registry
+holds more than one of a role. The rerank model may be missing: the agent then
+recalls by the vector alone and says so.
+
+## The keys
+
+The agent never reads a key. The layer does: the shell of the user first, then
+`~/.model-access/.env`, and last the relay that cc-switch has selected. The
+agent asks the layer for a model and gets a backend that is already resolved.
+
+## The cost
+
+The layer reports the money of every call. A model that has no price in the
+table of litellm is **unknown**, not free: the agent says "cost unknown" instead
+of writing a zero.
+
+## The layout of this repository
+
+```
+src/rag_agent/   # the agent: the package
+tests/rag_agent/ # the tests, against fake models
+```
+
+```bash
+uv sync --locked
+uv run pytest tests/rag_agent
+uv run ruff check src tests
+```
+
+The tests do not touch the network: a fake model writes what a model would
+write, and the whole agent works with it.
+
+## The license
+
+MIT. See `LICENSE.md`.

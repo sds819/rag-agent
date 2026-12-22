@@ -1,0 +1,67 @@
+"""The roles: which entry of the registry does what."""
+
+import pytest
+
+from rag_agent import config, words
+
+REGISTRY = {
+    "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+    "B_EMBED": {"model_name": "openai/b", "mode": "embedding"},
+    "C_RERANK": {"model_name": "openai/c", "mode": "rerank"},
+    "D_PLAIN": {"model_name": "openai/d"},
+}
+
+
+def test_the_roles_are_found_by_the_mode_of_the_entries():
+    roles = config.roles(REGISTRY)
+
+    assert roles.embedding == "B_EMBED"
+    assert roles.rerank == "C_RERANK"
+    assert roles.chat == "A_CHAT"
+
+
+def test_an_entry_without_a_mode_chats():
+    roles = config.roles({"ONLY": {"model_name": "openai/only"}})
+
+    assert roles.chat == "ONLY"
+    assert roles.embedding == ""
+
+
+def test_the_first_entry_of_a_role_wins():
+    roles = config.roles({"Z_EMBED": {"mode": "embedding"}, "A_EMBED": {"mode": "embedding"}})
+
+    assert roles.embedding == "A_EMBED"
+
+
+def test_the_file_of_the_user_wins(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_roles({"embedding": "MY_EMBED"})
+
+    roles = config.roles(REGISTRY)
+
+    assert roles.embedding == "MY_EMBED"
+    assert roles.rerank == "C_RERANK"
+
+
+def test_the_file_of_the_user_that_is_broken_says_nothing(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    (tmp_path / "settings.yaml").write_text(": not yaml", encoding="utf-8")
+
+    assert config.roles(REGISTRY).embedding == "B_EMBED"
+
+
+def test_the_file_of_the_user_is_written(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+
+    path = config.write_roles({"embedding": "E", "chat": "C"})
+
+    assert "embedding: E" in path.read_text(encoding="utf-8")
+    assert "rerank" not in path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("key", sorted(words.WORDS))
+def test_every_word_exists_in_both_languages(key):
+    word = words.WORDS[key]
+
+    assert word.get("en"), f"the word '{key}' has no English"
+    assert word.get("zh"), f"the word '{key}' has no Chinese"

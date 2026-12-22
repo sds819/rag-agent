@@ -1,0 +1,78 @@
+# rag-agent
+
+一个会读文档、会回答问题的代理。
+
+它站在模型层 [`model-access`](https://github.com/sds819/model-access) 之上，
+但它不做层做的事：它不找密钥，不认厂商，不直接调厂商。它向层要**某个角色的
+模型**——一个嵌入的、一个重排的、一个对话的——然后读文档。
+
+```bash
+pip install rag-agent
+```
+
+发行包叫 `rag-agent`，导入名是 `rag_agent`。
+
+## 它做什么
+
+- **把文档切成块**：标题开一节，段落是最小的单位，太长的段落再切一次，切口重叠
+- **保存索引**：块和它们的向量，存在一个 SQLite 文件里
+- **找回那些块**：向量召回二十块，模型重排，五块进回答
+- **写回答**：每条结论后面写它来自第几块
+- **展示文档**：本机上一个提问的页面
+
+设计方案在 [`DESIGN.md`](DESIGN.md)（中文）。
+
+## 命令
+
+```bash
+rag-agent ingest docs/          # 把文档读进索引
+rag-agent ask "这是什么？"        # 用文档回答问题
+rag-agent models                # 各角色的模型
+rag-agent web                   # 提问的页面，127.0.0.1:8787
+```
+
+`python -m rag_agent` 是同一个命令。`--lang zh` 说中文。
+
+## 角色
+
+代理自己不留模型清单。它向层的注册表要某个角色的模型：写着 `mode: embedding`
+的条目就是嵌入的条目，写着 `mode: rerank` 的就是重排的，其余的对话。
+
+```yaml
+# ~/.rag-agent/settings.yaml
+embedding: QIANWEN_TEXT_EMBEDDING
+rerank: QIANWEN_TEXT_RERANKER
+chat: anthropic/MiniMax-M2.5
+```
+
+用户写的文件压过注册表：注册表里一个角色有多个模型时，在那里钉死一个。
+重排模型可以没有：那时代理只用向量召回，并且如实说出来。
+
+## 密钥
+
+代理从不读密钥。层来读：先是用户的 shell，再是 `~/.model-access/.env`，最后是
+cc-switch 选中的中继。代理向层要模型，拿到的后端已经解析好了。
+
+## 花费
+
+层报每一次调用的钱。价格表里没有价格的模型是**未知**，不是免费：代理写
+"cost unknown"，而不是写一个零。
+
+## 仓库结构
+
+```
+src/rag_agent/   # 代理
+tests/rag_agent/ # 测试，用假模型
+```
+
+```bash
+uv sync --locked
+uv run pytest tests/rag_agent
+uv run ruff check src tests
+```
+
+测试不联网：假模型写出模型会写的东西，整个代理照常工作。
+
+## 许可
+
+MIT。见 `LICENSE.md`。

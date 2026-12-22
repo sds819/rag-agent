@@ -1,0 +1,74 @@
+"""The two stages of the search: the vector recalls, the model reranks."""
+
+import pytest
+
+from rag_agent.chunk import Chunk
+from rag_agent.retrieve import Retriever
+from rag_agent.store import Store
+from tests.rag_agent.fakes import FakeEmbedder, FakeReranker
+
+CAT = [1.0, 0.0, 0.0, 0.0]
+DOG = [0.0, 1.0, 0.0, 0.0]
+
+
+@pytest.fixture
+def store(tmp_path):
+    """An index with two pieces in it."""
+    store = Store(tmp_path / "index.db")
+    store.add(Chunk(source="a.md", ordinal=0, text="the cat sleeps", title="A"), CAT)
+    store.add(Chunk(source="b.md", ordinal=0, text="the dog runs", title="B"), DOG)
+    return store
+
+
+@pytest.fixture
+def embedder():
+    """A model that knows the two texts of the index."""
+    return FakeEmbedder({"the cat sleeps": CAT, "the dog runs": DOG})
+
+
+def test_the_pieces_are_the_ones_that_are_the_closest(store, embedder):
+    retriever = Retriever(store, embedder, None)
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    assert passages[0].text == "the cat sleeps"
+
+
+def test_the_reranker_says_the_order(store, embedder):
+    """The vector says one thing, the model says another: the model wins."""
+    retriever = Retriever(store, embedder, FakeReranker(word="dog"))
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    assert passages[0].text == "the dog runs"
+
+
+def test_without_a_reranker_the_vector_says_the_order(store, embedder):
+    retriever = Retriever(store, embedder, None)
+
+    passages = retriever.retrieve("the cat sleeps")
+
+    assert passages[0].text == "the cat sleeps"
+
+
+def test_the_score_of_the_vector_is_kept(store, embedder):
+    """The reranker gives its own score; the score of the vector is not lost."""
+    retriever = Retriever(store, embedder, FakeReranker(word="dog"))
+
+    passages = retriever.retrieve("the cat sleeps")
+    cat = next(passage for passage in passages if passage.text == "the cat sleeps")
+
+    assert cat.vector_score == pytest.approx(1.0, abs=1e-5)
+    assert cat.score == pytest.approx(0.1, abs=1e-5)
+
+
+def test_an_empty_question_finds_nothing(store, embedder):
+    retriever = Retriever(store, embedder, None)
+
+    assert retriever.retrieve("   ") == []
+
+
+def test_only_the_asked_number_of_pieces_is_given(store, embedder):
+    retriever = Retriever(store, embedder, None, top_n=1)
+
+    assert len(retriever.retrieve("the cat sleeps")) == 1

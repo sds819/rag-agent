@@ -1,0 +1,184 @@
+"""The page of the agent: a question, an answer, and the pieces behind it.
+
+The page is served by the standard library: the agent carries no web framework.
+It listens on the machine of the user, it refuses a request that comes from
+another site, and it never shows a key.
+"""
+
+from __future__ import annotations
+
+import html
+import secrets
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from string import Template
+from urllib.parse import parse_qs
+
+from rag_agent import config, words
+from rag_agent.agent import RagAgent
+from rag_agent.models import MissingModelError, Models
+from rag_agent.retrieve import Retriever
+from rag_agent.store import Store
+
+PAGE = Template(
+    """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>rag-agent</title>
+<style>
+ body { font: 15px/1.6 system-ui, sans-serif; margin: 2rem auto; max-width: 52rem; color: #222; }
+ h1 { font-size: 1.3rem; }
+ form { margin: 1rem 0; }
+ input[type=text] { width: 100%; padding: .5rem; font-size: 1rem; }
+ button { padding: .5rem 1rem; font-size: 1rem; }
+ .answer { white-space: pre-wrap; background: #f6f6f6; padding: 1rem; border-radius: 4px; }
+ .pieces { font-size: .9rem; color: #555; }
+ .pieces li { margin: .3rem 0; }
+ .cost { font-size: .85rem; color: #777; margin-top: 1rem; }
+ .empty { color: #888; }
+</style>
+</head>
+<body>
+<h1>rag-agent</h1>
+<form method="post" action="/">
+  <input type="hidden" name="token" value="$token">
+  <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
+  <button type="submit">$ask</button>
+</form>
+$answer
+<div class="cost">$cost</div>
+<h2>$documents</h2>
+<ul class="pieces">$sources</ul>
+</body>
+</html>
+"""
+)
+
+
+def _escape(text: str) -> str:
+    """The text of the user, as the browser may show it."""
+    return html.escape(str(text), quote=True)
+
+
+def _page(token: str, question: str, answer: str, sources: str, cost: str, language: str) -> str:
+    """The page: the form, and what the last question brought."""
+    return PAGE.substitute(
+        token=_escape(token),
+        question=_escape(question),
+        placeholder=_escape(words.text("question", language)),
+        ask=_escape(words.text("ask", language)),
+        answer=answer,
+        sources=sources,
+        cost=cost,
+        documents=_escape(words.text("documents", language)),
+    )
+
+
+class Handler(BaseHTTPRequestHandler):
+    """The requests of the page: the form, and the answer."""
+
+    token = ""
+    db = ""
+    language = "en"
+
+    def log_message(self, format: str, *args: object) -> None:
+        """The page says nothing on the console: the agent is a library first."""
+
+    def _refuse(self) -> None:
+        """The request is not from this machine: it is refused."""
+        self.send_response(403)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.end_headers()
+        self.wfile.write(b"forbidden")
+
+    def _send(self, body: str) -> None:
+        """The page is sent."""
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+    def _host_is_local(self) -> bool:
+        """The host of the request is this machine."""
+        host = self.headers.get("Host", "").split(":")[0]
+        return host in ("127.0.0.1", "localhost", "::1", "")
+
+    def do_GET(self) -> None:
+        """The page comes up empty: it is for a question that is not asked yet."""
+        if not self._host_is_local():
+            self._refuse()
+            return
+        self._send(self._render("", "", ""))
+
+    def do_POST(self) -> None:
+        """A question is asked, and the answer is written on the page."""
+        if not self._host_is_local():
+            self._refuse()
+            return
+        length = int(self.headers.get("Content-Length", "0") or 0)
+        form = parse_qs(self.rfile.read(length).decode("utf-8", errors="replace"))
+        if form.get("token", [""])[0] != self.token:
+            """The request does not come from the page of the user."""
+            self._refuse()
+            return
+        question = form.get("question", [""])[0].strip()
+        answer, sources, cost = self._answer(question)
+        self._send(self._render(question, answer, sources, cost))
+
+    def _answer(self, question: str) -> tuple[str, str, str]:
+        """The answer of a question, with the pieces behind it and what it cost."""
+        store = Store(self.db or config.index_path())
+        if not question:
+            return "", "", ""
+        if not store.count():
+            return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
+        roles = config.roles()
+        models = Models(roles.embedding, roles.rerank, roles.chat)
+        try:
+            embedder = models.embedder()
+        except MissingModelError:
+            return (
+                f'<div class="empty">{_escape(words.text("no_model", self.language).format(role="embedding"))}</div>',
+                "",
+                "",
+            )
+        retriever = Retriever(store, embedder, models.reranker())
+        answer = RagAgent(retriever, models.chatter()).ask(question)
+        pieces = "".join(f"<li>{_escape(passage.where())} — {passage.score:.3f}</li>" for passage in answer.passages)
+        body = f'<div class="answer">{_escape(answer.text)}</div>'
+        if not answer.passages:
+            body += f'<div class="empty">{_escape(words.text("no_pieces", self.language))}</div>'
+        if answer.priced:
+            cost = f"{words.text('cost', self.language)}: {answer.cost:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
+        else:
+            cost = (
+                f"{words.text('cost_unknown', self.language)}   {words.text('tokens', self.language)}: {answer.tokens}"
+            )
+        return body, f'<ul class="pieces">{pieces}</ul>', f'<div class="cost">{_escape(cost)}</div>'
+
+    def _render(self, question: str, answer: str, sources: str, cost: str = "") -> str:
+        """The page, with the documents of the index below it."""
+        store = Store(self.db or config.index_path())
+        rows = store.sources()
+        if rows:
+            items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
+        else:
+            items = f'<li class="empty">{_escape(words.text("nothing_indexed", self.language))}</li>'
+        return _page(self.token, question, answer, items, cost, self.language)
+
+
+def serve(host: str = "127.0.0.1", port: int = 8787, db: str = "", language: str = "en") -> int:
+    """The page is served until the user stops it."""
+    Handler.token = secrets.token_urlsafe(16)
+    Handler.db = db
+    Handler.language = language
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    finally:
+        server.server_close()
+    return 0

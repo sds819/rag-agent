@@ -1,0 +1,43 @@
+"""The writing of the index: a document goes in, its pieces come out."""
+
+from rag_agent.index import Indexer, documents
+from rag_agent.store import Store
+from tests.rag_agent.fakes import FakeEmbedder
+
+
+def test_the_documents_of_a_directory_are_found(tmp_path):
+    (tmp_path / "a.md").write_text("# A\n\ntext", encoding="utf-8")
+    (tmp_path / "b.txt").write_text("text", encoding="utf-8")
+    (tmp_path / "c.py").write_text("print(1)", encoding="utf-8")
+
+    found = documents([str(tmp_path)])
+
+    assert [path.name for path in found] == ["a.md", "b.txt"]
+
+
+def test_a_document_goes_into_the_index(tmp_path):
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+
+    count = indexer.add_text("doc.md", "# A title\n\nthe text of the document")
+
+    assert count == 1
+    assert store.count() == 1
+    assert store.sources() == [{"source": "doc.md", "chunks": 1}]
+
+
+def test_a_document_of_the_disk_goes_into_the_index(tmp_path):
+    store = Store(tmp_path / "index.db")
+    path = tmp_path / "doc.md"
+    path.write_text("# A title\n\nthe text of the document", encoding="utf-8")
+
+    count = Indexer(store, FakeEmbedder()).add(path)
+
+    assert count == 1
+
+
+def test_an_empty_document_adds_nothing(tmp_path):
+    store = Store(tmp_path / "index.db")
+
+    assert Indexer(store, FakeEmbedder()).add_text("doc.md", "") == 0
+    assert store.count() == 0
