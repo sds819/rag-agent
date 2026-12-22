@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from rag_agent import cli, config, evaluate
 from rag_agent.store import Store
 from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker
@@ -86,6 +88,104 @@ def test_a_model_that_the_registry_does_not_have_is_refused(monkeypatch, tmp_pat
 
     assert code == 1
     assert config.roles(REGISTRY).chat == "A_CHAT"
+
+
+def test_a_number_of_the_search_is_pinned(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["config", "set", "top_n", "3"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert config.numbers()["top_n"] == 3
+    assert "top_n" in out
+
+
+def test_a_number_that_is_not_a_number_is_refused(monkeypatch, tmp_path, capsys):
+    """The file of the user does not get to break the shape of the search."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["config", "set", "top_n", "many"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "top_n" not in config.numbers()
+    assert "many" in out
+
+
+def test_the_weight_of_the_two_roads_is_pinned(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    cli.main(["config", "set", "weights", "1.0,0.8"])
+
+    assert config.numbers()["weights"] == [1.0, 0.8]
+
+
+def test_a_number_is_unpinned_by_an_empty_value(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+    cli.main(["config", "set", "top_n", "3"])
+
+    cli.main(["config", "set", "top_n", ""])
+
+    assert "top_n" not in config.numbers()
+
+
+def test_the_numbers_of_the_search_are_shown_with_where_they_came_from(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+    cli.main(["config", "set", "top_n", "3"])
+
+    code = cli.main(["config", "show"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "top_n" in out
+    assert "user" in out
+
+
+def test_the_setting_of_a_number_is_used_when_the_flag_is_not_given(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    cli.main(["config", "set", "top_n", "3"])
+    args = SimpleNamespace(top_k=0, top_n=0, weights="", mmr_lambda=None)
+
+    tuning = cli._tuning(args)
+
+    assert tuning["top_n"] == 3
+
+
+def test_the_flag_of_a_number_is_used_before_the_setting(monkeypatch, tmp_path):
+    """What the user says now beats what the user wrote down."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    cli.main(["config", "set", "top_n", "3"])
+    args = SimpleNamespace(top_k=0, top_n=5, weights="", mmr_lambda=None)
+
+    tuning = cli._tuning(args)
+
+    assert tuning["top_n"] == 5
+
+
+def test_the_default_of_a_number_is_used_when_nothing_is_pinned(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    args = SimpleNamespace(top_k=0, top_n=0, weights="", mmr_lambda=None)
+
+    tuning = cli._tuning(args)
+
+    assert tuning["top_k"] == cli.TOP_K
+    assert tuning["top_n"] == cli.TOP_N
+
+
+def test_the_weight_of_the_two_roads_is_used_when_it_is_given(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    args = SimpleNamespace(top_k=0, top_n=0, weights="1.0,0.5", mmr_lambda=0.3)
+
+    tuning = cli._tuning(args)
+
+    assert tuning["weights"] == [1.0, 0.5]
+    assert tuning["lambda_"] == pytest.approx(0.3)
 
 
 def test_a_run_is_scored_again_without_the_models(tmp_path, capsys):
@@ -293,6 +393,47 @@ def test_the_documents_go_into_two_collections_at_once(tmp_path, monkeypatch, ca
     assert str(green.collection_row()["embedding_model"]) == "C_EMBED-model"
     blue.close()
     green.close()
+
+
+def test_the_documents_whose_file_is_gone_are_taken_out_of_the_index(tmp_path, monkeypatch, capsys):
+    """The directory is ingested again: the file that is gone goes with it."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe text of the document\n", encoding="utf-8")
+    (docs / "b.md").write_text("# B\n\nthe text of the other document\n", encoding="utf-8")
+    db = tmp_path / "index.db"
+    cli.main(["ingest", str(docs), "--db", str(db)])
+    (docs / "b.md").unlink()
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    store = Store(db)
+    assert code == 0
+    assert store.count() == 1
+    assert "1" in out
+    store.close()
+
+
+def test_the_documents_that_are_gone_are_kept_when_the_user_says_so(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe text of the document\n", encoding="utf-8")
+    db = tmp_path / "index.db"
+    cli.main(["ingest", str(docs), "--db", str(db)])
+    (docs / "a.md").unlink()
+
+    cli.main(["ingest", str(docs), "--db", str(db), "--keep-missing"])
+
+    store = Store(db)
+    assert store.count() == 1
+    store.close()
 
 
 def test_a_model_of_the_registry_that_is_not_there_is_refused(tmp_path, monkeypatch, capsys):

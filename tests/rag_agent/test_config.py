@@ -137,6 +137,48 @@ def test_the_collection_says_where_it_came_from(tmp_path, monkeypatch):
     assert config.describe(REGISTRY)["collection"]["source"] in (config.USER, config.NONE)
 
 
+def test_the_numbers_of_the_search_are_pinned_by_the_user(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+
+    config.write_knob("top_n", "3")
+    config.write_knob("weights", "1.0,0.8")
+    config.write_knob("mmr_lambda", "0.3")
+
+    numbers = config.numbers()
+    assert numbers["top_n"] == 3
+    assert numbers["weights"] == [1.0, 0.8]
+    assert numbers["mmr_lambda"] == pytest.approx(0.3)
+
+
+def test_a_number_that_is_not_a_number_is_not_pinned(tmp_path, monkeypatch):
+    """A broken file says nothing: the default is used."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_knob("top_n", "many")
+    config.write_knob("weights", "1.0")
+    config.write_knob("mmr_lambda", "2.0")
+
+    assert config.numbers() == {}
+
+
+def test_a_number_that_is_set_to_nothing_is_unpinned(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_knob("top_n", "3")
+
+    config.write_knob("top_n", "")
+
+    assert "top_n" not in config.numbers()
+
+
+def test_the_numbers_say_where_they_came_from(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_knob("top_n", "3")
+
+    shown = config.describe(REGISTRY, {"top_k": 40, "top_n": 6, "weights": None, "mmr_lambda": 0.7})
+
+    assert shown["knobs"]["top_n"] == {"value": 3, "source": config.USER}
+    assert shown["knobs"]["top_k"] == {"value": 40, "source": config.DEFAULT}
+
+
 @pytest.mark.parametrize("key", sorted(words.WORDS))
 def test_every_word_exists_in_both_languages(key):
     word = words.WORDS[key]

@@ -34,6 +34,14 @@ bases, or two embedding models, are two collections. The setting says which
 one the commands reach for when they are not told.
 """
 
+KNOBS = ("top_k", "top_n", "weights", "mmr_lambda")
+"""The numbers of the search that the user may pin.
+
+The defaults are good; a different corpus, or a different question, may want
+another. The numbers are written in the file of the user, and the commands
+read them before their own defaults: the user wins, as with the roles.
+"""
+
 FILE_NAME = "settings.yaml"
 """The name of the file of the user in the home of the agent."""
 
@@ -174,6 +182,46 @@ def write_collection(name: str) -> Path:
     return _write({COLLECTION: name})
 
 
+def numbers() -> dict[str, Any]:
+    """The numbers of the search that the user pinned.
+
+    A number that is not a number is not pinned: the default is used. The
+    file of the user does not get to break the shape of the search.
+    """
+    written = _written()
+    out: dict[str, Any] = {}
+    for name in ("top_k", "top_n"):
+        raw = str(written.get(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            out[name] = max(1, int(raw))
+        except ValueError:
+            continue
+    raw = str(written.get("weights") or "").strip()
+    if raw:
+        try:
+            values = [float(part.strip()) for part in raw.split(",") if part.strip()]
+        except ValueError:
+            values = []
+        if len(values) == 2 and all(value >= 0 for value in values):
+            out["weights"] = values
+    raw = str(written.get("mmr_lambda") or "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = -1.0
+        if 0.0 <= value <= 1.0:
+            out["mmr_lambda"] = value
+    return out
+
+
+def write_knob(name: str, value: Any) -> Path:
+    """A number of the search is written down. An empty value unpins it."""
+    return _write({name: value})
+
+
 def index_path() -> Path:
     """The file of the index: the chunks of the documents and their vectors."""
     return home() / "index.db"
@@ -187,6 +235,9 @@ REGISTRY = "registry"
 
 NONE = "none"
 """The source of a role that nobody offers."""
+
+DEFAULT = "default"
+"""The source of a number that the user did not pin: the built-in one."""
 
 
 def sources(registry: dict[str, Any]) -> dict[str, str]:
@@ -208,7 +259,7 @@ def sources(registry: dict[str, Any]) -> dict[str, str]:
     return out
 
 
-def describe(registry: dict[str, Any] | None = None) -> dict[str, Any]:
+def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | None = None) -> dict[str, Any]:
     """The configuration of the agent, and the source of every part of it.
 
     A setting without a source is a guess: the user wants to know which layer
@@ -218,6 +269,8 @@ def describe(registry: dict[str, Any] | None = None) -> dict[str, Any]:
     chosen = roles(the_registry)
     from_layer = sources(the_registry)
     pinned = collection()
+    pinned_numbers = numbers()
+    base = dict(defaults or {})
     return {
         "home": str(home()),
         "settings": str(settings_path()),
@@ -226,4 +279,11 @@ def describe(registry: dict[str, Any] | None = None) -> dict[str, Any]:
         "collection": {"name": pinned, "source": USER if pinned else NONE},
         "roles": {role: {"name": chosen.of(role), "source": from_layer[role]} for role in ROLES},
         "candidates": {role: chosen.options(role) for role in ROLES},
+        "knobs": {
+            name: {
+                "value": pinned_numbers.get(name, base.get(name)),
+                "source": USER if name in pinned_numbers else DEFAULT,
+            }
+            for name in KNOBS
+        },
     }

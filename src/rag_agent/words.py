@@ -368,6 +368,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the question before",
         "zh": "上一问",
     },
+    "the_knobs": {
+        "en": "the numbers of the search",
+        "zh": "检索的数字",
+    },
+    "knob_set": {
+        "en": "the number {name} is now {value}",
+        "zh": "数字 {name} 现在是 {value}",
+    },
+    "bad_knob": {
+        "en": "the number {name} does not take the value {value}",
+        "zh": "数字 {name} 不接受值 {value}",
+    },
+    "gone_documents": {
+        "en": "the documents whose file is gone were taken out of the index: {count}",
+        "zh": "文件已经不在的文档被从索引里取走了：{count} 篇",
+    },
 }
 
 

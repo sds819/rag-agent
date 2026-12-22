@@ -1,8 +1,10 @@
 """The writing of the index: a document goes in, its pieces come out."""
 
+from pathlib import Path
+
 import pytest
 
-from rag_agent.index import Indexer, documents
+from rag_agent.index import Indexer, documents, owners, prune
 from rag_agent.store import Store
 from tests.rag_agent.fakes import FakeEmbedder
 
@@ -15,6 +17,87 @@ def test_the_documents_of_a_directory_are_found(tmp_path):
     found = documents([str(tmp_path)])
 
     assert [path.name for path in found] == ["a.md", "b.txt"]
+
+
+def test_a_directory_owns_the_files_under_it(tmp_path):
+    (tmp_path / "a.md").write_text("# A\n\ntext", encoding="utf-8")
+
+    found = owners([str(tmp_path)])
+
+    assert list(found.values()) == [str(tmp_path.absolute())]
+
+
+def test_a_file_that_is_named_by_itself_owns_nothing(tmp_path):
+    """Nobody said that the directory it lives in is the whole truth."""
+    path = tmp_path / "a.md"
+    path.write_text("# A\n\ntext", encoding="utf-8")
+
+    found = owners([str(path)])
+
+    assert found == {str(path): ""}
+
+
+def test_a_document_whose_file_is_gone_is_taken_out_of_the_index(tmp_path):
+    """The directory is ingested again: the file that is gone goes with it."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe text of the document", encoding="utf-8")
+    (docs / "b.md").write_text("# B\n\nthe text of the other document", encoding="utf-8")
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder(), owners=owners([str(docs)]))
+    indexer.add_paths(documents([str(docs)]))
+    (docs / "b.md").unlink()
+
+    gone = prune(store, owners([str(docs)]))
+
+    assert [Path(source).name for source in gone] == ["b.md"]
+    assert store.count() == 1
+
+
+def test_a_document_that_is_kept_is_kept(tmp_path):
+    """The way out: the user says the vanished files stay, and they stay."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe text of the document", encoding="utf-8")
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder(), owners=owners([str(docs)]))
+    indexer.add_paths(documents([str(docs)]))
+    (docs / "a.md").unlink()
+
+    gone = prune(store, owners([str(docs)]), keep=True)
+
+    assert gone == []
+    assert store.count() == 1
+
+
+def test_a_document_that_no_root_owns_is_never_taken_away(tmp_path):
+    """A file that was ingested by itself is not the property of a directory."""
+    path = tmp_path / "a.md"
+    path.write_text("# A\n\nthe text of the document", encoding="utf-8")
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder(), owners=owners([str(path)]))
+    indexer.add_paths(documents([str(path)]))
+    path.unlink()
+
+    gone = prune(store, owners([str(path)]))
+
+    assert gone == []
+    assert store.count() == 1
+
+
+def test_a_document_keeps_the_root_it_had(tmp_path):
+    """A file ingested by itself does not forget the directory it came from."""
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    path = docs / "a.md"
+    path.write_text("# A\n\nthe text of the document", encoding="utf-8")
+    store = Store(tmp_path / "index.db")
+    Indexer(store, FakeEmbedder(), owners=owners([str(docs)])).add_paths(documents([str(docs)]))
+    Indexer(store, FakeEmbedder(), owners=owners([str(path)])).add_paths(documents([str(path)]))
+
+    rows = store.documents()
+
+    assert rows[0]["root"] == str(docs.absolute())
 
 
 def test_a_document_goes_into_the_index(tmp_path):

@@ -401,6 +401,32 @@ class Store:
         ).fetchall()
         return [{"source": str(row[0]), "chunks": int(row[1])} for row in rows]
 
+    def documents(self) -> list[dict[str, Any]]:
+        """The documents of the index, with what is known of where they came from.
+
+        The root is the directory that owns the document: a directory that is
+        ingested again knows which of its documents are gone. A document
+        without a root is a document nobody owns, and it is never taken away.
+        """
+        rows = self.conn.execute(
+            "SELECT source, metadata FROM document WHERE collection = ? ORDER BY source",
+            (self.collection,),
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            try:
+                metadata = json.loads(str(row[1] or "{}")) or {}
+            except (TypeError, ValueError):
+                metadata = {}
+            out.append(
+                {
+                    "source": str(row[0]),
+                    "root": str(metadata.get("root") or ""),
+                    "path": str(metadata.get("path") or ""),
+                }
+            )
+        return out
+
     def collections(self) -> list[dict[str, Any]]:
         """Every collection of the file, with the model that made its vectors.
 

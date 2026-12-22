@@ -11,6 +11,7 @@ away before the new ones are put down.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -84,6 +85,54 @@ def documents(paths: list[str]) -> list[Path]:
     return out
 
 
+def owners(paths: list[str]) -> dict[str, str]:
+    """The root that owns every file of the paths.
+
+    A directory owns the files under it: when the directory is ingested
+    again, the files that are gone are taken out of the index. A file that is
+    named by itself owns nothing — nobody said that the directory it lives in
+    is the whole truth of the index.
+    """
+    out: dict[str, str] = {}
+    for given in paths:
+        path = Path(given)
+        if path.is_dir():
+            root = str(path.absolute())
+            for item in sorted(path.rglob("*")):
+                if item.is_file() and loader.supports(item) and not _hidden(item):
+                    out[str(item)] = root
+        elif path.is_file():
+            out[str(path)] = ""
+    return out
+
+
+def prune(store: Any, owners: dict[str, str], keep: bool = False) -> list[str]:
+    """The documents whose file is gone are taken out of the index.
+
+    Only the documents of a directory that is ingested now are looked at: a
+    file that was named by itself is never taken away. The answer is the
+    sources that were taken away.
+
+    `keep` is the way out: the user says the vanished files stay, and they
+    stay.
+    """
+    if keep:
+        return []
+    roots = {root for root in owners.values() if root}
+    if not roots:
+        return []
+    gone: list[str] = []
+    for row in store.documents():
+        if str(row.get("root") or "") not in roots:
+            continue
+        path = str(row.get("path") or "")
+        if not path or Path(path).exists():
+            continue
+        store.delete(str(row["source"]))
+        gone.append(str(row["source"]))
+    return gone
+
+
 class Indexer:
     """The writing of the index: a document goes in, its pieces and their vectors come out."""
 
@@ -95,6 +144,7 @@ class Indexer:
         chunker: str = "",
         batch: int = BATCH,
         rebuild: bool = False,
+        owners: dict[str, str] | None = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -109,6 +159,8 @@ class Indexer:
         A rebuild is asked for when the model of the vectors changed, or when
         the user does not trust the index. It costs money, and it says so.
         """
+        self.owners = dict(owners or {})
+        """The root that owns every document: the directory it was found in."""
         self.usage = Usage()
         """What the embedding of the documents cost. Unknown is not zero."""
         self.embedded = 0
@@ -179,7 +231,7 @@ class Indexer:
         count = 0
         at = 0
         for source, fingerprint, mtime, size, pieces in group:
-            document_id = self.store.put_document(source, fingerprint, mtime, size)
+            document_id = self.store.put_document(source, fingerprint, mtime, size, self._metadata(source))
             for piece in pieces:
                 parent_id = self.store.add(document_id, piece.parent, [])
                 for child in piece.children:
@@ -194,6 +246,25 @@ class Indexer:
         if vectors:
             self.store.set_dims(len(vectors[0]))
         return count
+
+    def _metadata(self, source: str) -> dict[str, Any]:
+        """Where a document came from: the path of it, and the root that owns it.
+
+        A document that is given by itself has no root of its own: it keeps
+        the one it had, so that a directory is not forgotten because one of
+        its files was ingested alone.
+        """
+        root = str(self.owners.get(source) or "")
+        path = str(Path(source).absolute())
+        if not root:
+            known = self.store.document(source)
+            if known is not None:
+                try:
+                    old = json.loads(str(known["metadata"] or "{}")) or {}
+                except (TypeError, ValueError):
+                    old = {}
+                root = str(old.get("root") or "")
+        return {"path": path, "root": root}
 
     def _vectors(self, chunks: list[Chunk]) -> list[list[float]]:
         """The vector of every piece.

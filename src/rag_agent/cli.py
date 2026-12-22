@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rag_agent import compat, config, evaluate, index, loader, migrate, report, suites, words
+from rag_agent import compat, config, evaluate, fusion, index, loader, migrate, report, suites, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
@@ -47,6 +47,12 @@ def _parser() -> argparse.ArgumentParser:
     ingest.add_argument("--rebuild", action="store_true", help="embed everything again, and forget the cache")
     ingest.add_argument("--embedding", default="", help="the model of the registry that makes the vectors")
     ingest.add_argument("--also", dest="also", default="", help="another collection that gets the same documents")
+    ingest.add_argument(
+        "--keep-missing",
+        dest="keep_missing",
+        action="store_true",
+        help="keep the documents whose file is gone",
+    )
 
     ask = sub.add_parser("ask", help=words.text("ask"))
     ask.add_argument("question", help=words.text("question"))
@@ -54,6 +60,10 @@ def _parser() -> argparse.ArgumentParser:
     ask.add_argument("--collection", default="", help=words.text("collection"))
     ask.add_argument("--top-n", type=int, default=0, help="how many pieces go into the answer")
     ask.add_argument("--top-k", type=int, default=0, help="how many pieces the search recalls")
+    ask.add_argument("--weights", default="", help="the weight of the two roads: 1.0,0.8")
+    ask.add_argument(
+        "--mmr-lambda", dest="mmr_lambda", type=float, default=None, help="the diversity against the relevance"
+    )
     ask.add_argument("--route", default="", choices=["", "single", "loop", "abstain"], help="the road of the question")
     ask.add_argument("--json", default="", help="the file the answer is written to, as json")
 
@@ -67,7 +77,7 @@ def _parser() -> argparse.ArgumentParser:
     settings.add_argument(
         "what", nargs="?", default="show", choices=["show", "set"], help="what to do with the settings"
     )
-    settings.add_argument("role", nargs="?", default="", help="the role to set")
+    settings.add_argument("role", nargs="?", default="", help="the role, the collection, or the number to set")
     settings.add_argument("name", nargs="?", default="", help="the model of that role")
     settings.add_argument("--db", default="", help="the file of the index")
     settings.add_argument("--json", default="", help="the file the settings are written to, as json")
@@ -96,6 +106,11 @@ def _parser() -> argparse.ArgumentParser:
     scores.add_argument("--subset", default="smoke", choices=["smoke", "full"], help="how many questions are asked")
     scores.add_argument("--limit", type=int, default=evaluate.SMOKE, help="how many questions the smoke subset asks")
     scores.add_argument("--top-n", type=int, default=0, help="how many pieces go into the answer")
+    scores.add_argument("--top-k", type=int, default=0, help="how many pieces the search recalls")
+    scores.add_argument("--weights", default="", help="the weight of the two roads: 1.0,0.8")
+    scores.add_argument(
+        "--mmr-lambda", dest="mmr_lambda", type=float, default=None, help="the diversity against the relevance"
+    )
     scores.add_argument("--json", default="", help="the file the scores are written to")
     scores.add_argument("--check", action="store_true", help="compare the scores with the baseline and the floors")
     scores.add_argument("--suites", action="store_true", help="run the failure suites: free, offline, no models")
@@ -159,6 +174,36 @@ def _write_json(path: str, payload: Any) -> None:
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
+def _tuning(args: Any) -> dict[str, Any]:
+    """The numbers of the search: the flag first, then the setting, then the default.
+
+    The order is the order of the house: what the user says now beats what the
+    user wrote down, and what the user wrote down beats the built-in default.
+    """
+    pinned = config.numbers()
+    top_k = int(getattr(args, "top_k", 0) or 0) or int(pinned.get("top_k") or 0) or TOP_K
+    top_n = int(getattr(args, "top_n", 0) or 0) or int(pinned.get("top_n") or 0) or TOP_N
+    weights = _weights(getattr(args, "weights", "") or "") or pinned.get("weights")
+    lambda_ = getattr(args, "mmr_lambda", None)
+    if lambda_ is None:
+        lambda_ = pinned.get("mmr_lambda", fusion.LAMBDA)
+    return {"top_k": top_k, "top_n": top_n, "weights": weights, "lambda_": float(lambda_)}
+
+
+def _weights(given: str) -> list[float] | None:
+    """The weight of the two roads, as the user wrote them: "1.0,0.8"."""
+    raw = str(given or "").strip()
+    if not raw:
+        return None
+    try:
+        values = [float(part.strip()) for part in raw.split(",") if part.strip()]
+    except ValueError:
+        return None
+    if len(values) != 2 or any(value < 0 for value in values):
+        return None
+    return values
+
+
 def _ingest(args: Any, language: str) -> int:
     """The documents are read, and the index is written.
 
@@ -173,6 +218,7 @@ def _ingest(args: Any, language: str) -> int:
         print(words.text("no_such_model", language).format(name=args.embedding))
         return 1
     files = index.documents(args.paths)
+    owners = index.owners(args.paths)
     primary = _collection(args)
     # A collection keeps the model that made it, unless a model is named on the
     # command line: that is how a new collection is made with a new model.
@@ -195,6 +241,7 @@ def _ingest(args: Any, language: str) -> int:
             models.spec("embedding").model,
             CHUNKER,
             rebuild=bool(getattr(args, "rebuild", False)),
+            owners=owners,
         )
         try:
             pieces = indexer.add_paths(files)
@@ -207,6 +254,7 @@ def _ingest(args: Any, language: str) -> int:
             store.close()
             print(words.text("collection_mismatch", language).format(name=name, what=str(error)))
             return 5
+        gone = index.prune(store, owners, keep=bool(getattr(args, "keep_missing", False)))
         store.close()
         print(words.text("indexed", language).format(pieces=pieces, documents=len(files)))
         print(
@@ -214,6 +262,9 @@ def _ingest(args: Any, language: str) -> int:
                 embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
             )
         )
+        if gone:
+            """The files that are gone do not answer questions any more."""
+            print(words.text("gone_documents", language).format(count=len(gone)))
         if indexer.flagged:
             print(words.text("flagged", language).format(count=indexer.flagged))
         print(f"{words.text('collection', language)}: {name}")
@@ -248,8 +299,7 @@ def _ask(args: Any, language: str) -> int:
         store,
         embedder,
         models.reranker(),
-        top_k=args.top_k or TOP_K,
-        top_n=args.top_n or TOP_N,
+        **_tuning(args),
     )
     try:
         answer = RagAgent(retriever, models.chatter()).ask(args.question, route=args.route)
@@ -359,7 +409,7 @@ def _config_command(args: Any, language: str) -> int:
     """
     if args.what == "set":
         return _config_set(args, language)
-    shown = config.describe(compat.registry())
+    shown = config.describe(compat.registry(), _knob_defaults())
     if args.json:
         _write_json(args.json, shown)
     print(words.text("the_config", language))
@@ -379,11 +429,29 @@ def _config_command(args: Any, language: str) -> int:
         entry = shown["roles"][role]
         name = entry["name"] or words.text("none", language)
         print(f"  {role:<10} {name}  ({entry['source']})")
+    print(words.text("the_knobs", language))
+    for name, entry in shown["knobs"].items():
+        value = entry["value"]
+        print(f"  {name:<10} {_knob_text(value)}  ({entry['source']})")
     return 0
 
 
+def _knob_defaults() -> dict[str, Any]:
+    """The numbers of the search when the user pinned none."""
+    return {"top_k": TOP_K, "top_n": TOP_N, "weights": None, "mmr_lambda": fusion.LAMBDA}
+
+
+def _knob_text(value: Any) -> str:
+    """A number of the search, as it is shown to the user."""
+    if value is None:
+        return "same for both roads"
+    if isinstance(value, list):
+        return ",".join(f"{item:g}" for item in value)
+    return f"{float(value):g}"
+
+
 def _config_set(args: Any, language: str) -> int:
-    """A role is pinned to a model of the registry, or a collection is chosen."""
+    """A role is pinned to a model of the registry, a collection is chosen, a number is set."""
     if args.role == config.COLLECTION:
         """The collection in use is a setting of the user: the blue-green switch."""
         name = str(args.name or "").strip()
@@ -391,6 +459,16 @@ def _config_set(args: Any, language: str) -> int:
         print(words.text("collection_set", language).format(name=name or words.text("none", language)))
         if name and not _known_collection(str(getattr(args, "db", "") or ""), name):
             print(f"  {words.text('no_such_collection', language).format(name=name)}")
+        print(f"  {written}")
+        return 0
+    if args.role in config.KNOBS:
+        """A number of the search: the user pins it, and the commands read it."""
+        value = str(args.name or "").strip()
+        if value and not _number_is_sane(args.role, value):
+            print(words.text("bad_knob", language).format(name=args.role, value=value))
+            return 1
+        written = config.write_knob(args.role, value)
+        print(words.text("knob_set", language).format(name=args.role, value=value or words.text("none", language)))
         print(f"  {written}")
         return 0
     if args.role not in config.ROLES:
@@ -404,6 +482,25 @@ def _config_set(args: Any, language: str) -> int:
     print(words.text("role_set", language).format(role=args.role, name=args.name or words.text("none", language)))
     print(f"  {written}")
     return 0
+
+
+def _number_is_sane(name: str, value: str) -> bool:
+    """Whether a number of the search is a number the search can use."""
+    if name in ("top_k", "top_n"):
+        try:
+            return int(value) >= 1
+        except ValueError:
+            return False
+    if name == "weights":
+        """The two roads: the dense one and the word one."""
+        weights = _weights(value)
+        return weights is not None
+    if name == "mmr_lambda":
+        try:
+            return 0.0 <= float(value) <= 1.0
+        except ValueError:
+            return False
+    return False
 
 
 def _migrate(args: Any, language: str) -> int:
@@ -561,7 +658,7 @@ def _run_golden(
         store = Store(Path(work) / "eval.db", EVAL_COLLECTION)
         indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER)
         indexer.add_paths(files)
-        retriever = Retriever(store, embedder, models.reranker(), top_n=args.top_n or TOP_N)
+        retriever = Retriever(store, embedder, models.reranker(), **_tuning(args))
         agent = RagAgent(retriever, models.chatter())
         items = run_golden(chosen, agent, store)
         store.close()
