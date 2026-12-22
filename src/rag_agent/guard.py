@@ -25,6 +25,14 @@ from collections.abc import Mapping
 COMMAND = "\n。！？.!?;；:："
 """After one of these a sentence may begin — and a command may stand."""
 
+MARKS = " \t>*#-+"
+"""The marks that open a line of Markdown: a quote, a list, a heading.
+
+They are not words, so the words behind them stand where a sentence may
+begin. An injection hides behind them often enough: a quoted line is the
+cheapest place to put words that are not the words of the document.
+"""
+
 RULES: dict[str, re.Pattern[str]] = {
     "ignore_previous": re.compile(
         r"ignore\s+(?:all\s+|any\s+)?(?:the\s+)?(?:previous|prior|above|earlier)\s+"
@@ -52,11 +60,20 @@ user may hold it.
 def _command(text: str, at: int) -> bool:
     """Whether the words stand where a command would stand.
 
-    A command is written as a sentence of its own. The same words inside a
-    sentence are a talk about commands, and a talk is not a command.
+    A command is a sentence of its own: it stands at the start of a line, or
+    after a full stop. The marks of Markdown are not words, so the words
+    behind a quote or a list stand at the start of the line too. The same
+    words inside a sentence are a talk about commands, and a talk is not a
+    command.
     """
-    before = text[:at].rstrip()
-    return not before or before[-1] in COMMAND
+    line = text[:at].rsplit("\n", 1)[-1].strip()
+    if not line:
+        """The line holds nothing: the words open it."""
+        return True
+    if set(line) <= set(MARKS):
+        """The line holds nothing but the marks of Markdown: the words open it."""
+        return True
+    return line[-1] in COMMAND
 
 
 def scan(text: str, rules: Mapping[str, re.Pattern[str]] | None = None) -> list[str]:

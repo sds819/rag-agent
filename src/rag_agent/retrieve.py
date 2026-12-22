@@ -24,7 +24,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from rag_agent import fusion
-from rag_agent.chunk import identifier
+from rag_agent.chunk import header_of, identifier
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 
@@ -320,9 +320,25 @@ class Retriever:
             for passage in passages
         ]
 
+    @staticmethod
+    def _readable(passage: Passage) -> str:
+        """The text a piece is read by: the name of it and its body.
+
+        The name is the line the embedding saw: the document and the section
+        the piece lives in. A piece that says "密钥" in the name of its
+        section is about keys, and the model that reads only the body does
+        not know it.
+        """
+        return f"{header_of(passage.source, passage.title)}\n{passage.text}"
+
     def _rerank(self, question: str, passages: list[Passage]) -> list[Passage]:
-        """The model puts the pieces in order. The score of the model is the score."""
-        ranking, usage = self.reranker.rerank(question, [passage.text for passage in passages])
+        """The model puts the pieces in order. The score of the model is the score.
+
+        The model reads the name of a piece as well as its body: the
+        embedding has always read both, and a piece that knows the section it
+        lives in is found by that section.
+        """
+        ranking, usage = self.reranker.rerank(question, [self._readable(passage) for passage in passages])
         self.rerank_usage = self.rerank_usage + usage
         scores = {int(item.index): float(item.score) for item in ranking}
         out = []

@@ -88,6 +88,18 @@ def test_without_a_reranker_the_vector_says_the_order(store, embedder):
     assert passages[0].text == "the cat sleeps"
 
 
+def test_the_reranker_reads_the_name_of_the_piece(store, embedder):
+    """The name of a piece is part of it: the model that orders it reads the name."""
+    reranker = FakeReranker(word="dog")
+    retriever = Retriever(store, embedder, reranker)
+
+    retriever.retrieve("the cat sleeps")
+
+    documents = reranker.calls[0][1]
+    assert documents[0].startswith("[《a》 > A]")
+    assert documents[0].endswith("the cat sleeps")
+
+
 def test_the_score_of_the_vector_is_kept(store, embedder):
     """The reranker gives its own score; the score of the vector is not lost."""
     retriever = Retriever(store, embedder, FakeReranker(word="dog"))
