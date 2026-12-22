@@ -22,7 +22,7 @@ uv run mypy src          # M6 起加入
 | 里程碑 | 主题 | 对应设计章节 | 依赖 | 产出 |
 | --- | --- | --- | --- | --- |
 | **M4** | 兼容层与地基：层只读 + 修 6 个 P0 | §5 §6 | — | ✅ `compat.py`；索引不再写坏；成本不再漏记 |
-| **M5** | 存储 v3 + 增量索引 | §8 | M4 | schema v3；改一个文件只重嵌一个文件 |
+| **M5** | 存储 v3 + 增量索引 | §8 | M4 | ✅ schema v3；改一个文件只重嵌一个文件 |
 | **M6** | 切块 v3：token / 结构 / 父子块 / contextual header | §7 | M5 | 块以 token 计；中文可被 BM25 命中 |
 | **M7** | 检索栈：BM25 ∥ 稠密 + RRF + MMR + 条件重排 | §9 | M6 | 关键词型问题召得回；重排不混量纲 |
 | **M8** | 上下文工程：预算 / 顺序 / 缓存前缀 / 父块展开 / 清单 | §4 | M7 | 上下文是预算；最好的一块放开头 |
@@ -93,22 +93,37 @@ uv run mypy src          # M6 起加入
 
 ## M5 · 存储 v3 与增量索引
 
+**状态：已完成**（2026-12-22，116 个测试通过）。落地产物：
+`tokenize.py`（新）、`store.py`（schema v3）、`migrate.py`（新）、`index.py`（内容哈希 / 嵌入缓存 / 批量）、
+`chunk.py`（`token_count` / `search_text` / `content_hash` / `CHUNKER`）、`cli.py`（`--collection` / `migrate`）、
+`web.py`（集合）、`words.py`（新增四词）、
+`tests/rag_agent/test_store_v3.py`（新）、`test_migrate.py`（新）、`test_bench.py`（新，1 万块基准）。
+
 **目标**：schema v3 落地；索引从"全量重建"变成"增量"。
 
 | 任务 | 内容 |
 | --- | --- |
-| 5.1 schema v3 | 按设计 §8 建 `collection / document / chunk / chunk_fts / run`；`WAL` + `foreign_keys=ON` |
+| 5.1 schema v3 | 按设计 §8 建 `collection / document / chunk / chunk_fts / embedding_cache / run`；`WAL` + `foreign_keys=ON` |
 | 5.2 集合 | 绑定 `embedding_model` + `dims` + `chunker` 指纹；维度/切块器不匹配 → **明确报错**而不是静默跳过 |
 | 5.3 级联 | 删文档 → 块级联删除；保留"先删后写" |
-| 5.4 向量矩阵化 | 一次 `matmul` 取代逐行 Python 扫描。**基准测试**：1 万块检索 < 50ms |
+| 5.4 向量矩阵化 | 一次 `matmul` 取代逐行 Python 扫描。**基准测试**：1 万块检索 < 50ms（实测 ~30ms） |
 | 5.5 内容哈希 | `document.content_hash` = 正文 sha256 + mtime；未变则跳过嵌入 |
 | 5.6 嵌入缓存 | `content_hash → vector` 缓存表；同一文本只嵌一次 |
-| 5.7 批量嵌入 | 经 `compat` 按 32 切批；把 `add_batch` 从死代码变成真路径 |
-| 5.8 迁移 | `rag-agent migrate --from <v1.db>`；更推荐重建（嵌入可复用缓存） |
+| 5.7 批量嵌入 | 经 `compat` 按 32 切批；`add_batch` 从死代码变成真路径（CLI 走 `add_paths`） |
+| 5.8 迁移 | `rag-agent migrate --from <v1.db>`；向量一并带过，不重新嵌入 |
 | 5.9 契约测试 | 新建 `test_store_v3.py`：schema 版本、集合不匹配报错、级联删除、矩阵化结果与逐行一致 |
 
 **验收**：新测试全绿；1 万块检索基准达标；ingest 同一批两次 → 第二次 `embedded=0`。
 **风险**：WAL 会产生 `-wal` / `-shm` 文件，`.gitignore` 要补 `*.db-wal` / `*.db-shm`。
+
+**实现的偏差**（记在这里，别回头翻聊天记录）：
+
+1. **集合行可以先是空的**。第一次写文档时还没有模型，集合行自动建立，
+   `embedding_model` 先是空串；`bind()` 把空串的集合补上，遇到别的模型就报错。
+2. **批里同文只嵌一次**。同一批里的两段相同文字，第二段取第一段的向量，
+   `embedded` 只记一次，`reused` 记一次 —— 缓存里与批里是同一个规矩。
+3. **切块仍是字符级**。`chunk.py` 的 `SIZE`/`OVERLAP` 还是字符，token 级切块是 M6 的事；
+   `CHUNKER` 指纹已经写进集合，M6 换切块器时旧集合会被拒绝，这是有意的。
 
 ---
 

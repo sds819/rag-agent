@@ -6,8 +6,9 @@
 > 开发步骤在 `PLAN.md`。
 
 - 版本：设计 0.3.0（代码仍是 0.1.0 的形状，改造步骤见 `PLAN.md`）
-- 实现进度：**M4 已落地**（`compat.py` 兼容层、角色映射、六个 P0 修复）；
-  M5 起按 `PLAN.md` 逐章落地，每完成一章在本文件标题上标 **（已实现）**
+- 实现进度：**M4 与 M5 已落地**（`compat.py` 兼容层、角色映射、六个 P0 修复；
+  schema v3 的存储、集合、增量索引、嵌入缓存、迁移）；
+  M6 起按 `PLAN.md` 逐章落地，每完成一章在本文件标题上标 **（已实现）**
 - 语言：Python 3.10+
 - 依赖：`model-access>=0.10,<0.11`（模型层）、`numpy`、`pyyaml`；可选 `pypdf`
 - 存储：SQLite + FTS5（标准库），不引入向量数据库
@@ -305,7 +306,7 @@ roles:
 
 ---
 
-## 8. 存储（schema v3）
+## 8. 存储（schema v3，已实现）
 
 ```sql
 PRAGMA journal_mode = WAL;
@@ -353,6 +354,15 @@ CREATE VIRTUAL TABLE chunk_fts USING fts5(
     tokenize='unicode61 remove_diacritics 2'
 );
 
+CREATE TABLE embedding_cache (   -- 同一段文字只嵌入一次
+    model        TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    vector       BLOB NOT NULL,
+    dims         INTEGER NOT NULL,
+    created_at   REAL NOT NULL,
+    PRIMARY KEY (model, content_hash)
+);
+
 CREATE TABLE run (          -- 一次问答一行
     id INTEGER PRIMARY KEY, trace TEXT NOT NULL,
     collection TEXT NOT NULL, question TEXT NOT NULL,
@@ -378,6 +388,9 @@ CREATE TABLE run (          -- 一次问答一行
 - **向量**存 float32 BLOB、归一化（余弦退化成点积）；检索**矩阵化**：一次 `matmul`，
   不是 N 次 Python 级调用。
 - **WAL + 外键**：并发读不阻塞写；删文档时块级联删除。
+- **实现的偏差**（与上面的设计不同的地方，记在这里）：集合行在第一次写文档时
+  自动建立（此时还没有模型，模型是后绑的），所以 `collection.embedding_model`
+  可以先是空串；`bind()` 遇到空串的集合把它补上，遇到别的模型就报错。
 
 ---
 

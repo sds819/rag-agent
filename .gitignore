@@ -12,3 +12,5 @@ htmlcov/
 
 # The index of the agent is the user's own data: it never goes into the repository.
 *.db
+*.db-wal
+*.db-shm

@@ -36,7 +36,12 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 
 - **cuts a document into pieces**: a heading opens a section, a paragraph is the
   smallest piece, and a piece that is too long is cut again with an overlap
-- **keeps an index**: the pieces and their vectors, in one file of SQLite
+- **keeps an index**: the pieces and their vectors, in one file of SQLite, with a
+  full-text index of the words beside them — the Chinese of a piece becomes the
+  pairs of two characters, so a question in Chinese finds it
+- **indexes only what changed**: the fingerprint of a document is in the index, so
+  a document that has not changed is not embedded again, and the same text is
+  embedded once however many documents hold it
 - **finds the pieces**: the vector recalls twenty of them, the model reranks
   them, and five go into the answer
 - **writes the answer**: with the number of the piece every claim came from
@@ -51,9 +56,12 @@ rag-agent ingest docs/          # read the documents into the index
 rag-agent ask "what is it?"     # answer a question with the documents
 rag-agent models                # the models of the roles
 rag-agent web                   # the page that asks, on 127.0.0.1:8787
+rag-agent migrate --from old.db # bring an index of the old shape into a new one
 ```
 
 `python -m rag_agent` is the same command. `--lang zh` speaks Chinese.
+`--collection NAME` names the collection: a collection is bound to the model
+that made its vectors, so two models never share one table.
 
 ## The roles
 
