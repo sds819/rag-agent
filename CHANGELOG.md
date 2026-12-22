@@ -28,6 +28,15 @@ agent that writes the answer and the measure that reads it — read the same wor
   fifty-six is still wrong, and it is the model being careful where it did not
   have to be (g046). The injection class moves with the model: four runs of the
   same code gave 1.000, 0.800, 0.600 and 0.400.
+- **The gate compares the same questions.** The fast run asks twelve questions
+  and the baseline holds fifty-six: two different tables, and the difference
+  between them is the difference between the questions. The baseline is a run
+  and it holds the answers — they are read back, scored with the measure of
+  today, and only the questions this run asked too are compared.
+- **The gates run on every change.** The lockfile, the lint, the shape, the
+  types, the tests, the eight failure suites and the floor of the committed
+  baseline. None of them asks a model and none of them touches the network, so
+  the CI costs nothing — which is what the design asks of it.
 
 ## 0.4.0 — the name of a piece
 

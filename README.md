@@ -95,7 +95,8 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
   a score for each class apart — the retrieval and the generation never share a
   number — and a gate: a floor and a baseline, so a change that quietly gets
   worse cannot land; a run that was made before may be scored again for free,
-  when the measure moves and the answers do not
+  when the measure moves and the answers do not; and the free half of the gate
+  runs on every push
 - **keeps a checklist of failures**: the eight ways a RAG agent goes wrong are
   written down as suites that run offline and for free (`rag-agent eval --suites`)
 - **shows the documents**: a page that asks, on the machine of the user
