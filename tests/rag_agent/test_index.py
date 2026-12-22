@@ -82,3 +82,100 @@ def test_the_hidden_directories_are_not_read(tmp_path):
     found = documents([str(tmp_path)])
 
     assert [path.name for path in found] == ["b.md"]
+
+
+def test_a_document_that_has_not_changed_is_not_embedded_again(tmp_path):
+    """The fingerprint of the text is in the index: the same text is free."""
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+
+    indexer.add_text("doc.md", "# A title\n\nthe text of the document")
+    indexer.add_text("doc.md", "# A title\n\nthe text of the document")
+
+    assert indexer.skipped == 1
+    assert indexer.embedded == 1
+
+
+def test_the_same_text_in_two_documents_is_embedded_once(tmp_path):
+    """The cache of the embeddings: the same words are paid for once."""
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+
+    indexer.add_text("a.md", "# A\n\nthe same words")
+    indexer.add_text("b.md", "# B\n\nthe same words")
+
+    assert indexer.embedded == 1
+    assert indexer.reused == 1
+
+
+def test_a_document_that_has_changed_is_written_again(tmp_path):
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+
+    indexer.add_text("doc.md", "# A\n\nthe first words")
+    indexer.add_text("doc.md", "# A\n\nthe second words")
+
+    assert indexer.embedded == 2
+    assert store.count() == 1
+    assert store.sources() == [{"source": "doc.md", "chunks": 1}]
+
+
+def test_a_collection_of_another_model_is_refused(tmp_path):
+    """The vectors of two models are not comparable: they are two collections."""
+    from rag_agent.store import StoreMismatchError
+
+    store = Store(tmp_path / "index.db")
+    Indexer(store, FakeEmbedder(), "openai/a-model").add_text("doc.md", "# A\n\ntext")
+
+    with pytest.raises(StoreMismatchError):
+        Indexer(store, FakeEmbedder(), "openai/another-model").add_text("doc.md", "# A\n\ntext")
+
+
+def test_many_documents_are_embedded_in_one_batch(tmp_path):
+    """The model is asked once for a group of pieces, not once for every document."""
+    store = Store(tmp_path / "index.db")
+    embedder = FakeEmbedder()
+
+    count = Indexer(store, embedder).add_batch(
+        [("a.md", "# A\n\nthe first words"), ("b.md", "# B\n\nthe second words")]
+    )
+
+    assert count == 2
+    assert len(embedder.calls) == 1
+    assert embedder.calls[0] == ["the first words", "the second words"]
+
+
+def test_the_same_text_in_two_documents_of_one_batch_is_embedded_once(tmp_path):
+    """The second document takes the vector of the first: the words are paid for once."""
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+
+    indexer.add_batch([("a.md", "# A\n\nthe same words"), ("b.md", "# B\n\nthe same words")])
+
+    assert indexer.embedded == 1
+    assert indexer.reused == 1
+    assert store.count() == 2
+
+
+def test_the_mark_of_the_byte_order_is_not_a_word(tmp_path):
+    """The mark a Windows tool writes is taken away: it is not part of the text."""
+    path = tmp_path / "a.md"
+    path.write_text(chr(0xFEFF) + "# A\n\ntext", encoding="utf-8")
+    store = Store(tmp_path / "index.db")
+
+    Indexer(store, FakeEmbedder()).add(path)
+
+    assert store.count() == 1
+    assert chr(0xFEFF) not in store.search([1.0, 0.0, 0.0, 0.0], 1)[0][0].text
+
+
+def test_the_model_is_asked_in_batches_of_thirty_two(tmp_path):
+    """The batch is the size the model takes well, and not the size of the memory."""
+    store = Store(tmp_path / "index.db")
+    embedder = FakeEmbedder()
+    indexer = Indexer(store, embedder, batch=32)
+
+    indexer.add_batch([("a.md", "# A\n\n" + "\n\n".join(f"{at} " + "x" * 500 for at in range(100)))])
+
+    assert all(len(call) <= 32 for call in embedder.calls)
+    assert len(embedder.calls) > 1

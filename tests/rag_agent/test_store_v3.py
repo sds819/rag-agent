@@ -1,0 +1,137 @@
+"""The index of the third shape: collections, cascades, the cache, and the words."""
+
+import numpy as np
+import pytest
+
+from rag_agent.chunk import Chunk
+from rag_agent.store import SCHEMA_VERSION, Store, StoreMismatchError
+from rag_agent.tokenize import search_text, terms
+
+
+@pytest.fixture
+def store(tmp_path):
+    """An index of its own."""
+    return Store(tmp_path / "index.db")
+
+
+def _piece(store: Store, source: str, ordinal: int, text: str, vector) -> int:
+    document_id = store.put_document(source, f"hash-{source}")
+    return store.add(document_id, Chunk(source=source, ordinal=ordinal, text=text, title="A title"), vector)
+
+
+def test_the_schema_says_which_version_it_is(store):
+    row = store.collection_row()
+    assert row is None
+    store.bind("openai/a-model", "char-800/120")
+
+    row = store.collection_row()
+    assert int(row["schema_version"]) == SCHEMA_VERSION
+    assert str(row["embedding_model"]) == "openai/a-model"
+
+
+def test_a_collection_is_bound_to_its_model(store):
+    store.bind("openai/a-model", "char-800/120")
+
+    with pytest.raises(StoreMismatchError) as error:
+        store.bind("openai/another-model", "char-800/120")
+
+    assert "another-model" in str(error.value)
+
+
+def test_a_collection_is_bound_to_its_cut(store):
+    store.bind("openai/a-model", "char-800/120")
+
+    with pytest.raises(StoreMismatchError):
+        store.bind("openai/a-model", "token-160/40")
+
+
+def test_the_width_of_the_vectors_of_a_collection_is_kept(store):
+    store.bind("openai/a-model", "char-800/120")
+    store.set_dims(1024)
+
+    assert int(store.collection_row()["dims"]) == 1024
+
+
+def test_the_pieces_of_a_document_go_with_it(store):
+    """The cascade: a document that is taken away takes its pieces with it."""
+    _piece(store, "a.md", 0, "one", [1.0, 0.0])
+    _piece(store, "a.md", 1, "two", [0.0, 1.0])
+    _piece(store, "b.md", 0, "three", [0.5, 0.5])
+
+    store.delete("a.md")
+
+    assert store.count() == 1
+    assert store.sources() == [{"source": "b.md", "chunks": 1}]
+
+
+def test_the_search_of_the_matrix_is_the_search_of_the_rows(store):
+    """One matrix multiplied by one vector: the same answer, and fast."""
+    rng = np.random.default_rng(7)
+    vectors = rng.normal(size=(200, 16)).astype(np.float32)
+    for at in range(200):
+        _piece(store, f"doc-{at}.md", 0, f"piece {at}", vectors[at])
+
+    query = vectors[3] / np.linalg.norm(vectors[3])
+
+    hits = store.search(query, 5)
+
+    assert hits[0][0].text == "piece 3"
+    scores = [score for _, score in hits]
+    assert scores == sorted(scores, reverse=True)
+
+
+def test_a_chinese_question_finds_a_chinese_piece(store):
+    """The words of a question are cut the way the words of a document are."""
+    document_id = store.put_document("doc.md", "hash")
+    body = "这一段讲的是重排模型，以及它在哪里一层。"
+    store.add(
+        document_id,
+        Chunk(source="doc.md", ordinal=0, text=body, title="", search_text=search_text(body)),
+        [1.0, 0.0],
+    )
+    store.commit()
+
+    hits = store.search_bm25("重排", 5)
+
+    assert hits and hits[0][0].text == body
+
+
+def test_the_words_of_a_question_are_the_words_of_the_document(store):
+    """One function cuts both: that is the rule, and this is the test of it."""
+    body = "重排模型在哪里一层？"
+    document_id = store.put_document("doc.md", "hash")
+    store.add(
+        document_id,
+        Chunk(source="doc.md", ordinal=0, text=body, title="", search_text=search_text(body)),
+        [1.0, 0.0],
+    )
+    store.commit()
+
+    asked = terms("重排")
+    held = search_text(body).split()
+
+    assert asked and set(asked) <= set(held)
+
+
+def test_a_vector_is_embedded_only_once(store):
+    """The cache: the same text is never paid for twice."""
+    store.put_vector("openai/a-model", "hash-1", [1.0, 0.0])
+
+    assert store.cached_vector("openai/a-model", "hash-1") == pytest.approx([1.0, 0.0])
+    assert store.cached_vector("openai/a-model", "hash-2") is None
+    assert store.cached_vector("openai/another-model", "hash-1") is None
+
+
+def test_two_collections_live_side_by_side(tmp_path):
+    """The vectors of two models are not comparable: they are in two tables."""
+    one = Store(tmp_path / "index.db", "one")
+    other = Store(tmp_path / "index.db", "other")
+
+    document_id = one.put_document("a.md", "hash")
+    one.add(document_id, Chunk(source="a.md", ordinal=0, text="one", title=""), [1.0, 0.0])
+    one.commit()
+    other.put_document("a.md", "hash")
+    other.commit()
+
+    assert one.count() == 1
+    assert other.count() == 0

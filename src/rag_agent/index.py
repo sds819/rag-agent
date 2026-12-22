@@ -1,8 +1,12 @@
 """The index: the documents are read, cut into pieces, embedded, and written down.
 
+A document that has not changed is not embedded again: the fingerprint of its
+text is in the index, and a document whose fingerprint is the same is left
+alone. A piece that was embedded before is taken from the cache, so that the
+same text is never paid for twice.
+
 A document that is read twice is written once: the pieces of a source are taken
-away before the new ones are put down. The model is asked in batches, and the
-money of the call is kept.
+away before the new ones are put down.
 """
 
 from __future__ import annotations
@@ -10,20 +14,41 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from rag_agent.chunk import chunk_text
+from rag_agent.chunk import Chunk, chunk_text, digest
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 
 SUFFIXES = (".md", ".markdown", ".txt", ".rst")
 """The kinds of file that are read. A file of another kind is not a document."""
 
-BATCH = 16
+BATCH = 32
 """How many texts are sent to the model at once."""
+
+GROUP = 512
+"""How many pieces are held in the memory at once. A group is embedded, then written."""
 
 
 def _hidden(path: Path) -> bool:
     """Whether a file is in a hidden directory: the index does not read those."""
     return any(part.startswith(".") and part not in (".", "..") for part in path.parts)
+
+
+def _item(item: tuple) -> tuple[str, str, float, int]:
+    """A text to be indexed: a source, the text, and what is known of the file."""
+    if len(item) == 4:
+        return str(item[0]), str(item[1]), float(item[2]), int(item[3])
+    return str(item[0]), str(item[1]), 0.0, 0
+
+
+def _read(path: Path) -> tuple[str, str, float, int]:
+    """A document of the disk: its text, and when it was last touched.
+
+    The mark of the byte order of a file written by a Windows tool is taken
+    away: it is not part of the words of the document.
+    """
+    text = path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
+    stat = path.stat()
+    return str(path), text, float(stat.st_mtime), int(stat.st_size)
 
 
 def documents(paths: list[str]) -> list[Path]:
@@ -58,39 +83,120 @@ def documents(paths: list[str]) -> list[Path]:
 class Indexer:
     """The writing of the index: a document goes in, its pieces and their vectors come out."""
 
-    def __init__(self, store: Store, embedder: Any, batch: int = BATCH) -> None:
+    def __init__(
+        self,
+        store: Store,
+        embedder: Any,
+        embedding_model: str = "",
+        chunker: str = "",
+        batch: int = BATCH,
+    ) -> None:
         self.store = store
         self.embedder = embedder
+        self.embedding_model = embedding_model
+        """The model that made the vectors. A collection is bound to it."""
+        self.chunker = chunker
+        """The fingerprint of the cut. A collection is bound to it too."""
         self.batch = batch
         self.usage = Usage()
         """What the embedding of the documents cost. Unknown is not zero."""
+        self.embedded = 0
+        """How many pieces the model was asked for."""
+        self.reused = 0
+        """How many pieces were taken from the cache."""
+        self.skipped = 0
+        """How many documents were left alone because they had not changed."""
 
-    def add_text(self, source: str, text: str) -> int:
+    def add_text(self, source: str, text: str, mtime: float = 0.0, size: int = 0) -> int:
         """A text goes into the index. The answer is how many pieces it became."""
-        return self.add_batch([(source, text)])
+        return self.add_batch([(source, text, mtime, size)])
 
-    def add_batch(self, items: list[tuple[str, str]]) -> int:
+    def add_batch(self, items: list[tuple]) -> int:
         """Many texts go in at once, and the model is asked in batches.
 
-        The pieces of a source are taken away before the new ones are put down:
-        a document that is read twice is in the index once.
+        The pieces of the documents of one group are embedded together: the
+        model is asked once for thirty-two pieces, not once for every
+        document. The same text in two documents is embedded once: the second
+        one is taken from the first.
         """
-        prepared: list[tuple[str, Any]] = []
-        for source, text in items:
-            prepared += [(source, chunk) for chunk in chunk_text(text, source)]
-        vectors: list[list[float]] = []
-        for start in range(0, len(prepared), self.batch):
-            group = prepared[start : start + self.batch]
-            found, usage = self.embedder.embed([chunk.text for _, chunk in group])
-            vectors += list(found)
-            self.usage = self.usage + usage
-        for source in {source for source, _ in items}:
-            self.store.delete(source)
-        for (_, chunk), vector in zip(prepared, vectors, strict=False):
-            self.store.add(chunk, vector)
-        return len(prepared)
+        self.store.bind(self.embedding_model, self.chunker)
+        group: list[tuple[str, str, float, int, list[Chunk]]] = []
+        pending = 0
+        count = 0
+        for item in items:
+            source, text, mtime, size = _item(item)
+            fingerprint = digest(text)
+            known = self.store.document(source)
+            if known is not None and str(known["content_hash"]) == fingerprint:
+                """The document has not changed: it is not embedded again."""
+                self.skipped += 1
+                continue
+            chunks = chunk_text(text, source)
+            group.append((source, fingerprint, mtime, size, chunks))
+            pending += len(chunks)
+            if pending >= GROUP:
+                count += self._write(group)
+                group = []
+                pending = 0
+        if group:
+            count += self._write(group)
+        return count
 
     def add(self, path: Path) -> int:
         """A document of the disk goes into the index."""
-        text = path.read_text(encoding="utf-8", errors="replace")
-        return self.add_text(str(path), text)
+        return self.add_batch([_read(path)])
+
+    def add_paths(self, paths: list[Path]) -> int:
+        """Many documents of the disk go into the index, and the model is asked once."""
+        return self.add_batch([_read(path) for path in paths])
+
+    def _write(self, group: list[tuple[str, str, float, int, list[Chunk]]]) -> int:
+        """The pieces of a group are embedded, and the documents are written."""
+        chunks = [chunk for _, _, _, _, pieces in group for chunk in pieces]
+        vectors = self._vectors(chunks)
+        count = 0
+        at = 0
+        for source, fingerprint, mtime, size, pieces in group:
+            document_id = self.store.put_document(source, fingerprint, mtime, size)
+            for chunk, vector in zip(pieces, vectors[at : at + len(pieces)], strict=False):
+                self.store.add(document_id, chunk, vector)
+            at += len(pieces)
+            count += len(pieces)
+        self.store.commit()
+        if vectors:
+            self.store.set_dims(len(vectors[0]))
+        return count
+
+    def _vectors(self, chunks: list[Chunk]) -> list[list[float]]:
+        """The vector of every piece.
+
+        The pieces that were embedded before are taken from the cache; the
+        others are asked of the model, in batches. The pieces of one text
+        share one vector: the same words are paid for once, in the cache and
+        in the batch alike.
+        """
+        vectors: list[list[float] | None] = [None] * len(chunks)
+        groups: dict[str, list[int]] = {}
+        for at, chunk in enumerate(chunks):
+            groups.setdefault(chunk.content_hash, []).append(at)
+        missing: list[str] = []
+        for fingerprint, indices in groups.items():
+            found = self.store.cached_vector(self.embedding_model, fingerprint)
+            if found is None:
+                missing.append(fingerprint)
+                continue
+            for at in indices:
+                vectors[at] = found
+            self.reused += len(indices)
+        for start in range(0, len(missing), self.batch):
+            group = missing[start : start + self.batch]
+            texts = [chunks[groups[fingerprint][0]].text for fingerprint in group]
+            found, usage = self.embedder.embed(texts)
+            self.usage = self.usage + usage
+            self.embedded += len(group)
+            for fingerprint, vector in zip(group, found, strict=False):
+                for at in groups[fingerprint]:
+                    vectors[at] = vector
+                self.reused += len(groups[fingerprint]) - 1
+                self.store.put_vector(self.embedding_model, fingerprint, vector)
+        return [vector if vector is not None else [] for vector in vectors]

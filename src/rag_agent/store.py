@@ -1,12 +1,21 @@
-"""The pieces of the documents and their vectors, in one file of sqlite.
+"""The index of the agent: the documents, their pieces, and the vectors of the pieces.
 
-The vector is kept as it is, but normalized: the cosine of two vectors is then
-their dot, and the search is a scan of the file.
+One SQLite file holds everything: the pieces, the words of the pieces in a
+full-text index beside them, and the vectors in the pieces themselves, as
+float32 that is already normalized — the cosine of two vectors is then their
+dot, and a search is one matrix multiplied by one vector.
+
+The schema is the third one. A collection says which model of the embedding
+made its vectors and which cut of the chunker made its pieces: a collection
+made by another model is another collection, because the vectors of the two
+are not comparable, and mixing them is worse than having two.
 """
 
 from __future__ import annotations
 
+import json
 import sqlite3
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,19 +23,106 @@ from typing import Any
 import numpy as np
 
 from rag_agent.chunk import Chunk
+from rag_agent.tokenize import search_query
+
+SCHEMA_VERSION = 3
+"""The version of the schema of the index."""
+
+DEFAULT_COLLECTION = "default"
+"""The collection of the index when the user does not name one."""
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS chunks (
-    id      INTEGER PRIMARY KEY AUTOINCREMENT,
-    source  TEXT NOT NULL,
-    ordinal INTEGER NOT NULL,
-    title   TEXT NOT NULL DEFAULT '',
-    text    TEXT NOT NULL,
-    vector  BLOB NOT NULL,
-    dims    INTEGER NOT NULL
+PRAGMA journal_mode = WAL;
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS collection (
+    name            TEXT PRIMARY KEY,
+    embedding_model TEXT NOT NULL,
+    dims            INTEGER NOT NULL DEFAULT 0,
+    chunker         TEXT NOT NULL DEFAULT '',
+    schema_version  INTEGER NOT NULL,
+    created_at      REAL NOT NULL
 );
-CREATE INDEX IF NOT EXISTS chunks_by_source ON chunks(source);
+
+CREATE TABLE IF NOT EXISTS document (
+    id           INTEGER PRIMARY KEY,
+    collection   TEXT NOT NULL REFERENCES collection(name) ON DELETE CASCADE,
+    source       TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    mtime        REAL NOT NULL DEFAULT 0,
+    size         INTEGER NOT NULL DEFAULT 0,
+    metadata     TEXT NOT NULL DEFAULT '{}',
+    ingested_at  REAL NOT NULL,
+    UNIQUE (collection, source)
+);
+
+CREATE TABLE IF NOT EXISTS chunk (
+    id           INTEGER PRIMARY KEY,
+    document_id  INTEGER NOT NULL REFERENCES document(id) ON DELETE CASCADE,
+    ordinal      INTEGER NOT NULL,
+    parent_id    INTEGER REFERENCES chunk(id),
+    title        TEXT NOT NULL DEFAULT '',
+    text         TEXT NOT NULL,
+    search_text  TEXT NOT NULL DEFAULT '',
+    token_count  INTEGER NOT NULL DEFAULT 0,
+    content_hash TEXT NOT NULL DEFAULT '',
+    vector       BLOB NOT NULL,
+    dims         INTEGER NOT NULL,
+    UNIQUE (document_id, ordinal)
+);
+
+CREATE INDEX IF NOT EXISTS chunk_by_document ON chunk(document_id);
+
+CREATE VIRTUAL TABLE IF NOT EXISTS chunk_fts USING fts5(
+    search_text, title,
+    content='chunk', content_rowid='id',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS chunk_ai AFTER INSERT ON chunk BEGIN
+    INSERT INTO chunk_fts(rowid, search_text, title) VALUES (new.id, new.search_text, new.title);
+END;
+
+CREATE TRIGGER IF NOT EXISTS chunk_ad AFTER DELETE ON chunk BEGIN
+    INSERT INTO chunk_fts(chunk_fts, rowid, search_text, title)
+    VALUES ('delete', old.id, old.search_text, old.title);
+END;
+
+CREATE TRIGGER IF NOT EXISTS chunk_au AFTER UPDATE ON chunk BEGIN
+    INSERT INTO chunk_fts(chunk_fts, rowid, search_text, title)
+    VALUES ('delete', old.id, old.search_text, old.title);
+    INSERT INTO chunk_fts(rowid, search_text, title) VALUES (new.id, new.search_text, new.title);
+END;
+
+CREATE TABLE IF NOT EXISTS embedding_cache (
+    model        TEXT NOT NULL,
+    content_hash TEXT NOT NULL,
+    vector       BLOB NOT NULL,
+    dims         INTEGER NOT NULL,
+    created_at   REAL NOT NULL,
+    PRIMARY KEY (model, content_hash)
+);
+
+CREATE TABLE IF NOT EXISTS run (
+    id         INTEGER PRIMARY KEY,
+    trace      TEXT NOT NULL,
+    collection TEXT NOT NULL,
+    question   TEXT NOT NULL,
+    started_at REAL NOT NULL,
+    latency_ms INTEGER NOT NULL DEFAULT 0,
+    tokens     INTEGER NOT NULL DEFAULT 0,
+    cost       REAL,
+    priced     INTEGER NOT NULL DEFAULT 1,
+    route      TEXT NOT NULL DEFAULT '',
+    stages     TEXT NOT NULL DEFAULT '{}',
+    manifest   TEXT NOT NULL DEFAULT '{}',
+    citations  TEXT NOT NULL DEFAULT '[]'
+);
 """
+
+
+class StoreMismatchError(RuntimeError):
+    """The collection was made by another model, or by another cut."""
 
 
 @dataclass
@@ -34,6 +130,7 @@ class Row:
     """A piece of the index: where it came from, and what it says."""
 
     id: int
+    document_id: int
     source: str
     ordinal: int
     title: str
@@ -47,63 +144,276 @@ def unit(vector: Any) -> np.ndarray:
     return array / norm if norm else array
 
 
-class Store:
-    """The index: the pieces of the documents, and the vectors of the pieces."""
+def _row(row: Any) -> Row:
+    """A row of the file, as a piece of the index."""
+    return Row(int(row[0]), int(row[1]), str(row[2]), int(row[3]), str(row[4]), str(row[5]))
 
-    def __init__(self, path: Path | str) -> None:
+
+class Store:
+    """The index: the documents, their pieces, and the vectors of the pieces."""
+
+    def __init__(self, path: Path | str, collection: str = DEFAULT_COLLECTION) -> None:
         self.path = Path(path)
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.collection = collection
         self.conn = sqlite3.connect(self.path)
+        self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
         self.conn.commit()
 
     def close(self) -> None:
         """The file is closed. The index is on the disk either way."""
-        self.conn.close()
+        try:
+            self.conn.commit()
+        finally:
+            self.conn.close()
 
-    def add(self, chunk: Chunk, vector: Any) -> int:
-        """A piece of a document, and the vector of it."""
-        value = unit(vector).astype(np.float32)
-        cursor = self.conn.execute(
-            "INSERT INTO chunks (source, ordinal, title, text, vector, dims) VALUES (?, ?, ?, ?, ?, ?)",
-            (chunk.source, chunk.ordinal, chunk.title, chunk.text, value.tobytes(), int(value.size)),
+    def commit(self) -> None:
+        """What was written is on the disk now."""
+        self.conn.commit()
+
+    # ---- the collection ----
+
+    def collection_row(self) -> sqlite3.Row | None:
+        """The row of the collection of this store, if it is there."""
+        return self.conn.execute("SELECT * FROM collection WHERE name = ?", (self.collection,)).fetchone()
+
+    def _write_collection(self, embedding_model: str, chunker: str) -> None:
+        """The row of the collection is written down."""
+        self.conn.execute(
+            "INSERT OR IGNORE INTO collection (name, embedding_model, dims, chunker, schema_version, created_at)"
+            " VALUES (?, ?, 0, ?, ?, ?)",
+            (self.collection, embedding_model, chunker, SCHEMA_VERSION, time.time()),
         )
         self.conn.commit()
-        return int(cursor.lastrowid)
+
+    def _ensure_collection(self) -> None:
+        """The collection is there before a document is written into it.
+
+        A collection that was only a place carries no model yet: it is bound
+        when the model is known, and the pieces before that are the pieces of
+        nobody.
+        """
+        if self.collection_row() is None:
+            self._write_collection("", "")
+
+    def bind(self, embedding_model: str, chunker: str) -> None:
+        """The collection is bound to a model and to a cut of the chunker.
+
+        A collection that was made by another model is another collection: the
+        vectors of the two are not comparable, and a mixed table is worse than
+        two tables.
+        """
+        row = self.collection_row()
+        if row is None:
+            self._write_collection(embedding_model, chunker)
+            return
+        if str(row["embedding_model"]) == "" and str(row["chunker"]) == "":
+            """The collection was only a place: it is bound now, for the first time."""
+            self.conn.execute(
+                "UPDATE collection SET embedding_model = ?, chunker = ? WHERE name = ?",
+                (embedding_model, chunker, self.collection),
+            )
+            self.conn.commit()
+            return
+        if str(row["embedding_model"]) != embedding_model or str(row["chunker"]) != chunker:
+            raise StoreMismatchError(
+                f"the collection '{self.collection}' was made by the model "
+                f"'{row['embedding_model']}' and the cut '{row['chunker']}', "
+                f"and not by '{embedding_model}' and '{chunker}'. "
+                "The vectors of the two are not comparable: use another collection, "
+                "or a new file."
+            )
+
+    def set_dims(self, dims: int) -> None:
+        """The width of the vectors of the collection, once it is known."""
+        if dims <= 0:
+            return
+        row = self.collection_row()
+        if row is None:
+            return
+        if int(row["dims"]) and int(row["dims"]) != int(dims):
+            raise StoreMismatchError(
+                f"the collection '{self.collection}' holds vectors of {int(row['dims'])} dimensions, "
+                f"and the model gives {int(dims)}."
+            )
+        self.conn.execute("UPDATE collection SET dims = ? WHERE name = ?", (int(dims), self.collection))
+        self.conn.commit()
+
+    # ---- the documents ----
+
+    def document(self, source: str) -> sqlite3.Row | None:
+        """The document of a source, if it is in the index."""
+        return self.conn.execute(
+            "SELECT * FROM document WHERE collection = ? AND source = ?", (self.collection, source)
+        ).fetchone()
+
+    def put_document(
+        self,
+        source: str,
+        content_hash: str,
+        mtime: float = 0.0,
+        size: int = 0,
+        metadata: dict[str, Any] | None = None,
+    ) -> int:
+        """The document is written down, and its old pieces are taken away.
+
+        The pieces go before the new ones come: a document is written once,
+        never twice.
+        """
+        row = self.document(source)
+        stamp = time.time()
+        if row is None:
+            self._ensure_collection()
+            cursor = self.conn.execute(
+                "INSERT INTO document (collection, source, content_hash, mtime, size, metadata, ingested_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (
+                    self.collection,
+                    source,
+                    content_hash,
+                    float(mtime),
+                    int(size),
+                    json.dumps(metadata or {}, ensure_ascii=False),
+                    stamp,
+                ),
+            )
+            return int(cursor.lastrowid)
+        document_id = int(row["id"])
+        self.conn.execute("DELETE FROM chunk WHERE document_id = ?", (document_id,))
+        self.conn.execute(
+            "UPDATE document SET content_hash = ?, mtime = ?, size = ?, metadata = ?, ingested_at = ? WHERE id = ?",
+            (
+                content_hash,
+                float(mtime),
+                int(size),
+                json.dumps(metadata or {}, ensure_ascii=False),
+                stamp,
+                document_id,
+            ),
+        )
+        return document_id
 
     def delete(self, source: str) -> int:
         """Every piece of a source is taken away. The answer is how many were there."""
-        cursor = self.conn.execute("DELETE FROM chunks WHERE source = ?", (source,))
+        row = self.document(source)
+        if row is None:
+            return 0
+        document_id = int(row["id"])
+        count = int(self.conn.execute("SELECT COUNT(*) FROM chunk WHERE document_id = ?", (document_id,)).fetchone()[0])
+        self.conn.execute("DELETE FROM document WHERE id = ?", (document_id,))
         self.conn.commit()
-        return int(cursor.rowcount)
-
-    def count(self) -> int:
-        """How many pieces the index holds."""
-        return int(self.conn.execute("SELECT COUNT(*) FROM chunks").fetchone()[0])
+        return count
 
     def sources(self) -> list[dict[str, Any]]:
         """The documents of the index, with the number of their pieces."""
-        rows = self.conn.execute("SELECT source, COUNT(*) FROM chunks GROUP BY source ORDER BY source").fetchall()
-        return [{"source": source, "chunks": int(number)} for source, number in rows]
+        rows = self.conn.execute(
+            "SELECT d.source, COUNT(*) FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? GROUP BY d.source ORDER BY d.source",
+            (self.collection,),
+        ).fetchall()
+        return [{"source": str(row[0]), "chunks": int(row[1])} for row in rows]
+
+    def count(self) -> int:
+        """How many pieces the index holds."""
+        return int(
+            self.conn.execute(
+                "SELECT COUNT(*) FROM chunk c JOIN document d ON d.id = c.document_id WHERE d.collection = ?",
+                (self.collection,),
+            ).fetchone()[0]
+        )
 
     def dims(self) -> int:
         """The width of the vectors of the index. Zero when the index is empty."""
-        row = self.conn.execute("SELECT dims FROM chunks LIMIT 1").fetchone()
+        row = self.conn.execute(
+            "SELECT c.dims FROM chunk c JOIN document d ON d.id = c.document_id WHERE d.collection = ? LIMIT 1",
+            (self.collection,),
+        ).fetchone()
         return int(row[0]) if row else 0
+
+    # ---- the pieces ----
+
+    def add(self, document_id: int, chunk: Chunk, vector: Any) -> int:
+        """A piece of a document, and the vector of it."""
+        value = unit(vector).astype(np.float32)
+        cursor = self.conn.execute(
+            "INSERT INTO chunk (document_id, ordinal, title, text, search_text, token_count, content_hash, vector, dims)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                int(document_id),
+                int(chunk.ordinal),
+                chunk.title,
+                chunk.text,
+                chunk.search_text,
+                int(chunk.token_count),
+                chunk.content_hash,
+                value.tobytes(),
+                int(value.size),
+            ),
+        )
+        return int(cursor.lastrowid)
 
     def search(self, vector: Any, k: int) -> list[tuple[Row, float]]:
         """The pieces that are the closest to a vector: the best first.
 
         The pieces whose vector has another width are left out: they were made
-        by another model, and they are not comparable.
+        by another model, and they are not comparable. The comparison is one
+        matrix multiplied by one vector: a loop over the rows would be a call
+        of numpy per row, and the index of ten thousand pieces would take a
+        second instead of a millisecond.
         """
         query = unit(vector)
-        rows = self.conn.execute("SELECT id, source, ordinal, title, text, vector, dims FROM chunks").fetchall()
-        hits: list[tuple[Row, float]] = []
-        for row in rows:
-            if int(row[6]) != int(query.size):
-                continue
-            other = np.frombuffer(row[5], dtype=np.float32)
-            hits.append((Row(int(row[0]), row[1], int(row[2]), row[3], row[4]), float(np.dot(query, other))))
-        hits.sort(key=lambda hit: hit[1], reverse=True)
-        return hits[:k]
+        rows = self.conn.execute(
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.vector"
+            " FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE c.dims = ? AND d.collection = ?",
+            (int(query.size), self.collection),
+        ).fetchall()
+        if not rows:
+            return []
+        matrix = np.frombuffer(b"".join(row[6] for row in rows), dtype=np.float32).reshape(len(rows), -1)
+        scores = matrix @ query
+        order = np.argsort(-scores, kind="stable")[: int(k)]
+        return [(_row(rows[int(at)]), float(scores[int(at)])) for at in order]
+
+    def search_bm25(self, query: str, k: int) -> list[tuple[Row, float]]:
+        """The pieces that hold the words of the question.
+
+        The words of the question are cut the way the words of the documents
+        were cut, or a question in Chinese would find nothing.
+        """
+        asked = search_query(query)
+        if not asked:
+            return []
+        rows = self.conn.execute(
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, bm25(chunk_fts)"
+            " FROM chunk_fts JOIN chunk c ON c.id = chunk_fts.rowid"
+            " JOIN document d ON d.id = c.document_id"
+            " WHERE chunk_fts MATCH ? AND d.collection = ?"
+            " ORDER BY bm25(chunk_fts) LIMIT ?",
+            (asked, self.collection, int(k)),
+        ).fetchall()
+        return [(_row(row), -float(row[6])) for row in rows]
+
+    # ---- the cache of the embeddings ----
+
+    def cached_vector(self, model: str, content_hash: str) -> list[float] | None:
+        """The vector of a text, if it was embedded before."""
+        row = self.conn.execute(
+            "SELECT vector, dims FROM embedding_cache WHERE model = ? AND content_hash = ?",
+            (model, content_hash),
+        ).fetchone()
+        if row is None:
+            return None
+        value = np.frombuffer(row[0], dtype=np.float32)
+        if int(row[1]) != int(value.size):
+            return None
+        return [float(number) for number in value]
+
+    def put_vector(self, model: str, content_hash: str, vector: Any) -> None:
+        """The vector of a text is kept, so that the text is never embedded twice."""
+        value = unit(vector).astype(np.float32)
+        self.conn.execute(
+            "INSERT OR REPLACE INTO embedding_cache (model, content_hash, vector, dims, created_at)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (model, content_hash, value.tobytes(), int(value.size), time.time()),
+        )

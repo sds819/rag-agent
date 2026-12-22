@@ -1,4 +1,4 @@
-"""The index: the pieces of the documents, and the search over them."""
+"""The index: the documents, their pieces, and the search over them."""
 
 import pytest
 
@@ -13,7 +13,8 @@ def store(tmp_path):
 
 
 def _piece(store: Store, source: str, ordinal: int, text: str, vector) -> int:
-    return store.add(Chunk(source=source, ordinal=ordinal, text=text, title="A title"), vector)
+    document_id = store.put_document(source, f"hash-{source}")
+    return store.add(document_id, Chunk(source=source, ordinal=ordinal, text=text, title="A title"), vector)
 
 
 def test_a_piece_is_written_and_read(store):

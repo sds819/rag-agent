@@ -16,8 +16,13 @@ DOG = [0.0, 1.0, 0.0, 0.0]
 def store(tmp_path):
     """An index with two pieces in it."""
     store = Store(tmp_path / "index.db")
-    store.add(Chunk(source="a.md", ordinal=0, text="the cat sleeps", title="A"), CAT)
-    store.add(Chunk(source="b.md", ordinal=0, text="the dog runs", title="B"), DOG)
+    for source, text, title, vector in (
+        ("a.md", "the cat sleeps", "A", CAT),
+        ("b.md", "the dog runs", "B", DOG),
+    ):
+        document_id = store.put_document(source, f"hash-{source}")
+        store.add(document_id, Chunk(source=source, ordinal=0, text=text, title=title), vector)
+    store.commit()
     return store
 
 

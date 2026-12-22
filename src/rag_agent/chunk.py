@@ -10,11 +10,16 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from rag_agent.tokenize import estimate, search_text
+
 SIZE = 800
 """How many characters a piece has, at most."""
 
 OVERLAP = 120
 """How many characters two pieces that follow each other have in common."""
+
+CHUNKER = f"char-{SIZE}-{OVERLAP}"
+"""The fingerprint of the cut. A collection is bound to it: it changes when the cut does."""
 
 
 @dataclass
@@ -25,6 +30,17 @@ class Chunk:
     ordinal: int
     text: str
     title: str = ""
+    token_count: int = 0
+    """How many tokens the piece is worth, as far as the agent can tell."""
+    search_text: str = ""
+    """The words of the piece, as the full-text index reads them."""
+    content_hash: str = ""
+    """The fingerprint of the text of the piece."""
+
+
+def digest(text: str) -> str:
+    """The fingerprint of a text: the same text has the same fingerprint."""
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def identifier(source: str, ordinal: int) -> str:
@@ -33,8 +49,7 @@ def identifier(source: str, ordinal: int) -> str:
     The name is short, and it does not change when the index is built again:
     a citation that points at a piece keeps pointing at it.
     """
-    digest = hashlib.sha1(f"{source}\0{ordinal}".encode()).hexdigest()
-    return digest[:6]
+    return hashlib.sha1(f"{source}\0{ordinal}".encode()).hexdigest()[:6]
 
 
 def sections(text: str) -> list[tuple[str, str]]:
@@ -89,5 +104,15 @@ def chunk_text(text: str, source: str, size: int = SIZE, overlap: int = OVERLAP)
     chunks: list[Chunk] = []
     for title, body in sections(text):
         for piece in pieces(body, size, overlap):
-            chunks.append(Chunk(source=source, ordinal=len(chunks), text=piece, title=title))
+            chunks.append(
+                Chunk(
+                    source=source,
+                    ordinal=len(chunks),
+                    text=piece,
+                    title=title,
+                    token_count=estimate(piece),
+                    search_text=search_text(piece),
+                    content_hash=digest(piece),
+                )
+            )
     return chunks
