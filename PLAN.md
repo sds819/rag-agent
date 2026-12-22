@@ -25,7 +25,7 @@ uv run mypy src          # M6 起加入
 | **M5** | 存储 v3 + 增量索引 | §8 | M4 | ✅ schema v3；改一个文件只重嵌一个文件 |
 | **M6** | 切块 v3：token / 结构 / 父子块 / contextual header | §7 | M5 | 块以 token 计；中文可被 BM25 命中 |
 | **M7** | 检索栈：BM25 ∥ 稠密 + RRF + MMR + 条件重排 | §9 | M6 | ✅ 关键词型问题召得回；重排不混量纲 |
-| **M8** | 上下文工程：预算 / 顺序 / 缓存前缀 / 父块展开 / 清单 | §4 | M7 | 上下文是预算；最好的一块放开头 |
+| **M8** | 上下文工程：预算 / 顺序 / 缓存前缀 / 父块展开 / 清单 | §4 | M7 | ✅ 上下文是预算；最好的一块放开头 |
 | **M9** | 接地与护栏：边界 / 声明 / 检测 / 引用校验 | §10 §11 | M8 | 引用可校验；注入有三道防线 |
 | **M10** | 自适应问答：路由 + 代理环（预算封顶） | §10 | M9 | 简单问题一趟过；难问题才花大钱 |
 | **M11** | 观测与成本 | §12 | M8 M9 | 分阶段耗时与成本；上下文清单可查 |
@@ -216,6 +216,12 @@ uv run mypy src          # M6 起加入
 
 ## M8 · 上下文工程
 
+**状态：已完成**（2026-12-22，177 个测试通过）。落地产物：
+`context.py`（新：预算 / 顺序 / 去重 / 父块展开 / 清单）、`tools.py`（新：三个工具）、
+`agent.py`（上下文入题、清单与缓存前缀）、`retrieve.py`（`chunk_id` 与 `parent_of`）、
+`store.py`（`piece` / `section`）、`tests/rag_agent/test_context.py`（新）、
+`test_tools.py`（新）、`test_agent.py`（清单与缓存）。
+
 **目标**：上下文是**预算**；顺序对抗 lost-in-the-middle；缓存前缀稳定；清单可查。
 
 | 任务 | 内容 |
@@ -232,6 +238,29 @@ uv run mypy src          # M6 起加入
 - 预算调小 → 块数变少且**没有半截句子**；
 - 清单里 `rejected` 带原因（`low_score / duplicate / budget / filtered`）；
 - 连续两次相同前缀的问答，`cache.prefix_hit` 为真。
+
+**实现的偏差**（记在这里）：
+
+1. **预算是一个数，不是三段比例**。`Budget(window, knowledge, reserve)`，
+   真正可用的是 `room = min(knowledge, window - reserve)`。
+   设计上的"系统 5–10% / 知识 20–40% / 输出预留 10–15%"是比例，
+   写进代码的是绝对 token 数（默认 12000 / 6000 / 2000）——
+   比例是给纸看的，token 是给窗口看的。
+2. **超预算是丢整块，不是截断**。放不下的块整块不进上下文，
+   理由记成 `budget`，省下的 token 记在 `trimmed.tokens_saved`。
+   块内的文字一个字不改。
+3. **父块是"有位置就带"**。子块命中后向索引要父块；父块装得下就带父块，
+   装不下就用子块（不丢）。父块是上下文，不是新的证据。
+4. **清单是回答的一部分**。`Answer.manifest` 跟着答案走，
+   `selected / rejected / trimmed / budget / cache` 五项都是普通 dict，
+   直接进 run 表。`rejected` 的原因只有四个词：
+   `low_score / duplicate / budget / filtered`。
+5. **缓存前缀只认系统指令**。冻结的部分是 `SYSTEM` 那一段字节，
+   易变的内容（问题、召回的块）都在它后面。`cache.prefix_hit`
+   说的是"这一次的冻结部分和上一次一样吗"，不是一个真的缓存命中数。
+6. **三个工具还没有接线**。`tools.py` 里三个工具是能用的（`hybrid_search` /
+   `exact_lookup` / `read_section`），但代理还不会自己决定用哪一个 ——
+   那是 M10 的路由。
 
 ---
 

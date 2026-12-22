@@ -55,6 +55,13 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
   the words of the question recall by the words themselves — and their ranks
   are fused, never their scores; the model reranks the wide set, and six go
   into the answer, each of them a different place in the library
+- **spends the context like a budget**: the room for the answer is kept apart
+  from the room for the pieces, a piece that does not fit is left out whole —
+  never cut in half — the best piece goes first and the second best last,
+  and a piece brings its parent along when there is room for it
+- **leaves an account behind**: every answer carries a manifest of what went
+  into the context, what was left out and why, how much of the budget was
+  filled, and whether the frozen part of the prompt was the same as last time
 - **writes the answer**: with the number of the piece every claim came from
 - **shows the documents**: a page that asks, on the machine of the user
 
