@@ -51,8 +51,10 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 - **indexes only what changed**: the fingerprint of a document is in the index, so
   a document that has not changed is not embedded again, and a piece that
   appears twice in one batch is embedded once
-- **finds the pieces**: the vector recalls twenty of them, the model reranks
-  them, and five go into the answer
+- **finds the pieces**: two roads run at once — the vector recalls by meaning,
+  the words of the question recall by the words themselves — and their ranks
+  are fused, never their scores; the model reranks the wide set, and six go
+  into the answer, each of them a different place in the library
 - **writes the answer**: with the number of the piece every claim came from
 - **shows the documents**: a page that asks, on the machine of the user
 
