@@ -74,10 +74,13 @@ class FakeChatter:
     priced: bool = True
     cost: float = 0.5
     messages: list[dict] = field(default_factory=list)
+    calls: int = 0
+    """How many times the model was asked. The money of a route is counted here."""
 
     def complete(self, messages: list[dict]) -> tuple[str, Usage]:
         """The answer, and the money it costs."""
         self.messages = list(messages)
+        self.calls += 1
         usage = Usage(
             cost=self.cost if self.priced else None,
             tokens=len(str(messages)),

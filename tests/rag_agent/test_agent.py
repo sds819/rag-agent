@@ -61,6 +61,23 @@ class _Conflicting(_Fixed):
         ]
 
 
+class _Comparing(_Fixed):
+    """A search that finds the pieces of both sides of a comparison."""
+
+    def retrieve(self, question):
+        return [
+            Passage(source="a.md", ordinal=0, title="", text="存储是一个文件", score=0.9, identifier="c7f3a2"),
+            Passage(source="b.md", ordinal=1, title="", text="检索是一个栈", score=0.8, identifier="a1b2c3"),
+        ]
+
+
+class _Empty(_Fixed):
+    """A search that finds nothing at all."""
+
+    def retrieve(self, question):
+        return []
+
+
 def test_the_prompt_carries_the_numbers_of_the_pieces():
     body = prompt("a question", _passages())
 
@@ -214,3 +231,77 @@ def test_two_documents_that_hold_the_same_section_are_said_out():
 
     assert "conflict" in answer.degraded
     assert answer.manifest.conflicts[0]["sources"] == ["a.md", "b.md"]
+
+
+def test_a_simple_question_costs_one_generation():
+    """The default road is the short one: one search, one answer."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+
+    answer = RagAgent(_Fixed(), chatter).ask("what is it?")
+
+    assert chatter.calls == 1
+    assert answer.route == "single"
+    assert answer.steps == []
+
+
+def test_a_question_that_compares_two_things_takes_the_loop():
+    """The comparison is searched on both sides: that is two hops."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+
+    answer = RagAgent(_Comparing(), chatter).ask("存储和检索的区别是什么？")
+
+    assert answer.route == "loop"
+    assert answer.route_reason == "comparison"
+    assert len(answer.steps) == 2
+    assert chatter.calls == 1
+
+
+def test_the_loop_writes_the_answer_once():
+    """The hops cost searches, not answers: the answer is written once."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+
+    RagAgent(_Comparing(), chatter).ask("存储和检索的区别是什么？")
+
+    assert chatter.calls == 1
+
+
+def test_a_question_the_library_cannot_answer_costs_no_generation():
+    """The abstention is said by the agent: the model is not asked for nothing."""
+    chatter = FakeChatter()
+
+    answer = RagAgent(_Empty(), chatter).ask("what is it?")
+
+    assert chatter.calls == 0
+    assert answer.abstained is True
+    assert answer.text
+
+
+def test_an_empty_question_costs_no_generation():
+    chatter = FakeChatter()
+
+    answer = RagAgent(_Fixed(), chatter).ask("   ")
+
+    assert chatter.calls == 0
+    assert answer.route == "abstain"
+    assert answer.abstained is True
+
+
+def test_the_claims_that_nothing_backs_are_taken_out():
+    """The self-check is free, and it does not write the answer again."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]. the moon is green [zz9999].")
+
+    answer = RagAgent(_Comparing(), chatter).ask("存储和检索的区别是什么？")
+
+    assert "c7f3a2" in answer.text
+    assert "moon" not in answer.text
+    assert "self_check" in answer.degraded
+    assert chatter.calls == 1
+
+
+def test_an_answer_that_nothing_backs_at_all_abstains():
+    chatter = FakeChatter(answer="the moon is green [zz9999].")
+
+    answer = RagAgent(_Comparing(), chatter).ask("存储和检索的区别是什么？")
+
+    assert answer.abstained is True
+    assert "no_claim" in answer.degraded

@@ -190,6 +190,7 @@ class Handler(BaseHTTPRequestHandler):
             body += f'<div class="empty">{_escape(words.text("abstained", self.language))}</div>'
         for note in answer.degraded:
             body += f'<div class="empty">{_escape(words.text(note, self.language))}</div>'
+        body += f'<div class="empty">{_escape(words.text("route", self.language))}: {_escape(answer.route)}</div>'
         if answer.priced:
             cost = f"{words.text('cost', self.language)}: {answer.cost or 0.0:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
         else:

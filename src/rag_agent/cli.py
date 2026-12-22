@@ -123,6 +123,9 @@ def _ask(args: Any, language: str) -> int:
         print(f"  {words.text('citation_invalid', language).format(id=citation.id)}")
     if answer.abstained:
         print(words.text("abstained", language))
+    print(f"{words.text('route', language)}: {answer.route}")
+    for step in answer.steps:
+        print(f"  hop {step.hop} {step.tool} ({step.pieces})")
     print()
     if answer.priced:
         print(

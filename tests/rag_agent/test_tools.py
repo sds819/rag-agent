@@ -6,7 +6,7 @@ from rag_agent.chunk import Chunk
 from rag_agent.retrieve import Retriever
 from rag_agent.store import Store
 from rag_agent.tokenize import search_text
-from rag_agent.tools import exact_lookup, hybrid_search, read_section
+from rag_agent.tools import Toolbox, exact_lookup, hybrid_search, read_section
 from tests.rag_agent.fakes import FakeEmbedder
 
 CAT = [1.0, 0.0, 0.0, 0.0]
@@ -89,3 +89,22 @@ def test_the_tools_speak_the_same_words_as_the_search(store):
     looked = exact_lookup(store, "a.md", 0)
 
     assert found.identifier == looked.identifier
+
+
+def test_a_tool_that_is_asked_for_a_document_that_is_not_wanted_says_nothing(store):
+    """The permission of the tools is in the tools: not in a line of the prompt."""
+    toolbox = Toolbox(Retriever(store, FakeEmbedder()), store=store, sources=["a.md"])
+
+    assert toolbox.allowed("a.md") is True
+    assert toolbox.allowed("b.md") is False
+    assert toolbox.lookup("b.md", 0) is None
+    assert toolbox.section("b.md", "B") == []
+
+
+def test_a_tool_that_is_wanted_reads_the_document(store):
+    toolbox = Toolbox(Retriever(store, FakeEmbedder()), store=store, sources=["a.md"])
+
+    piece = toolbox.lookup("a.md", 0)
+
+    assert piece is not None
+    assert piece.text == "the cat sleeps"

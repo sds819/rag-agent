@@ -168,7 +168,40 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "{count} pieces tried to speak for themselves, and were marked",
         "zh": "有 {count} 块资料试图发号施令，已被标记",
     },
+    "no_evidence": {
+        "en": "the loop took the tools and nothing answered the question",
+        "zh": "代理环用过了工具，没有资料能回答这个问题",
+    },
+    "no_claim": {
+        "en": "no claim of the answer is backed by the library",
+        "zh": "回答里没有一句话有资料支撑",
+    },
+    "self_check": {
+        "en": "the claims that nothing backs were taken out of the answer",
+        "zh": "没有资料支撑的结论已从回答中去掉",
+    },
+    "route": {
+        "en": "route",
+        "zh": "路线",
+    },
+    "empty_question": {
+        "en": "the question is empty",
+        "zh": "问题是空的",
+    },
 }
+
+
+def language_of_text(text: str) -> str:
+    """The language of a text: Chinese when it holds Chinese characters.
+
+    The agent has to speak without a model sometimes — when it abstains, it
+    says so in its own words — and the language of the question is the best
+    guess of the language of the answer.
+    """
+    for char in text or "":
+        if "一" <= char <= "鿿":
+            return "zh"
+    return "en"
 
 
 def text(key: str, language: str = "en") -> str:
