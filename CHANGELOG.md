@@ -3,6 +3,21 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.4.0 — the name of a piece
+
+The model that orders the pieces reads the name of a piece as well as its body,
+and the scan of the third wall sees through the marks of Markdown.
+
+- **The reranker reads the name.** A piece that says "the keys" in the name of
+  its section was about keys to the embedding and to the model that writes the
+  answer, and invisible to the model that orders the list. Measured on the
+  golden set with the real models, the retrieval MRR of the injection class
+  goes from 0.625 to 1.000, multi-hop from 0.875 to 0.938 and conflict from
+  0.750 to 0.833; no class goes down.
+- **A command behind a quote is a command.** The marks of Markdown (`> `, `-`,
+  `#`) are not words, so the words behind them stand where a sentence may
+  begin. An injection quoted in a document used to walk past the door.
+
 ## 0.3.0 — the knobs and the vanished documents
 
 The numbers of the search can be turned, and remembered. A document whose file

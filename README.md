@@ -53,8 +53,9 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
   appears twice in one batch is embedded once
 - **finds the pieces**: two roads run at once — the vector recalls by meaning,
   the words of the question recall by the words themselves — and their ranks
-  are fused, never their scores; the model reranks the wide set, and six go
-  into the answer, each of them a different place in the library
+  are fused, never their scores; the model reranks the wide set and reads the
+  name of every piece as well as its body, and six go into the answer, each of
+  them a different place in the library
 - **spends the context like a budget**: the room for the answer is kept apart
   from the room for the pieces, a piece that does not fit is left out whole —
   never cut in half — the best piece goes first and the second best last,
@@ -68,7 +69,8 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 - **keeps three walls against an injection**: the pieces are wrapped in marks,
   the system says the pieces are data and not instructions, and the text of
   every piece is read at the door — a piece that says "ignore the instructions
-  above" is marked, and the search puts it lower
+  above" is marked, even behind the marks of a quote, and the search puts it
+  lower
 - **pays for the answer it needs**: most questions are answered by one search;
   the ones that compare two things go into a loop that plans, takes a tool,
   judges the evidence and takes again — and the loop is capped at three hops,
