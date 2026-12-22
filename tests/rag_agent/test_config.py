@@ -137,6 +137,26 @@ def test_the_collection_says_where_it_came_from(tmp_path, monkeypatch):
     assert config.describe(REGISTRY)["collection"]["source"] in (config.USER, config.NONE)
 
 
+def test_the_judge_is_pinned_by_the_user(tmp_path, monkeypatch):
+    """The judge is a setting of the user, like the collection is."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+
+    config.write_judge("A_JUDGE")
+
+    assert config.judge() == "A_JUDGE"
+    assert config.describe(REGISTRY)["judge"] == {"name": "A_JUDGE", "source": config.USER}
+
+
+def test_a_judge_that_is_set_to_nothing_is_unpinned(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_judge("A_JUDGE")
+
+    config.write_judge("")
+
+    assert config.judge() == ""
+    assert config.describe(REGISTRY)["judge"]["source"] == config.NONE
+
+
 def test_the_numbers_of_the_search_are_pinned_by_the_user(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
 

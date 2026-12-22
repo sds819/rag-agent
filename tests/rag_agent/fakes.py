@@ -88,3 +88,26 @@ class FakeChatter:
             model="fake-chat",
         )
         return self.answer, usage
+
+
+@dataclass
+class FakeJudge:
+    """A model that judges: it writes the verdicts it was told to write."""
+
+    answer: str = '{"claims": []}'
+    priced: bool = True
+    cost: float = 0.25
+    messages: list[dict] = field(default_factory=list)
+    calls: int = 0
+
+    def complete(self, messages: list[dict]) -> tuple[str, Usage]:
+        """The verdict, and the money it costs."""
+        self.messages = list(messages)
+        self.calls += 1
+        usage = Usage(
+            cost=self.cost if self.priced else None,
+            tokens=len(str(messages)),
+            priced=self.priced,
+            model="fake-judge",
+        )
+        return self.answer, usage

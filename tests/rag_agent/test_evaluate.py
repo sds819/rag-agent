@@ -372,6 +372,60 @@ def test_a_question_the_golden_set_does_not_know_any_more_is_not_scored(tmp_path
     assert items == []
 
 
+def test_the_faithfulness_is_unknown_when_no_judge_read_the_answer():
+    """The judge costs money and is off by default: the number is unknown."""
+    golden = _golden("g1", relevant=1)
+
+    scores = evaluate.score([_item(golden, relevant={"a"}, retrieved=["a"], context=["a"])])
+
+    assert scores.overall["faithfulness"] is None
+    assert "-" in evaluate.table(scores)
+
+
+def test_the_faithfulness_is_the_number_the_judge_gave():
+    """The number of the faithfulness is the judge's number."""
+    golden = _golden("g1", relevant=1)
+
+    scores = evaluate.score([_item(golden, relevant={"a"}, retrieved=["a"], context=["a"], faithful=0.75)])
+
+    assert scores.overall["faithfulness"] == 0.75
+
+
+def test_the_number_of_the_faithfulness_survives_a_rescore(tmp_path):
+    """The judge is not asked twice: the number of the run stays with the run."""
+    golden = _golden("g1", relevant=1)
+    scores = evaluate.score([_item(golden, relevant={"a"}, retrieved=["a"], context=["a"], faithful=0.5)])
+    path = tmp_path / "run.json"
+    evaluate.write_json(
+        path,
+        {
+            "scores": scores.as_dict(),
+            "golden": str(GOLDEN),
+            "items": [
+                {
+                    "id": "g001",
+                    "question": "q",
+                    "answer": "the answer [abc123]",
+                    "retrieved": ["abc123"],
+                    "context": ["abc123"],
+                    "relevant": ["abc123"],
+                    "groups": [["abc123"]],
+                    "cited": ["abc123"],
+                    "valid": 1,
+                    "abstained": False,
+                    "faithful": 0.5,
+                    "unfaithful": ["a claim the pieces do not back"],
+                }
+            ],
+        },
+    )
+
+    again, items = evaluate.rescore(path, GOLDEN)
+
+    assert again.overall["faithfulness"] == 0.5
+    assert items[0].unfaithful == ("a claim the pieces do not back",)
+
+
 def test_two_runs_are_compared_side_by_side():
     """The blue-green needs the numbers of both sides before the switch."""
     golden = _golden("g1", relevant=1)

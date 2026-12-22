@@ -117,6 +117,11 @@ def _parser() -> argparse.ArgumentParser:
     scores.add_argument("--rescore", default="", help="score a run that was run before, without asking the models")
     scores.add_argument("--embedding", default="", help="the model of the registry that makes the vectors")
     scores.add_argument("--compare", default="", help="the models of the registry to compare, separated by commas")
+    scores.add_argument(
+        "--faithful",
+        action="store_true",
+        help="a judge reads every answer and the pieces it was made of: it costs money",
+    )
 
     return parser
 
@@ -144,7 +149,7 @@ def _models(embedding: str = "") -> Models:
     made by the new model, and the old one keeps the model it has.
     """
     roles = config.roles(compat.registry())
-    return Models(embedding or roles.embedding, roles.rerank, roles.chat)
+    return Models(embedding or roles.embedding, roles.rerank, roles.chat, judge=config.judge())
 
 
 def _embedding_model_of_collection(db: str, name: str) -> str:
@@ -398,6 +403,21 @@ def _models_command(language: str) -> int:
         )
         print(f"  {role:<10} {name}  ({entry.get('model_name', '')})  {entry.get('api_base', '')}")
         print(f"             {words.text('can_do', language)}: {can or '-'}   {price}")
+    family = ""
+    try:
+        family = models.spec("chat").family
+    except MissingModelError:
+        family = ""
+    try:
+        judge, note = models.judge_model(family)
+    except MissingModelError as error:
+        judge, note = None, str(error)
+    name = judge.spec.name if judge is not None else ""
+    print(f"  {'judge':<10} {name or words.text('none', language)}")
+    if judge is not None:
+        print(f"             {words.text('the_family', language)}: {judge.spec.family}")
+    if note:
+        print(f"             {note}")
     return 0
 
 
@@ -429,6 +449,8 @@ def _config_command(args: Any, language: str) -> int:
         entry = shown["roles"][role]
         name = entry["name"] or words.text("none", language)
         print(f"  {role:<10} {name}  ({entry['source']})")
+    judge = shown["judge"]
+    print(f"  {words.text('judge', language):<10} {judge['name'] or words.text('none', language)}  ({judge['source']})")
     print(words.text("the_knobs", language))
     for name, entry in shown["knobs"].items():
         value = entry["value"]
@@ -459,6 +481,16 @@ def _config_set(args: Any, language: str) -> int:
         print(words.text("collection_set", language).format(name=name or words.text("none", language)))
         if name and not _known_collection(str(getattr(args, "db", "") or ""), name):
             print(f"  {words.text('no_such_collection', language).format(name=name)}")
+        print(f"  {written}")
+        return 0
+    if args.role == config.JUDGE:
+        """The judge is a model of the registry: one that is not there is said so."""
+        name = str(args.name or "").strip()
+        if name and name not in compat.registry():
+            print(words.text("no_such_model", language).format(name=name))
+            return 1
+        written = config.write_judge(name)
+        print(words.text("judge_set", language).format(name=name or words.text("none", language)))
         print(f"  {written}")
         return 0
     if args.role in config.KNOBS:
@@ -558,18 +590,23 @@ def _eval_payload(
     args: Any,
     subset: str = "",
     chunker: str = "",
+    judge: str = "",
 ) -> dict[str, Any]:
     """The run, as a file: the scores, the numbers of the measure, and the items.
 
     The items are in the file so that a run may be scored again without
     asking the models a second time. The subset and the cut of the run come
     from the run itself: a run that is scored again is still the run it was.
+    The judge is in the file too: the number of the faithfulness is the
+    number of that model, and a number without its judge cannot be argued
+    with.
     """
     return {
         "scores": scores.as_dict(),
         "chunker": chunker or CHUNKER,
         "subset": subset or args.subset,
         "golden": args.golden,
+        "judge": judge,
         "discrimination": evaluate.discrimination(items),
         "items": [
             {
@@ -586,6 +623,11 @@ def _eval_payload(
                 "valid": item.valid,
                 "abstained": item.abstained,
                 "route": item.route,
+                "faithful": item.faithful,
+                "unfaithful": list(item.unfaithful),
+                "judge_cost": item.judge_cost,
+                "judge_tokens": item.judge_tokens,
+                "judge_failed": item.judge_failed,
             }
             for item in items
         ],
@@ -618,6 +660,7 @@ def _rescore(args: Any, language: str) -> int:
                 args,
                 subset=str(stored.get("subset") or ""),
                 chunker=str(stored.get("chunker") or ""),
+                judge=str(stored.get("judge") or ""),
             ),
         )
     return _check(args, scores, items, language)
@@ -659,8 +702,41 @@ def _baseline_of(args: Any, items: list[evaluate.Item], language: str) -> evalua
     return evaluate.score(same)
 
 
+def _judge_for(args: Any, language: str) -> Any:
+    """The model that judges the answers, when the judge was asked for.
+
+    The judge is never the model that writes the answer, and the registry may
+    have none that could: then the number of the faithfulness is unknown, and
+    the command says so before it spends anything.
+    """
+    if not getattr(args, "faithful", False):
+        return None
+    models = _models()
+    try:
+        generator = models.spec("chat").family
+    except MissingModelError:
+        print(words.text("no_model", language).format(role="chat"))
+        return None
+    try:
+        judge, note = models.judge_model(generator)
+    except MissingModelError as error:
+        print(words.text("judge_is_the_writer", language).format(what=str(error)))
+        return None
+    if judge is None:
+        print(words.text("no_judge", language))
+        return None
+    print(words.text("the_judge", language).format(name=judge.spec.name, family=judge.spec.family))
+    if note:
+        print(f"  {note}")
+    return judge
+
+
 def _run_golden(
-    args: Any, chosen: list[evaluate.Golden], embedding: str = "", language: str = "en"
+    args: Any,
+    chosen: list[evaluate.Golden],
+    embedding: str = "",
+    language: str = "en",
+    judge: Any = None,
 ) -> tuple[evaluate.Scores, list[evaluate.Item]]:
     """The golden set is asked with one model of the registry.
 
@@ -683,7 +759,7 @@ def _run_golden(
         indexer.add_paths(files)
         retriever = Retriever(store, embedder, models.reranker(), **_tuning(args))
         agent = RagAgent(retriever, models.chatter())
-        items = run_golden(chosen, agent, store)
+        items = run_golden(chosen, agent, store, judge)
         store.close()
     return evaluate.score(items), items
 
@@ -704,21 +780,48 @@ def _eval(args: Any, language: str) -> int:
         print(words.text("annotations_invalid", language).format(count=len(bad)))
         return 1
     chosen = goldens if args.subset == "full" else evaluate.smoke(goldens, args.limit)
+    judge = _judge_for(args, language)
+    if getattr(args, "faithful", False) and judge is None:
+        """The judge was asked for and there is none: nothing is spent."""
+        return 2
     names = [name.strip() for name in str(args.compare or "").split(",") if name.strip()]
     if names:
-        return _eval_compare(args, chosen, names, language)
-    scores, items = _run_golden(args, chosen, args.embedding, language)
+        return _eval_compare(args, chosen, names, language, judge)
+    scores, items = _run_golden(args, chosen, args.embedding, language, judge)
     if not items:
         return 1
     print(words.text("the_run_is_over", language).format(count=len(items)))
     print(words.text("the_scores", language))
     print(evaluate.table(scores))
+    _say_judge(items, language)
     if args.json:
-        evaluate.write_json(args.json, _eval_payload(items, scores, args))
+        evaluate.write_json(
+            args.json,
+            _eval_payload(items, scores, args, judge=judge.spec.name if judge is not None else ""),
+        )
     return _check(args, scores, items, language)
 
 
-def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], language: str) -> int:
+def _say_judge(items: list[evaluate.Item], language: str) -> None:
+    """The questions the judge did not answer, and the claims it did not back.
+
+    A judge that fails is a number that is unknown: it is said out loud, so
+    that nobody reads the table and forgets the hole in it.
+    """
+    failed = [item for item in items if item.judge_failed]
+    if failed:
+        print(words.text("judge_failures", language).format(count=len(failed)))
+        for item in failed[:3]:
+            print(f"  {item.golden.id} {item.judge_failed}")
+    unfaithful = [item for item in items if item.unfaithful]
+    if unfaithful:
+        print(words.text("unfaithful_claims", language).format(count=len(unfaithful)))
+        for item in unfaithful[:3]:
+            for claim in item.unfaithful[:2]:
+                print(f"  {item.golden.id} {claim}")
+
+
+def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], language: str, judge: Any = None) -> int:
     """The same questions, asked with two models of the registry.
 
     The blue-green needs the numbers of both sides before the switch: the new
@@ -732,7 +835,7 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
             """A model of the registry that is not there is said so."""
             print(words.text("no_such_model", language).format(name=name))
             return 1
-        scores, items = _run_golden(args, chosen, name, language)
+        scores, items = _run_golden(args, chosen, name, language, judge)
         if not items:
             return 1
         print(words.text("the_run_is_over", language).format(count=len(items)))

@@ -11,7 +11,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from rag_agent import evaluate
+from rag_agent import evaluate, faithful
 from rag_agent.store import Store
 
 
@@ -62,12 +62,19 @@ def relevant_of(golden: evaluate.Golden, store: Store) -> set[str]:
     return out
 
 
-def run(goldens: list[evaluate.Golden], agent: Any, store: Store) -> list[evaluate.Item]:
-    """The questions, one after the other, and what each of them brought."""
+def run(goldens: list[evaluate.Golden], agent: Any, store: Store, judge: Any = None) -> list[evaluate.Item]:
+    """The questions, one after the other, and what each of them brought.
+
+    A judge may be given: it reads every answer and the pieces it was made
+    of, and says which claims of it stand behind them. The judge is never the
+    model that wrote the answer, and it costs money — so it is asked for, not
+    paid for by default.
+    """
     items: list[evaluate.Item] = []
     for golden in goldens:
         answer = agent.ask(golden.question)
         groups = groups_of(golden, store)
+        said = _judged(golden, answer, judge)
         items.append(
             evaluate.Item(
                 golden=golden,
@@ -84,9 +91,30 @@ def run(goldens: list[evaluate.Golden], agent: Any, store: Store) -> list[evalua
                 cost=answer.cost,
                 priced=answer.priced,
                 route=answer.route,
+                faithful=said.score,
+                unfaithful=said.unfaithful,
+                judge_cost=said.cost,
+                judge_tokens=said.tokens,
+                judge_failed=said.failed,
             )
         )
     return items
+
+
+def _judged(golden: evaluate.Golden, answer: Any, judge: Any) -> faithful.Result:
+    """What the judge said of the answer, when there was a judge.
+
+    A judge that does not answer is a number that is unknown: the run goes
+    on, and the reason is kept with the question.
+    """
+    if judge is None:
+        return faithful.Result()
+    pieces = [(passage.identifier, passage.text) for passage in answer.passages]
+    try:
+        said = faithful.judge(golden.question, answer.text, pieces, judge)
+    except Exception as error:  # noqa: BLE001 - a judge that fails is an unknown number
+        return faithful.Result(failed=f"the judge did not answer: {error}")
+    return said
 
 
 def ranked_of(agent: Any) -> list[str]:

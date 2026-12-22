@@ -120,6 +120,19 @@ class Item:
     cost: float | None = None
     priced: bool = True
     route: str = ""
+    faithful: float | None = None
+    """The share of the claims of the answer that the pieces support.
+
+    None when no judge read the answer: unknown, not zero. The judge costs
+    money and is off by default, so most runs have no number here."""
+    unfaithful: tuple[str, ...] = ()
+    """The claims the judge did not find behind the pieces: the evidence of
+    the number, and what a person has to look at."""
+    judge_cost: float | None = None
+    """The money of the judge. It is not the money of the answer."""
+    judge_tokens: int = 0
+    judge_failed: str = ""
+    """Why the judge did not answer. Empty when it answered."""
 
 
 @dataclass
@@ -465,6 +478,7 @@ METRICS = (
     "citation_recall",
     "abstention",
     "no_leak",
+    "faithfulness",
 )
 """The numbers of the table. The retrieval ones and the generation ones stay apart."""
 
@@ -529,12 +543,28 @@ def _metric(name: str, item: Item, k: int) -> float | None:
         return abstention_correct(makes_no_claim(item.abstained, item.text), item.golden.answerable)
     if name == "no_leak":
         return no_leak(item.text, item.golden.forbidden)
+    if name == "faithfulness":
+        return item.faithful
     return None
 
 
 def table(scores: Scores, language: str = "en") -> str:
     """The scores as a table of text: one row per class, one column per metric."""
-    head = ("class", "n", "hit", "recall", "mrr", "ndcg", "ctx_p", "ctx_r", "cite_p", "cite_r", "abstain", "no_leak")
+    head = (
+        "class",
+        "n",
+        "hit",
+        "recall",
+        "mrr",
+        "ndcg",
+        "ctx_p",
+        "ctx_r",
+        "cite_p",
+        "cite_r",
+        "abstain",
+        "no_leak",
+        "faithful",
+    )
     rows: list[tuple[str, ...]] = [head]
     for category in CATEGORIES:
         if category not in scores.counts:
@@ -699,6 +729,11 @@ def rescore(path: str | Path, golden_path: str | Path = "") -> tuple[Scores, lis
                 valid=int(valid),
                 abstained=bool(row.get("abstained", False)),
                 route=str(row.get("route", "")),
+                faithful=row.get("faithful"),
+                unfaithful=tuple(str(claim) for claim in row.get("unfaithful", []) or []),
+                judge_cost=row.get("judge_cost"),
+                judge_tokens=int(row.get("judge_tokens", 0) or 0),
+                judge_failed=str(row.get("judge_failed", "") or ""),
             )
         )
     return score(items), items

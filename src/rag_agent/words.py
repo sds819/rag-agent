@@ -392,6 +392,38 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the documents whose file is gone were taken out of the index: {count}",
         "zh": "文件已经不在的文档被从索引里取走了：{count} 篇",
     },
+    "judge": {
+        "en": "judge",
+        "zh": "裁判",
+    },
+    "the_judge": {
+        "en": "the judge: {name} (the family {family})",
+        "zh": "裁判：{name}（家族 {family}）",
+    },
+    "the_family": {
+        "en": "the family",
+        "zh": "家族",
+    },
+    "no_judge": {
+        "en": "the registry has no model that could judge the answers: a judge is a model that is not the one that writes them",
+        "zh": "注册表里没有能当裁判的模型：裁判是另一个模型，不是写回答的那个",
+    },
+    "judge_is_the_writer": {
+        "en": "the judge cannot be used: {what}",
+        "zh": "裁判用不了：{what}",
+    },
+    "judge_set": {
+        "en": "the judge is now {name}",
+        "zh": "裁判现在是 {name}",
+    },
+    "judge_failures": {
+        "en": "the judge did not answer {count} questions: their faithfulness is unknown",
+        "zh": "裁判有 {count} 道题没有回答：这些题的忠实度是未知",
+    },
+    "unfaithful_claims": {
+        "en": "{count} questions have a claim that the pieces do not back",
+        "zh": "{count} 道题里有一条资料撑不住的结论",
+    },
 }
 
 

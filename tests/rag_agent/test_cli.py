@@ -106,6 +106,27 @@ def test_a_model_that_the_registry_does_not_have_is_refused(monkeypatch, tmp_pat
     assert config.roles(REGISTRY).chat == "A_CHAT"
 
 
+def test_the_judge_is_pinned_to_a_model_of_the_registry(monkeypatch, tmp_path):
+    """The judge is a model of the registry, and the user may pin it."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["config", "set", "judge", "A_CHAT"])
+
+    assert code == 0
+    assert config.judge() == "A_CHAT"
+
+
+def test_a_judge_that_the_registry_does_not_have_is_refused(monkeypatch, tmp_path):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["config", "set", "judge", "NOT_THERE"])
+
+    assert code == 1
+    assert config.judge() == ""
+
+
 def test_a_number_of_the_search_is_pinned(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
     monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
@@ -273,6 +294,26 @@ def test_a_run_scored_again_keeps_the_subset_it_was_run_with(tmp_path):
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["subset"] == "full"
     assert data["chunker"] == "token-160-800-40"
+
+
+def test_a_run_scored_again_keeps_the_judge_that_made_the_number(tmp_path):
+    """The number of the faithfulness is the number of that model: it stays in the file."""
+    run = tmp_path / "run.json"
+    evaluate.write_json(
+        run,
+        {
+            "judge": "A_CHAT",
+            "golden": str(GOLDEN),
+            "items": [{**_row("g001"), "faithful": 1.0, "judge_tokens": 10}],
+        },
+    )
+    out = tmp_path / "again.json"
+
+    cli.main(["eval", "--rescore", str(run), "--golden", str(GOLDEN), "--json", str(out)])
+
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["judge"] == "A_CHAT"
+    assert data["items"][0]["faithful"] == 1.0
 
 
 def test_the_gate_compares_the_run_with_the_baseline_on_the_same_questions(tmp_path, capsys):

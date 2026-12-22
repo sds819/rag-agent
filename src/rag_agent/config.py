@@ -34,6 +34,15 @@ bases, or two embedding models, are two collections. The setting says which
 one the commands reach for when they are not told.
 """
 
+JUDGE = "judge"
+"""The key of the setting that says which model judges the answers.
+
+The judge is the model that reads an answer and the pieces it was written
+from, and says which claims of it stand behind them. It is not a role of the
+agent: the agent does not judge, the measure does — and the measure asks for
+it, because it costs money.
+"""
+
 KNOBS = ("top_k", "top_n", "weights", "mmr_lambda")
 """The numbers of the search that the user may pin.
 
@@ -182,6 +191,20 @@ def write_collection(name: str) -> Path:
     return _write({COLLECTION: name})
 
 
+def judge() -> str:
+    """The judge the user pinned, or nothing.
+
+    Nothing means the measure looks for one itself: a model of the registry
+    that is not the model that writes the answer.
+    """
+    return str(_written().get(JUDGE) or "").strip()
+
+
+def write_judge(name: str) -> Path:
+    """The judge is written down. An empty name unpins it."""
+    return _write({JUDGE: name})
+
+
 def numbers() -> dict[str, Any]:
     """The numbers of the search that the user pinned.
 
@@ -269,6 +292,7 @@ def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | 
     chosen = roles(the_registry)
     from_layer = sources(the_registry)
     pinned = collection()
+    config_judge = judge()
     pinned_numbers = numbers()
     base = dict(defaults or {})
     return {
@@ -277,6 +301,7 @@ def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | 
         "settings_exists": settings_path().exists(),
         "index": str(index_path()),
         "collection": {"name": pinned, "source": USER if pinned else NONE},
+        "judge": {"name": config_judge, "source": USER if config_judge else NONE},
         "roles": {role: {"name": chosen.of(role), "source": from_layer[role]} for role in ROLES},
         "candidates": {role: chosen.options(role) for role in ROLES},
         "knobs": {

@@ -216,3 +216,87 @@ def test_the_entry_that_embeds_wins_over_the_one_that_only_talks():
     }
 
     assert compat.entry_of_model("openai/same", registry, _saved(registry)) == "B_EMBED"
+
+
+def _two_talkers() -> dict[str, dict]:
+    """A registry with two models that talk, of two families."""
+    return {
+        "A_CHAT": {"model_name": "anthropic/MiniMax-M2.5", "mode": "chat"},
+        "B_CHAT": {"model_name": "openai/qwen3-max", "mode": "chat"},
+        "C_EMBED": {"model_name": "openai/qwen3.7-text-embedding-flash", "mode": "embedding"},
+    }
+
+
+def test_the_judge_is_never_the_model_that_writes_the_answer():
+    """A model that grades its own words is not a judge."""
+    models = _models(_two_talkers(), chat="A_CHAT", judge="A_CHAT")
+
+    with pytest.raises(compat.MissingModelError) as error:
+        models.judge_model("minimax")
+
+    assert "judge itself" in str(error.value)
+
+
+def test_the_judge_is_another_model_of_the_registry():
+    """The judge is found in the registry, and it is not the writer."""
+    models = _models(_two_talkers(), chat="A_CHAT")
+
+    judge, note = models.judge_model("minimax")
+
+    assert judge is not None
+    assert judge.spec.name == "B_CHAT"
+    assert note == ""
+
+
+def test_an_embedding_model_is_not_a_judge():
+    """A model that embeds is not asked to read an answer."""
+    registry = {"A_CHAT": {"model_name": "anthropic/MiniMax-M2.5", "mode": "chat"}}
+
+    judge, _ = _models(registry, chat="A_CHAT").judge_model("minimax")
+
+    assert judge is None
+
+
+def test_a_judge_of_the_same_family_is_said_so():
+    """A judge of the same family is the model telling itself that it is right."""
+    registry = {
+        "A_CHAT": {"model_name": "anthropic/MiniMax-M2.5", "mode": "chat"},
+        "B_CHAT": {"model_name": "anthropic/MiniMax-M3", "mode": "chat"},
+    }
+    models = _models(registry, chat="A_CHAT")
+
+    judge, note = models.judge_model("minimax")
+
+    assert judge is not None
+    assert judge.spec.name == "B_CHAT"
+    assert "minimax" in note
+
+
+def test_a_judge_that_is_the_writer_behind_another_name_is_said_so():
+    """Two roads to one model: the judge is the writer, and the note says so."""
+    registry = {
+        "A_CHAT": {"model_name": "anthropic/MiniMax-M2.5", "mode": "chat"},
+        "B_CHAT": {"model_name": "openai/MiniMax-M2.5", "mode": "chat"},
+    }
+    models = _models(registry, chat="A_CHAT")
+
+    judge, note = models.judge_model("minimax")
+
+    assert judge is not None
+    assert judge.spec.name == "B_CHAT"
+    assert "same model" in note
+
+
+def test_the_judge_the_user_pinned_is_the_judge():
+    """The user wins, as with every other pin."""
+    registry = {
+        "A_CHAT": {"model_name": "anthropic/MiniMax-M2.5", "mode": "chat"},
+        "B_CHAT": {"model_name": "openai/qwen3-max", "mode": "chat"},
+        "C_CHAT": {"model_name": "openai/gpt-4o", "mode": "chat"},
+    }
+    models = _models(registry, chat="A_CHAT", judge="C_CHAT")
+
+    judge, _ = models.judge_model("minimax")
+
+    assert judge is not None
+    assert judge.spec.name == "C_CHAT"

@@ -329,15 +329,18 @@ class Models:
         timeout: float = DEFAULT_TIMEOUT,
         batch: int = DEFAULT_BATCH,
         saved: Any = None,
+        judge: str = "",
     ) -> None:
         self.embedding = embedding
         self.rerank = rerank
         self.chat = chat
+        self.judge = judge
+        """The entry the user pinned to judge the answers. Empty when nobody did."""
         self.timeout = timeout
         self.batch = batch
         self.saved = saved if saved is not None else layer_settings()
         """The settings of the layer: the registry of the models, and the session."""
-        self.registry = dict(self.saved.models or {})
+        self.registry: dict[str, dict[str, Any]] = dict(self.saved.models or {})
 
     def entry(self, name: str) -> dict[str, Any]:
         """The entry of the registry of a model."""
@@ -352,6 +355,10 @@ class Models:
         name = self.of(role)
         if not name:
             raise MissingModelError(f"the agent has no model of the role '{role}'")
+        return self._spec(name, role)
+
+    def _spec(self, name: str, role: str) -> ModelSpec:
+        """What the agent sees of the model of a name of the registry."""
         entry = self.entry(name)
         resolved = effective_for(name, self.saved, entry)
         api_base = str((resolved.get("model_kwargs") or {}).get("api_base") or "")
@@ -383,11 +390,17 @@ class Models:
         The keys of the layer are put into the environment here, and not
         before: a command that only reads the registry must not touch them.
         """
-        spec = self.spec(role)
+        name = self.of(role)
+        if not name:
+            raise MissingModelError(f"the agent has no model of the role '{role}'")
+        return self.model_named(name, role)
+
+    def model_named(self, name: str, role: str = "chat") -> Model:
+        """The model of a name of the registry, ready to be called."""
+        spec = self._spec(name, role)
         if role not in spec.supports:
             raise MissingModelError(_why_not(spec))
         load_env()
-        name = spec.name
         resolved = effective_for(name, self.saved, self.entry(name))
         return Model(spec, resolved, timeout=self.timeout, batch=self.batch)
 
@@ -410,6 +423,78 @@ class Models:
     def chatter(self) -> Model:
         """The model that writes the answer."""
         return self.model("chat")
+
+    def judge_model(self, generator: str = "") -> tuple[Model | None, str]:
+        """The model that judges the answers, and what to say of it.
+
+        A model that grades its own words is not a judge: the judge is never
+        the entry that wrote the answer. The user may pin one with
+        `config set judge NAME`; otherwise the first other entry of the
+        registry that chats is taken.
+
+        The judge is of another family than the writer when the registry has
+        one, and the second part of the answer says whether it is: a judge of
+        the same family is the model telling itself that it is right, and the
+        number has to be read with that in mind.
+        """
+        writer = self.chat
+        name = self.judge
+        if name and name == writer:
+            raise MissingModelError("the judge is the model that writes the answer: a model does not judge itself")
+        if not name:
+            name = self._another_chatter(writer)
+            if not name:
+                return None, ""
+        family = self._family_of(name)
+        note = ""
+        writer_model = self._model_name_of(writer)
+        judge_model = self._model_name_of(name)
+        if writer_model and judge_model and writer_model == judge_model:
+            """The same weights behind another name: this is the model judging itself."""
+            note = (
+                f"the judge {name} is the same model as the one that writes the answer "
+                f"({writer_model}), reached by another protocol"
+            )
+        elif generator and family and family == generator:
+            note = f"the judge {name} is of the family {family}, the same as the model that writes the answer"
+        return self.model_named(name, "chat"), note
+
+    def _another_chatter(self, writer: str) -> str:
+        """The first entry of the registry that chats, and is not the writer."""
+        for name in sorted(self.registry):
+            if name == writer:
+                continue
+            declared = str(self.entry(name).get("mode") or "").strip()
+            if declared and declared != "chat":
+                """An entry that says what it does is not asked to do something else."""
+                continue
+            try:
+                spec = self._spec(name, "chat")
+            except Exception:  # noqa: BLE001 - an entry that cannot be read is not a judge
+                continue
+            if "chat" not in spec.supports:
+                continue
+            return name
+        return ""
+
+    def _family_of(self, name: str) -> str:
+        """The family of an entry of the registry: the vendor of the model."""
+        try:
+            return self._spec(name, "chat").family
+        except Exception:  # noqa: BLE001 - a name that cannot be read has no family
+            return ""
+
+    def _model_name_of(self, name: str) -> str:
+        """The model behind an entry of the registry, without the protocol.
+
+        The prefix of a name says the relay, not the model: two entries may
+        reach the same model by two roads, and a judge that is the writer
+        behind another name is still the writer.
+        """
+        try:
+            return str(self._spec(name, "chat").model).rsplit("/", 1)[-1]
+        except Exception:  # noqa: BLE001 - a name that cannot be read has no model
+            return ""
 
 
 def _why_not(spec: ModelSpec) -> str:
