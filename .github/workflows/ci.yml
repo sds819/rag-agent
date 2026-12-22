@@ -1,0 +1,51 @@
+name: the gates
+
+# The gates of the agent, run on every change. They cost nothing and they
+# touch no network: the tests are written against fake models, and the
+# failure suites and the scores of the baseline are pure.
+#
+# The run that asks the real models is not here on purpose: it spends money
+# and it needs a key. That run is the one a person asks for when they want
+# numbers (`rag-agent eval --subset full --json eval/baseline.json`).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: the code
+        uses: actions/checkout@v4
+
+      - name: the tools
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: the lockfile
+        run: uv sync --locked
+
+      - name: the lint
+        run: uv run ruff check src tests
+
+      - name: the shape
+        run: uv run ruff format --check src tests
+
+      - name: the types
+        run: uv run mypy src
+
+      - name: the tests
+        run: uv run pytest tests/rag_agent -q
+
+      - name: the failure suites
+        run: uv run rag-agent eval --suites
+
+      - name: the floor of the baseline
+        run: uv run rag-agent eval --rescore eval/baseline.json --check
