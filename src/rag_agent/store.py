@@ -401,6 +401,37 @@ class Store:
         ).fetchone()
         return str(row[0]) if row else ""
 
+    def piece(self, source: str, ordinal: int) -> Row | None:
+        """The piece of a document at a number: the exact lookup.
+
+        The number is the one the piece has in the document, and it does not
+        change when the index is built again.
+        """
+        row = self.conn.execute(
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id"
+            " FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND d.source = ? AND c.ordinal = ?",
+            (self.collection, source, int(ordinal)),
+        ).fetchone()
+        return _row(row) if row else None
+
+    def section(self, source: str, path: str) -> list[Row]:
+        """The pieces of a section of a document: the path of the headings.
+
+        The path is the breadcrumb of the headings: "设计 > 存储". The pieces
+        of the section itself and of the sections under it are the pieces of
+        the path.
+        """
+        rows = self.conn.execute(
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id"
+            " FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND d.source = ? AND c.ordinal >= 0"
+            " AND (c.title = ? OR c.title LIKE ?)"
+            " ORDER BY c.ordinal",
+            (self.collection, source, path, f"{path} > %"),
+        ).fetchall()
+        return [_row(row) for row in rows]
+
     def search(
         self,
         vector: Any,

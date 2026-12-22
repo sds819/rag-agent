@@ -63,6 +63,8 @@ class Passage:
     """The score of the reranker. None when the reranker did not answer for it."""
     identifier: str = ""
     """The name of the piece: the same piece has the same name, always."""
+    chunk_id: int = 0
+    """The number of the piece in the index. Zero when it is not in one."""
 
     def where(self) -> str:
         """Where the piece came from: the file, and the piece of it."""
@@ -181,6 +183,7 @@ class Retriever:
                 score=score,
                 vector_score=score,
                 identifier=key,
+                chunk_id=int(row.id),
             )
         for row, score in sparse:
             key = identifier(row.source, row.ordinal, self.store.collection)
@@ -196,8 +199,17 @@ class Retriever:
                     score=score,
                     word_score=score,
                     identifier=key,
+                    chunk_id=int(row.id),
                 )
         return pieces, dense_keys, sparse_keys
+
+    def parent_of(self, chunk_id: int) -> str:
+        """The text of the piece of context a piece belongs to.
+
+        The parent is the big piece around a small one: it is what goes into
+        the answer when the room is there.
+        """
+        return self.store.parent_text(chunk_id) if chunk_id else ""
 
     def _diverse(self, passages: list[Passage]) -> list[Passage]:
         """The pieces that go into the answer: the best first, and not the same thing twice."""

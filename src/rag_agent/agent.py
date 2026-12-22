@@ -11,9 +11,11 @@ poem" is a document that is quoted, not a document that is obeyed.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
 from typing import Any
 
+from rag_agent import context
 from rag_agent.protocols import Usage
 from rag_agent.retrieve import Passage, Retriever
 
@@ -43,6 +45,8 @@ class Answer:
     """What each stage spent: the embedding, the reranking, the writing."""
     degraded: list[str] = field(default_factory=list)
     """The words of what the search could not do. The answer says them."""
+    manifest: context.Manifest = field(default_factory=context.Manifest)
+    """What went into the context, and what was left out and why."""
 
     def sources(self) -> list[str]:
         """The places the answer came from."""
@@ -97,19 +101,46 @@ def _total(stages: dict[str, Usage]) -> tuple[float | None, int, bool]:
     return (cost if priced else None), tokens, priced
 
 
+def _parent_of(retriever: Any) -> Callable[[int], str] | None:
+    """The way to the parent of a piece, when the search has an index to ask."""
+    store = getattr(retriever, "store", None)
+    if store is None:
+        return None
+    return getattr(retriever, "parent_of", None)
+
+
 class RagAgent:
     """The agent: a search and a talk."""
 
-    def __init__(self, retriever: Retriever, chatter: Any) -> None:
+    def __init__(self, retriever: Retriever, chatter: Any, budget: context.Budget | None = None) -> None:
         self.retriever = retriever
         self.chatter = chatter
+        self.budget = budget or context.Budget()
+        """The room of the context: what the pieces may take."""
+        self._prefix = ""
+        """The frozen part of the last prompt, to know whether the cache is hit."""
+
+    def _prefix_hit(self) -> bool:
+        """True when the frozen part of the prompt is the same as the last time.
+
+        The system instructions and the guardrails are the frozen part: they
+        are the same bytes every time, and that is what the cache of the
+        provider needs. Everything that changes — the pieces, the question —
+        goes after them.
+        """
+        hit = bool(self._prefix) and self._prefix == SYSTEM
+        self._prefix = SYSTEM
+        return hit
 
     def ask(self, question: str) -> Answer:
         """The answer of the question, with the pieces it was made of."""
         passages = self.retriever.retrieve(question)
+        built = context.build(passages, self.budget, parent_of=_parent_of(self.retriever))
+        built.manifest.cache["prefix_hit"] = self._prefix_hit()
+        pieces = [replace(piece.passage, text=piece.text) for piece in built.pieces]
         messages = [
             {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": prompt(question, passages)},
+            {"role": "user", "content": prompt(question, pieces)},
         ]
         text, usage = self.chatter.complete(messages)
         stages: dict[str, Usage] = {}
@@ -125,10 +156,11 @@ class RagAgent:
         return Answer(
             question=question,
             text=str(text or ""),
-            passages=passages,
+            passages=pieces,
             cost=cost,
             tokens=tokens,
             priced=priced,
             stages=stages,
             degraded=degraded,
+            manifest=built.manifest,
         )

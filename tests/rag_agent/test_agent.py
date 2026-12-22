@@ -3,6 +3,7 @@
 import pytest
 
 from rag_agent.agent import Answer, RagAgent, prompt
+from rag_agent.context import Budget
 from rag_agent.protocols import Usage
 from rag_agent.retrieve import Passage, Retriever
 from tests.rag_agent.fakes import FakeChatter
@@ -122,3 +123,32 @@ def test_the_places_the_answer_came_from_are_named():
     made = Answer(question="q", text="t", passages=_passages())
 
     assert made.sources() == ["a.md — A title (#1)", "b.md (#4)"]
+
+
+def test_the_manifest_of_the_answer_says_what_went_in():
+    """The account of the context: what was given to the model, and what was not."""
+    answer = RagAgent(_Fixed(), FakeChatter()).ask("a question")
+
+    assert len(answer.manifest.selected) == 2
+    assert answer.manifest.budget["reserved_output"] == 2000
+    assert answer.manifest.as_dict()["selected"] == answer.manifest.selected
+
+
+def test_the_cache_is_hit_when_the_prefix_is_the_same():
+    """The frozen part of the prompt is the same bytes every time."""
+    agent = RagAgent(_Fixed(), FakeChatter())
+
+    first = agent.ask("a question")
+    second = agent.ask("another question")
+
+    assert first.manifest.cache["prefix_hit"] is False
+    assert second.manifest.cache["prefix_hit"] is True
+
+
+def test_the_budget_of_the_agent_is_the_room_of_the_context():
+    agent = RagAgent(_Fixed(), FakeChatter(), Budget(window=1000, knowledge=100, reserve=100))
+
+    answer = agent.ask("a question")
+
+    assert answer.manifest.budget["total"] == 1000
+    assert answer.manifest.budget["knowledge"] == 100

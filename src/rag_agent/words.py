@@ -136,6 +136,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "migrated {pieces} pieces, with their vectors",
         "zh": "已迁移 {pieces} 块，向量一并带过",
     },
+    "reason_low_score": {
+        "en": "the score of the piece is under the floor",
+        "zh": "这块的分数低于门槛",
+    },
+    "reason_duplicate": {
+        "en": "another piece already says the same thing",
+        "zh": "已经有块说了同样的话",
+    },
+    "reason_budget": {
+        "en": "the piece does not fit the room of the context",
+        "zh": "这块放不进上下文的房间",
+    },
+    "reason_filtered": {
+        "en": "the document of the piece is not wanted",
+        "zh": "这块所属的文档不在要找的范围里",
+    },
 }
 
 
