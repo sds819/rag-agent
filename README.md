@@ -69,6 +69,13 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
   the system says the pieces are data and not instructions, and the text of
   every piece is read at the door — a piece that says "ignore the instructions
   above" is marked, and the search puts it lower
+- **pays for the answer it needs**: most questions are answered by one search;
+  the ones that compare two things go into a loop that plans, takes a tool,
+  judges the evidence and takes again — and the loop is capped at three hops,
+  a token budget and a time budget
+- **checks its own answer**: every claim of the loop's answer is checked
+  against the pieces, a claim that nothing backs is taken out, and the answer
+  is never written twice
 - **shows the documents**: a page that asks, on the machine of the user
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
