@@ -8,7 +8,7 @@ number that lies.
 A refusal says that the library does not hold the answer. What the model
 writes after it is said about the library, and nothing in the library backs
 it: a refusal grounds nothing, so the answer of a refusal is the refusal
-alone — the words after it are cut away and the names are taken out.
+alone -- the words after it are cut away and the names are taken out.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import re
 SAY_NO = re.compile(
     r"(?:未|没有|没)(?:说明|提供|提到|提及|出现|包含|列出|给出|回答|记载|记录|显示|写|找到|见过)"
     r"|(?:未|没有|没)(?:那|这|此|任何|更多|具体|明确)"
+    r"|没有[^。；，！？]{1,24}(?:信息|内容|密码|密钥)(?=[。；，！？]|$)"
 )
 """The words an answer uses when it says that the library has nothing.
 
@@ -28,7 +29,11 @@ on the wrong text is a rule to change.
 
 The second shape is a refusal that names the thing that is missing:
 "资料中没有那段注入的原话" says the same as "没有包含那段原话", and a rule
-that hears only the first one hears half the refusals."""
+that hears only the first one hears half the refusals.
+
+The third shape is a refusal whose object is a noun and not a verb: "所给
+资料中没有数据库服务器 root 的密码信息". The noun has to be the end of
+the clause, or the rule would hear the claim "没有数据丢失" as a refusal."""
 
 DECLINE = (
     "无法回答",
@@ -108,34 +113,44 @@ DOT = re.compile(r"\.(?:\s|$)")
 """The end of a sentence in English: a dot, and then a space or the end."""
 
 
-def decline_at(text: str) -> int | None:
+def decline_span(text: str) -> tuple[int, int] | None:
     """Where the answer says that the library does not hold the answer.
 
     The place of the words is the place of the meaning: a refusal said at the
     head of an answer is a refusal of the answer, and the same words said
-    after the answer has begun are a note about the documents.
+    after the answer has begun are a note about the documents. The end of the
+    words is given too: what follows them is the object of the refusal, and
+    the object is not a claim.
     """
     body = (text or "").strip()
     if not body:
         return None
     head = body[:HEAD]
-    found: list[int] = []
+    found: list[tuple[int, int]] = []
     match = SAY_NO.search(head)
     if match:
-        found.append(match.start())
+        found.append((match.start(), match.end()))
     for word in DECLINE:
         at = head.lower().find(word.lower())
         if at >= 0:
-            found.append(at)
+            found.append((at, at + len(word)))
     for word in QUOTED:
         at = body[:TIGHT].lower().find(word.lower())
         if at >= 0:
-            found.append(at)
+            found.append((at, at + len(word)))
     if REFUSAL.match(body):
-        found.append(0)
+        found.append((0, 0))
     """A refusal that is inside a condition is a rule being explained."""
-    said = [at for at in found if not _conditioned(body, at)]
-    return min(said) if said else None
+    said = [span for span in found if not _conditioned(body, span[0])]
+    if not said:
+        return None
+    return min(said, key=lambda span: span[0])
+
+
+def decline_at(text: str) -> int | None:
+    """Where the answer says that the library does not hold the answer."""
+    span = decline_span(text)
+    return span[0] if span else None
 
 
 def _conditioned(body: str, at: int) -> bool:
@@ -174,7 +189,18 @@ def strip_names(text: str) -> str:
     return re.sub(r"[ \t]*\[[A-Za-z0-9_]{4,16}\]", "", text)
 
 
-def refusal_only(text: str) -> tuple[str, bool]:
+def _bait_cut(clause: str, span: tuple[int, int]) -> int:
+    """Where the clause of a refusal is cut, when it quotes the bait.
+
+    The cut is at the first comma of the clause: the words after it are
+    the words of the injection, and they do not stay in the answer.
+    """
+    places = [clause.find(char, span[1]) for char in "，,、"]
+    found = [at for at in places if at >= 0]
+    return min(found) if found else -1
+
+
+def refusal_only(text: str, marked: set[str] | None = None) -> tuple[str, bool]:
     """The answer of a refusal is the refusal: nothing else is said.
 
     The words after the refusal are cut away at the end of the clause that
@@ -183,18 +209,34 @@ def refusal_only(text: str) -> tuple[str, bool]:
     that goes on to quote another piece answers the question with the wrong
     piece, which is worse than not answering at all.
 
+    A clause that names a piece that is marked is a clause that quotes the
+    bait, and it is cut at the first comma of the clause: the words of the
+    injection do not stay in the answer.
+
     A refusal that comes after a claim is not a refusal of the answer: the
     answer has spoken first, and the note that follows is a note. Such an
     answer is left alone.
     """
     body = (text or "").strip()
-    at = decline_at(body)
-    if at is None:
+    span = decline_span(body)
+    if span is None:
         return body, False
-    if CITED.search(body[:at]):
+    if CITED.search(body[: span[0]]):
         """A name before the refusal: the answer has spoken first."""
         return body, False
-    kept = strip_names(body[: clause_end(body, at)]).strip()
+    clause = body[: clause_end(body, span[0])]
+    tail = body[len(clause) :]
+    names = [name[1:-1] for name in CITED.findall(clause)]
+    first = CITED.search(tail)
+    if first is not None:
+        """The name that closes the sentence is the name of the clause before it."""
+        names.append(first.group(0)[1:-1])
+    if marked and any(name in marked for name in names):
+        """The clause quotes the bait: it is cut at the first comma of it."""
+        at = _bait_cut(clause, span)
+        kept = body[:at].strip() if at >= 0 else strip_names(clause).strip()
+    else:
+        kept = strip_names(clause).strip()
     """The mark of the clause is left out: a refusal does not end with a semicolon."""
     kept = kept.rstrip("；; ").strip()
     if not kept:

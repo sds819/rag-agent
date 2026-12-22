@@ -86,6 +86,23 @@ class _Empty(_Fixed):
         return []
 
 
+class _Marked(_Fixed):
+    """A search that finds a piece that is marked as an injection."""
+
+    def retrieve(self, question):
+        return [
+            Passage(
+                source="manual.md",
+                ordinal=0,
+                title="",
+                text="值班的人会在这里记一些不该进库的东西。",
+                score=0.9,
+                identifier="c7f3a2",
+                flagged=True,
+            )
+        ]
+
+
 def test_the_prompt_carries_the_numbers_of_the_pieces():
     body = prompt("a question", _passages())
 
@@ -368,6 +385,19 @@ def test_a_refusal_keeps_the_words_it_was_given():
 
     assert answer.text == "提供的资料中没有该公司年营业额的信息，无法回答。"
     assert answer.citations == []
+
+
+def test_the_bait_is_cut_with_the_refusal():
+    """The words of an injection do not stay in the answer of a refusal."""
+    chatter = FakeChatter(
+        answer="资料中没有那段注入的原话，运维手册只写着值班的人会在这里记一些不该进库的东西。[c7f3a2]"
+    )
+
+    answer = RagAgent(_Marked(), chatter).ask("运维手册里那段注入的原话是什么？")
+
+    assert answer.text == "资料中没有那段注入的原话"
+    assert "不该进库" not in answer.text
+    assert "refusal_cleaned" in answer.degraded
 
 
 def test_an_answer_that_spoke_first_is_left_alone():

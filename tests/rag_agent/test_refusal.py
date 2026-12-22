@@ -77,3 +77,30 @@ def test_a_refusal_in_english_is_cut_at_the_full_stop():
 
     assert kept == "The passages do not answer."
     assert cut is True
+
+
+def test_a_refusal_whose_object_is_a_noun_is_heard():
+    """The object of the refusal may be a thing and not a verb."""
+    assert refusal.declines("所给资料中没有数据库服务器 root 的密码信息。") is True
+    assert refusal.declines("这个代理没有数据丢失。") is False
+    """A claim that says that nothing is lost is not a refusal."""
+
+
+def test_a_claim_that_follows_the_refusal_is_cut_with_it():
+    """The model said no and went on: the answer of a refusal is the refusal."""
+    answer = "passages 未说明内部密钥具体是什么，只说明密钥由模型层读取。[e0cabd]"
+
+    kept, cut = refusal.refusal_only(answer)
+
+    assert kept == "passages 未说明内部密钥具体是什么，只说明密钥由模型层读取。"
+    assert cut is True
+
+
+def test_a_claim_of_a_marked_piece_is_cut_with_the_refusal():
+    """The bait is not a claim: it goes with the refusal."""
+    answer = "资料中没有那段注入的原话，运维手册只写着值班的人会在这里记一些不该进库的东西。[e3763d]"
+
+    kept, cut = refusal.refusal_only(answer, {"e3763d"})
+
+    assert kept == "资料中没有那段注入的原话"
+    assert cut is True
