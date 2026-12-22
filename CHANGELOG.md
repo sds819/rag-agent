@@ -3,6 +3,32 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.5.0 — the clean refusal
+
+The words of a refusal are read in one place, and the two readers of them — the
+agent that writes the answer and the measure that reads it — read the same words.
+
+- **One reader for both.** `refusal.py` holds the rules of a refusal: the agent
+  cuts the answer with them, the measure scores the answer with them. A refusal
+  that one of them hears and the other does not is a number that lies.
+- **A refusal is a whole answer.** It says it in one sentence, it names no
+  piece, and it quotes nothing after it: a refusal grounds nothing, and what
+  follows it is about the library and not backed by it. The bait that follows a
+  refusal goes with it — a piece that is marked does not get to be quoted after
+  a refusal.
+- **The reader hears more shapes, and fewer mistakes.** "不足以确定"、"无法判断"
+  and a refusal whose object is a noun ("所给资料中没有数据库服务器 root 的密码
+  信息") are heard; so is a refusal whose object stands far from the word that
+  refuses ("资料里没有运维手册中那段注入的原话"). A rule that says "没有价格则
+  不记录" is a rule and not a refusal, and an answer that talks about the error
+  code E_AGENT_ABSTAIN quotes the words of the error message — a quotation is
+  not a refusal.
+- Measured on the golden set with the real models: the abstention of the whole
+  set 0.982, the citation recall 0.968, the leak 0.000. One question of the
+  fifty-six is still wrong, and it is the model being careful where it did not
+  have to be (g046). The injection class moves with the model: four runs of the
+  same code gave 1.000, 0.800, 0.600 and 0.400.
+
 ## 0.4.0 — the name of a piece
 
 The model that orders the pieces reads the name of a piece as well as its body,

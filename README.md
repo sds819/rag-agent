@@ -66,6 +66,9 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 - **writes the answer**: with the name of the piece every claim came from, and the
   name is checked — a claim that names a piece that was never given to the model
   is marked as a claim with nothing behind it
+- **refuses cleanly**: a refusal is a whole answer — one sentence, no piece named,
+  and nothing quoted after it, because a refusal grounds nothing; and the bait
+  that follows a refusal is cut with it
 - **keeps three walls against an injection**: the pieces are wrapped in marks,
   the system says the pieces are data and not instructions, and the text of
   every piece is read at the door — a piece that says "ignore the instructions
