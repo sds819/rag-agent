@@ -49,6 +49,12 @@ pip install rag-agent
   哪次引用了一块并不存在的资料
 - **写日志**：每次问答一行，人读是文本，机器读是 JSON（`RAG_AGENT_LOG=json`）；
   问题本身不写进去，只写它多长和一个短名字
+- **知道自己变好还是变坏**：56 道题的 golden set，分六类，分类别报分——
+  检索和生成永远不合成一个数——还有一道门：硬底线加基线，
+  所以一次悄悄变坏的改动过不来；度量变了而答案没变时，
+  旧的一轮可以免费重新打分
+- **留一份失败的清单**：RAG 代理出错的八种方式写成套件，离线免费跑
+  （`rag-agent eval --suites`）
 - **展示文档**：本机上一个提问的页面
 
 设计方案在 [`DESIGN.md`](DESIGN.md)（中文）。
@@ -57,9 +63,16 @@ pip install rag-agent
 
 ```bash
 rag-agent ingest docs/          # 把文档读进索引
+rag-agent ingest docs/ --rebuild # 再读一遍，也重新嵌入一遍
 rag-agent ask "这是什么？"        # 用文档回答问题
-rag-agent models                # 各角色的模型
+rag-agent ask "这是什么？" --json out.json  # 同一个回答，给脚本读
+rag-agent models                # 各角色的模型，和它们的价格状态
+rag-agent config show           # 生效的配置，以及每一项是哪一层定的
+rag-agent config set chat NAME  # 钉死注册表里的一个模型
 rag-agent runs                  # 问答的历史：慢的、贵的、错的
+rag-agent eval                 # golden set 的分数，一类一类地看
+rag-agent eval --suites        # 八个失败套件：离线、免费
+rag-agent eval --rescore eval/baseline.json  # 免费给旧的一轮重新打分
 rag-agent web                   # 提问的页面，127.0.0.1:8787
 rag-agent migrate --from old.db # 把旧形状的索引搬进新的索引
 ```
@@ -67,6 +80,10 @@ rag-agent migrate --from old.db # 把旧形状的索引搬进新的索引
 `python -m rag_agent` 是同一个命令。`--lang zh` 说中文。
 `--collection NAME` 指明集合：集合绑定在做出那些向量的模型上，
 两个模型的向量永远不放在同一张表里。
+
+读进来的文档有 markdown、文本、rst 和 html；pdf 要额外的
+`pip install 'rag-agent[pdf]'`；不认识的文件类型会报错并说出文件名，
+绝不会一声不响地跳过。
 
 ## 角色
 

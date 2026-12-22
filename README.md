@@ -86,6 +86,13 @@ print(answer.stages)    # what the embedding, the rerank and the talk cost
 - **writes a log**: one line per run, in text for people or in JSON for a
   machine (`RAG_AGENT_LOG=json`); the question itself is not written down, only
   how long it was and a short name of it
+- **knows whether it got better**: a golden set of 56 questions in six classes,
+  a score for each class apart — the retrieval and the generation never share a
+  number — and a gate: a floor and a baseline, so a change that quietly gets
+  worse cannot land; a run that was made before may be scored again for free,
+  when the measure moves and the answers do not
+- **keeps a checklist of failures**: the eight ways a RAG agent goes wrong are
+  written down as suites that run offline and for free (`rag-agent eval --suites`)
 - **shows the documents**: a page that asks, on the machine of the user
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
@@ -94,9 +101,16 @@ The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
 
 ```bash
 rag-agent ingest docs/          # read the documents into the index
+rag-agent ingest docs/ --rebuild # read them again, and embed them again
 rag-agent ask "what is it?"     # answer a question with the documents
-rag-agent models                # the models of the roles
+rag-agent ask "what?" --json out.json   # the same answer, for a script
+rag-agent models                # the models of the roles, and their prices
+rag-agent config show           # the settings, and the layer that decided each
+rag-agent config set chat NAME  # pin a model of the registry
 rag-agent runs                  # the history of the answers: slow, dear, wrong
+rag-agent eval                 # the scores of the golden set, one class apart
+rag-agent eval --suites        # the eight failure suites: offline, free
+rag-agent eval --rescore eval/baseline.json  # score a run again, for free
 rag-agent web                   # the page that asks, on 127.0.0.1:8787
 rag-agent migrate --from old.db # bring an index of the old shape into a new one
 ```
@@ -104,6 +118,10 @@ rag-agent migrate --from old.db # bring an index of the old shape into a new one
 `python -m rag_agent` is the same command. `--lang zh` speaks Chinese.
 `--collection NAME` names the collection: a collection is bound to the model
 that made its vectors, so two models never share one table.
+
+The documents that are read are markdown, text, rst and html; a pdf needs the
+extra `pip install 'rag-agent[pdf]'`, and a file of a kind the agent does not
+know is an error with its name in it — never a silence.
 
 ## The roles
 
