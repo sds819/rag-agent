@@ -356,6 +356,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the run has no question that the golden set still knows",
         "zh": "这次跑的记录里，黄金集已经不认识任何一道题了",
     },
+    "no_common_question": {
+        "en": "the run and the baseline have no question in common: the line of the baseline is not checked",
+        "zh": "这次跑和基线没有一道题是同一道：基线那一关没有得查",
+    },
     "too_busy": {
         "en": "the page is answering as many questions as it may: ask again in a moment",
         "zh": "页面正在回答它能回答的那么多问题：请过一会儿再问",

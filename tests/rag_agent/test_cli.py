@@ -21,6 +21,22 @@ REGISTRY = {
 }
 
 
+def _row(id_: str, cited: bool = True) -> dict:
+    """One question of a run, as the file of a run holds it."""
+    return {
+        "id": id_,
+        "question": "q",
+        "answer": "the answer [abc123]" if cited else "the answer",
+        "retrieved": ["abc123"],
+        "context": ["abc123"],
+        "relevant": ["abc123"],
+        "groups": [["abc123"]],
+        "cited": ["abc123"] if cited else [],
+        "valid": 1 if cited else 0,
+        "abstained": False,
+    }
+
+
 class FakeModels:
     """The models of the command, without the layer.
 
@@ -257,6 +273,56 @@ def test_a_run_scored_again_keeps_the_subset_it_was_run_with(tmp_path):
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["subset"] == "full"
     assert data["chunker"] == "token-160-800-40"
+
+
+def test_the_gate_compares_the_run_with_the_baseline_on_the_same_questions(tmp_path, capsys):
+    """A run of one question and a baseline of another are not compared."""
+    baseline = tmp_path / "baseline.json"
+    run = tmp_path / "run.json"
+    evaluate.write_json(baseline, {"golden": str(GOLDEN), "items": [_row("g002")]})
+    evaluate.write_json(run, {"golden": str(GOLDEN), "items": [_row("g001")]})
+
+    code = cli.main(
+        [
+            "eval",
+            "--rescore",
+            str(run),
+            "--golden",
+            str(GOLDEN),
+            "--check",
+            "--baseline",
+            str(baseline),
+        ]
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "fell from" not in out
+
+
+def test_the_gate_says_when_a_metric_of_the_same_question_fell(tmp_path, capsys):
+    """The same question, answered worse than the baseline: the gate says so."""
+    baseline = tmp_path / "baseline.json"
+    run = tmp_path / "run.json"
+    evaluate.write_json(baseline, {"golden": str(GOLDEN), "items": [_row("g001")]})
+    evaluate.write_json(run, {"golden": str(GOLDEN), "items": [_row("g001", cited=False)]})
+
+    code = cli.main(
+        [
+            "eval",
+            "--rescore",
+            str(run),
+            "--golden",
+            str(GOLDEN),
+            "--check",
+            "--baseline",
+            str(baseline),
+        ]
+    )
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "fell from" in out
 
 
 def test_the_collections_of_the_index_are_listed_with_their_models(tmp_path, capsys, monkeypatch):

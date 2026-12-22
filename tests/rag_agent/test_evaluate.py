@@ -283,6 +283,16 @@ def test_the_floor_is_a_line_and_the_baseline_is_another():
     assert evaluate.check(evaluate.Scores(overall={"recall": 0.86}), baseline)
 
 
+def test_the_gate_compares_the_same_questions():
+    """Two runs of two different questions do not say that something fell."""
+    baseline = [_item(_golden("g1")), _item(_golden("g2"))]
+    run = [_item(_golden("g2")), _item(_golden("g3"))]
+
+    same = evaluate.same_questions(baseline, run)
+
+    assert [item.golden.id for item in same] == ["g2"]
+
+
 def test_the_scores_go_into_a_file_and_come_back():
     """The baseline of tomorrow is the file of today."""
     golden = _golden("g1", relevant=1)

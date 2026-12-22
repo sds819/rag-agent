@@ -620,20 +620,43 @@ def _rescore(args: Any, language: str) -> int:
                 chunker=str(stored.get("chunker") or ""),
             ),
         )
-    return _check(args, scores, language)
+    return _check(args, scores, items, language)
 
 
-def _check(args: Any, scores: evaluate.Scores, language: str) -> int:
-    """The scores are compared with the floors and with the baseline."""
+def _check(args: Any, scores: evaluate.Scores, items: list[evaluate.Item], language: str) -> int:
+    """The scores are compared with the floors and with the baseline.
+
+    The baseline is a run, and it holds the answers: they are read back and
+    scored with the measure of today, and only the questions this run asked
+    too are compared. A smoke run of twelve questions and a baseline of
+    fifty-six are two different tables, and the difference between the two
+    tables is the difference between the questions — not the agent.
+    """
     if not args.check:
         return 0
-    baseline = None
-    if Path(args.baseline).exists():
-        baseline = evaluate.Scores.from_dict(evaluate.read_json(args.baseline).get("scores", {}))
+    baseline = _baseline_of(args, items, language)
     reasons = evaluate.check(scores, baseline)
     for reason in reasons:
         print(f"  {reason}")
     return 1 if reasons else 0
+
+
+def _baseline_of(args: Any, items: list[evaluate.Item], language: str) -> evaluate.Scores | None:
+    """The baseline, scored on the questions of this run.
+
+    The answers of the baseline are read back and scored with the measure of
+    today, and the questions this run did not ask are left out: two runs of
+    two different sets of questions do not say that something fell.
+    """
+    path = Path(args.baseline)
+    if not path.exists():
+        return None
+    _, baseline_items = evaluate.rescore(path, args.golden)
+    same = evaluate.same_questions(baseline_items, items)
+    if not same:
+        print(words.text("no_common_question", language))
+        return None
+    return evaluate.score(same)
 
 
 def _run_golden(
@@ -692,7 +715,7 @@ def _eval(args: Any, language: str) -> int:
     print(evaluate.table(scores))
     if args.json:
         evaluate.write_json(args.json, _eval_payload(items, scores, args))
-    return _check(args, scores, language)
+    return _check(args, scores, items, language)
 
 
 def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], language: str) -> int:

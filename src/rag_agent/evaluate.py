@@ -596,12 +596,38 @@ def comparison_table(runs: list[tuple[str, Scores]]) -> str:
     return "\n".join("  ".join(cell.ljust(widths[at]) for at, cell in enumerate(row)) for row in rows)
 
 
+def same_questions(baseline: list[Item], items: list[Item]) -> list[Item]:
+    """The questions of the baseline that this run asked too.
+
+    Two runs of two different sets of questions do not say that something
+    fell: the twelve questions of a smoke run and the fifty-six of the
+    baseline are two different tables, and the difference between the two
+    tables is the difference between the questions, not between the agent.
+    The gate therefore compares the same questions, and only these.
+    """
+    ids = {item.golden.id for item in items}
+    return [item for item in baseline if item.golden.id in ids]
+
+
 def check(scores: Scores, baseline: Scores | None = None) -> list[str]:
     """Why the run may not land: the floors first, then the baseline.
 
     The two are told apart: the floor is a line every change must be above,
     the baseline is a line this change must not fall below.
+
+    The baseline must hold the same questions as the run — `same_questions`
+    is how a baseline is cut down to them — otherwise the difference between
+    the two numbers is the difference between the questions.
     """
+    reasons = floors(scores)
+    if baseline is None:
+        return reasons
+    reasons += regressed(scores, baseline)
+    return reasons
+
+
+def floors(scores: Scores) -> list[str]:
+    """The hard line: the metrics that may not go under it."""
     reasons: list[str] = []
     for name, floor in FLOORS.items():
         value = scores.overall.get(name)
@@ -609,8 +635,12 @@ def check(scores: Scores, baseline: Scores | None = None) -> list[str]:
             continue
         if value < floor:
             reasons.append(f"{name} {value:.3f} is below the floor {floor:.2f}")
-    if baseline is None:
-        return reasons
+    return reasons
+
+
+def regressed(scores: Scores, baseline: Scores) -> list[str]:
+    """The line the run must not fall below: the baseline, by a little."""
+    reasons: list[str] = []
     for name in METRICS:
         value = scores.overall.get(name)
         before = baseline.overall.get(name)
