@@ -21,6 +21,7 @@ of the layer, and never changes the code of the layer.
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from collections.abc import Iterator
@@ -97,6 +98,49 @@ class ModelSpec:
 def registry() -> dict[str, dict[str, Any]]:
     """The registry of the layer: the entries of the models, read only."""
     return dict(layer_settings().models or {})
+
+
+def entry_of_model(
+    model: str,
+    entries: dict[str, dict[str, Any]] | None = None,
+    saved: Any = None,
+) -> str:
+    """The name of the entry of the registry that calls the model with that name.
+
+    A collection remembers the model that made its vectors, and the registry
+    is written in the names of the entries. The entry is found by the model
+    behind it, and the model behind an entry is what the layer resolves it
+    to — the layer's own settings may point an entry at another model.
+
+    An entry that embeds wins: only that one may make the vectors.
+    """
+    if not model:
+        return ""
+    entries = entries if entries is not None else registry()
+    settings = saved if saved is not None else layer_settings()
+    found: str = ""
+    for name, entry in sorted(entries.items()):
+        if model not in _names_of_entry(name, entry, settings):
+            continue
+        if not found:
+            found = name
+        if str((entry or {}).get("mode") or "") == "embedding":
+            return name
+    return found
+
+
+def _names_of_entry(name: str, entry: dict[str, Any], saved: Any) -> set[str]:
+    """The names a model of the registry may be called by.
+
+    The name the entry says, and the name the layer resolves it to: the two
+    may differ, and the collection remembers the one that was really called.
+    """
+    names = {str((entry or {}).get("model_name") or "")}
+    with contextlib.suppress(Exception):
+        """A registry that cannot be resolved is a registry as it is written."""
+        resolved = effective_for(name, saved, entry or {})
+        names.add(str((resolved or {}).get("model_name") or ""))
+    return names
 
 
 def settings_path() -> Any:

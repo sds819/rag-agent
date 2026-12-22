@@ -401,6 +401,35 @@ class Store:
         ).fetchall()
         return [{"source": str(row[0]), "chunks": int(row[1])} for row in rows]
 
+    def collections(self) -> list[dict[str, Any]]:
+        """Every collection of the file, with the model that made its vectors.
+
+        A collection is bound to a model and to a cut of the chunker: the
+        vectors of two collections are not comparable, so they never meet.
+        The listing says which model made which, because that is the first
+        question when two collections give different answers.
+        """
+        rows = self.conn.execute(
+            "SELECT c.name, c.embedding_model, c.chunker, c.dims, c.schema_version, c.created_at,"
+            " (SELECT COUNT(*) FROM document d WHERE d.collection = c.name),"
+            " (SELECT COUNT(*) FROM chunk ch JOIN document d ON d.id = ch.document_id"
+            "  WHERE d.collection = c.name AND ch.ordinal >= 0)"
+            " FROM collection c ORDER BY c.created_at, c.name"
+        ).fetchall()
+        return [
+            {
+                "name": str(row[0]),
+                "embedding_model": str(row[1]),
+                "chunker": str(row[2]),
+                "dims": int(row[3]),
+                "schema_version": int(row[4]),
+                "created_at": float(row[5]),
+                "documents": int(row[6]),
+                "chunks": int(row[7]),
+            }
+            for row in rows
+        ]
+
     def count(self) -> int:
         """How many pieces the index holds.
 
@@ -490,6 +519,30 @@ class Store:
             (self.collection, source, path, f"{path} > %"),
         ).fetchall()
         return [_row(row) for row in rows]
+
+    def matrix(self, dims: int = 0) -> tuple[np.ndarray, list[Row]]:
+        """The vectors of the pieces of the collection, as one matrix, and their rows.
+
+        The search multiplies this matrix by the vector of the question: one
+        call of numpy instead of one call per row. The matrix is the promise
+        of the plan — the arithmetic of ten thousand pieces is a millisecond,
+        not a second — and it is a promise about the arithmetic, not about
+        the machine that reads the rows.
+
+        The width of the vectors wanted may be given; without it the width of
+        the collection is used, and the pieces without a vector are left out.
+        """
+        width = int(dims) or self.dims()
+        rows = self.conn.execute(
+            "SELECT c.id, c.document_id, d.source, c.ordinal, c.title, c.text, c.parent_id, d.ingested_at, c.vector"
+            " FROM chunk c JOIN document d ON d.id = c.document_id"
+            " WHERE c.dims = ? AND d.collection = ?",
+            (width, self.collection),
+        ).fetchall()
+        if not rows:
+            return np.zeros((0, 0), dtype=np.float32), []
+        vectors = np.frombuffer(b"".join(row[8] for row in rows), dtype=np.float32).reshape(len(rows), -1)
+        return vectors, [_row(row) for row in rows]
 
     def search(
         self,

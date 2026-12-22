@@ -70,3 +70,45 @@ def test_the_width_of_the_vectors_of_the_index(store):
     _piece(store, "a.md", 0, "one", [1.0, 0.0, 0.0])
 
     assert store.dims() == 3
+
+
+def test_the_collections_of_the_file_are_listed_with_their_models(tmp_path):
+    """A collection is bound to the model that made its vectors."""
+    path = tmp_path / "index.db"
+    green = Store(path, "green")
+    green.bind("openai/green", "token-160-800-40")
+    green.put_document("a.md", "hash")
+    green.close()
+    blue = Store(path, "blue")
+    blue.bind("openai/blue", "token-160-800-40")
+    blue.close()
+
+    store = Store(path)
+    rows = store.collections()
+
+    assert [row["name"] for row in rows] == ["green", "blue"]
+    assert rows[0]["embedding_model"] == "openai/green"
+    assert rows[0]["documents"] == 1
+    assert rows[1]["documents"] == 0
+    store.close()
+
+
+def test_two_collections_keep_their_vectors_apart(tmp_path):
+    """The vectors of two models are not comparable, and they never meet."""
+    path = tmp_path / "index.db"
+    green = Store(path, "green")
+    green.bind("openai/green", "token-160-800-40")
+    green.put_document("a.md", "hash")
+    green.close()
+
+    blue = Store(path, "blue")
+    blue.bind("openai/blue", "token-160-800-40")
+    blue.put_document("b.md", "hash")
+    blue.close()
+
+    store = Store(path, "green")
+    assert store.sources() == []
+    store.close()
+    other = Store(path, "blue")
+    assert other.sources() == []
+    other.close()

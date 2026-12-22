@@ -109,6 +109,34 @@ def test_the_configuration_is_described_with_its_sources(tmp_path, monkeypatch):
     assert shown["index"].endswith("index.db")
 
 
+def test_the_collection_in_use_is_pinned_by_the_user(tmp_path, monkeypatch):
+    """The blue-green switch: the setting says which collection is used."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+
+    config.write_collection("blue")
+
+    assert config.collection() == "blue"
+
+
+def test_a_collection_that_is_set_to_nothing_is_unpinned(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_collection("blue")
+
+    config.write_collection("")
+
+    assert config.collection() == ""
+
+
+def test_the_collection_says_where_it_came_from(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_collection("blue")
+
+    shown = config.describe(REGISTRY)
+
+    assert shown["collection"] == {"name": "blue", "source": config.USER}
+    assert config.describe(REGISTRY)["collection"]["source"] in (config.USER, config.NONE)
+
+
 @pytest.mark.parametrize("key", sorted(words.WORDS))
 def test_every_word_exists_in_both_languages(key):
     word = words.WORDS[key]

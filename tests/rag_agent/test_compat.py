@@ -194,3 +194,25 @@ def test_an_error_that_is_not_about_the_batch_is_given_back():
 
     with pytest.raises(ValueError):
         model.embed(["a", "b"])
+
+
+def test_the_entry_of_a_model_is_found_by_the_model_behind_it():
+    """A collection remembers the model, and the registry is written in names."""
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "openai/b", "mode": "embedding"},
+    }
+
+    assert compat.entry_of_model("openai/b", registry, _saved(registry)) == "B_EMBED"
+    assert compat.entry_of_model("openai/a", registry, _saved(registry)) == "A_CHAT"
+    assert compat.entry_of_model("openai/nothing", registry, _saved(registry)) == ""
+
+
+def test_the_entry_that_embeds_wins_over_the_one_that_only_talks():
+    """Only the entry that embeds may make the vectors of a collection."""
+    registry = {
+        "A_CHAT": {"model_name": "openai/same", "mode": "chat"},
+        "B_EMBED": {"model_name": "openai/same", "mode": "embedding"},
+    }
+
+    assert compat.entry_of_model("openai/same", registry, _saved(registry)) == "B_EMBED"

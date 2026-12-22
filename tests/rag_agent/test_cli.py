@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 from rag_agent import cli, config, evaluate
+from rag_agent.store import Store
+from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker
 
 GOLDEN = Path(__file__).resolve().parents[2] / "eval" / "golden.yaml"
 """The golden set of the repository: the questions the agent is measured on."""
@@ -14,6 +17,32 @@ REGISTRY = {
     "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
     "B_EMBED": {"model_name": "openai/b", "mode": "embedding"},
 }
+
+
+class FakeModels:
+    """The models of the command, without the layer.
+
+    The name of the embedding model is the name of the entry with "-model"
+    behind it, so that a collection remembers the model that made it.
+    """
+
+    def __init__(self, embedding: str = "", rerank: str = "", chat: str = "") -> None:
+        self.embedding = embedding
+        self.rerank = rerank
+        self.chat = chat
+
+    def embedder(self) -> FakeEmbedder:
+        return FakeEmbedder()
+
+    def reranker(self) -> FakeReranker:
+        return FakeReranker()
+
+    def chatter(self) -> FakeChatter:
+        return FakeChatter()
+
+    def spec(self, role: str) -> SimpleNamespace:
+        name = {"embedding": self.embedding, "rerank": self.rerank, "chat": self.chat}.get(role, "")
+        return SimpleNamespace(model=f"{name or 'fake'}-model")
 
 
 def test_the_config_is_shown_with_where_it_came_from(monkeypatch, capsys, tmp_path):
@@ -128,3 +157,171 @@ def test_a_run_scored_again_keeps_the_subset_it_was_run_with(tmp_path):
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["subset"] == "full"
     assert data["chunker"] == "token-160-800-40"
+
+
+def test_the_collections_of_the_index_are_listed_with_their_models(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    db = tmp_path / "index.db"
+    for name, model in (("green", "openai/green"), ("blue", "openai/blue")):
+        store = Store(db, name)
+        store.bind(model, "token-160-800-40")
+        store.close()
+
+    code = cli.main(["collections", "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "green" in out
+    assert "openai/green" in out
+    assert "blue" in out
+
+
+def test_the_collections_are_written_for_a_script(tmp_path, monkeypatch):
+    """The listing is also a file: a script wants the same numbers."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    db = tmp_path / "index.db"
+    store = Store(db, "green")
+    store.bind("openai/green", "token-160-800-40")
+    store.close()
+    out = tmp_path / "collections.json"
+
+    cli.main(["collections", "--db", str(db), "--json", str(out)])
+
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["current"] == "default"
+    assert data["collections"][0]["name"] == "green"
+
+
+def test_two_models_are_compared_side_by_side(tmp_path, monkeypatch, capsys):
+    """The blue-green needs the numbers of both sides before the switch."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    golden = evaluate.load_golden(GOLDEN)
+    chosen = [golden[0]]
+    scores = evaluate.score(
+        [
+            evaluate.Item(
+                golden=chosen[0],
+                retrieved=["a"],
+                context=["a"],
+                relevant={"a"},
+                groups=[{"a"}],
+                cited=["a"],
+                valid=1,
+            )
+        ]
+    )
+    monkeypatch.setattr(cli, "_run_golden", lambda *args, **kwargs: (scores, ["item"]))
+
+    code = cli.main(["eval", "--compare", "A_CHAT,B_EMBED", "--golden", str(GOLDEN), "--subset", "full"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "A_CHAT" in out
+    assert "B_EMBED" in out
+    assert "difference" in out
+
+
+def test_the_collection_in_use_is_pinned_by_the_user(tmp_path, capsys, monkeypatch):
+    """The blue-green switch: the setting says which collection is used."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+
+    code = cli.main(["config", "set", "collection", "blue"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert config.collection() == "blue"
+    assert "blue" in out
+
+
+def test_the_command_reaches_for_the_collection_the_user_pinned(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_collection("blue")
+
+    args = SimpleNamespace(collection="")
+
+    assert cli._collection(args) == "blue"
+
+
+def test_a_collection_that_is_named_on_the_command_wins(tmp_path, monkeypatch):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    config.write_collection("blue")
+
+    args = SimpleNamespace(collection="green")
+
+    assert cli._collection(args) == "green"
+
+
+def test_the_documents_go_into_two_collections_at_once(tmp_path, monkeypatch, capsys):
+    """The blue-green: the new collection and the old one, in one pass."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    green = Store(db, "green")
+    green.bind("C_EMBED-model", "token-160-800-40")
+    green.close()
+
+    code = cli.main(
+        [
+            "ingest",
+            str(document),
+            "--db",
+            str(db),
+            "--collection",
+            "blue",
+            "--embedding",
+            "B_EMBED",
+            "--also",
+            "green",
+        ]
+    )
+
+    assert code == 0
+    blue = Store(db, "blue")
+    green = Store(db, "green")
+    assert blue.count() > 0
+    assert green.count() > 0
+    assert str(blue.collection_row()["embedding_model"]) == "B_EMBED-model"
+    assert str(green.collection_row()["embedding_model"]) == "C_EMBED-model"
+    blue.close()
+    green.close()
+
+
+def test_a_model_of_the_registry_that_is_not_there_is_refused(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    document = tmp_path / "a.md"
+    document.write_text("text", encoding="utf-8")
+
+    code = cli.main(["ingest", str(document), "--db", str(tmp_path / "index.db"), "--embedding", "NOT_THERE"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "NOT_THERE" in out
+
+
+def test_a_collection_of_another_model_is_said_so(tmp_path, monkeypatch, capsys):
+    """The vectors of two models are not comparable: say it, do not crash."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    green = Store(db, "green")
+    green.bind("openai/green", "token-160-800-40")
+    green.close()
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+
+    code = cli.main(["ingest", str(document), "--db", str(db), "--collection", "green", "--embedding", "B_EMBED"])
+
+    out = capsys.readouterr().out
+    assert code == 5
+    assert "green" in out

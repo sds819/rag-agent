@@ -26,6 +26,14 @@ import yaml
 ROLES = ("embedding", "rerank", "chat")
 """The roles of the models. A model of the registry has one of them."""
 
+COLLECTION = "collection"
+"""The key of the setting that says which collection of the index is used.
+
+A collection is bound to the model that made its vectors, so two knowledge
+bases, or two embedding models, are two collections. The setting says which
+one the commands reach for when they are not told.
+"""
+
 FILE_NAME = "settings.yaml"
 """The name of the file of the user in the home of the agent."""
 
@@ -128,19 +136,42 @@ def write_roles(given: dict[str, Any]) -> Path:
     A role that is not in `given` keeps what it had: setting one role does
     not unpin the others. A role that is in `given` and is empty is unpinned.
     """
+    return _write(given)
+
+
+def _write(given: dict[str, Any]) -> Path:
+    """Any setting of the user is written down.
+
+    The same rules for every key: a key that is not in `given` keeps what it
+    had, and a key that is given and is empty is unpinned. Writing one thing
+    never writes another thing away.
+    """
     payload = dict(_written())
-    for role in ROLES:
-        if role not in given:
-            continue
-        value = str(given[role] or "").strip()
-        if value:
-            payload[role] = value
+    for name, value in given.items():
+        text = str(value or "").strip()
+        if text:
+            payload[name] = text
         else:
-            payload.pop(role, None)
+            payload.pop(name, None)
     path = settings_path()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(yaml.safe_dump(payload, allow_unicode=True, sort_keys=True), encoding="utf-8")
     return path
+
+
+def collection() -> str:
+    """The collection the user pinned, or nothing.
+
+    Nothing means the commands use the default collection. A pinned collection
+    is the blue-green switch: the old collection stays in the index, and only
+    the setting says which one is in use.
+    """
+    return str(_written().get(COLLECTION) or "").strip()
+
+
+def write_collection(name: str) -> Path:
+    """The collection in use is written down. An empty name unpins it."""
+    return _write({COLLECTION: name})
 
 
 def index_path() -> Path:
@@ -186,11 +217,13 @@ def describe(registry: dict[str, Any] | None = None) -> dict[str, Any]:
     the_registry = registry or {}
     chosen = roles(the_registry)
     from_layer = sources(the_registry)
+    pinned = collection()
     return {
         "home": str(home()),
         "settings": str(settings_path()),
         "settings_exists": settings_path().exists(),
         "index": str(index_path()),
+        "collection": {"name": pinned, "source": USER if pinned else NONE},
         "roles": {role: {"name": chosen.of(role), "source": from_layer[role]} for role in ROLES},
         "candidates": {role: chosen.options(role) for role in ROLES},
     }

@@ -330,3 +330,29 @@ def test_a_question_the_golden_set_does_not_know_any_more_is_not_scored(tmp_path
     _, items = evaluate.rescore(path, GOLDEN)
 
     assert items == []
+
+
+def test_two_runs_are_compared_side_by_side():
+    """The blue-green needs the numbers of both sides before the switch."""
+    golden = _golden("g1", relevant=1)
+    good = evaluate.score([_item(golden, relevant={"a"}, retrieved=["a"], context=["a"])])
+    poor = evaluate.score([_item(golden, relevant={"a"}, retrieved=["b"], context=["b"])])
+
+    table = evaluate.comparison_table([("old", good), ("new", poor)])
+
+    assert "old" in table
+    assert "new" in table
+    assert "difference" in table
+    difference = evaluate.compare(good, poor)
+    assert difference["recall"] == -1.0
+
+
+def test_a_metric_that_is_unknown_in_one_run_is_unknown_in_the_difference():
+    """Unknown is not zero: a difference of nothing says nothing."""
+    one = evaluate.Scores(overall={"recall": 1.0, "mrr": None})
+    other = evaluate.Scores(overall={"recall": 0.5, "mrr": 0.4})
+
+    difference = evaluate.compare(one, other)
+
+    assert difference["recall"] == -0.5
+    assert difference["mrr"] is None

@@ -20,10 +20,11 @@ from typing import Any
 from rag_agent import compat, config, evaluate, index, loader, migrate, report, suites, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
+from rag_agent.collection import embedding_model, entry_of_embedding
 from rag_agent.evalrun import run as run_golden
 from rag_agent.models import MissingModelError, Models, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
-from rag_agent.store import DEFAULT_COLLECTION, Store
+from rag_agent.store import DEFAULT_COLLECTION, Store, StoreMismatchError
 
 DEFAULT_PORT = 8787
 DEFAULT_GOLDEN = "eval/golden.yaml"
@@ -42,13 +43,15 @@ def _parser() -> argparse.ArgumentParser:
     ingest = sub.add_parser("ingest", help=words.text("ingest"))
     ingest.add_argument("paths", nargs="+", help="the documents, or the directories of them")
     ingest.add_argument("--db", default="", help="the file of the index")
-    ingest.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+    ingest.add_argument("--collection", default="", help=words.text("collection"))
     ingest.add_argument("--rebuild", action="store_true", help="embed everything again, and forget the cache")
+    ingest.add_argument("--embedding", default="", help="the model of the registry that makes the vectors")
+    ingest.add_argument("--also", dest="also", default="", help="another collection that gets the same documents")
 
     ask = sub.add_parser("ask", help=words.text("ask"))
     ask.add_argument("question", help=words.text("question"))
     ask.add_argument("--db", default="", help="the file of the index")
-    ask.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+    ask.add_argument("--collection", default="", help=words.text("collection"))
     ask.add_argument("--top-n", type=int, default=0, help="how many pieces go into the answer")
     ask.add_argument("--top-k", type=int, default=0, help="how many pieces the search recalls")
     ask.add_argument("--route", default="", choices=["", "single", "loop", "abstain"], help="the road of the question")
@@ -56,28 +59,33 @@ def _parser() -> argparse.ArgumentParser:
 
     sub.add_parser("models", help=words.text("models"))
 
+    lists = sub.add_parser("collections", help=words.text("collections"))
+    lists.add_argument("--db", default="", help="the file of the index")
+    lists.add_argument("--json", default="", help="the file the collections are written to, as json")
+
     settings = sub.add_parser("config", help=words.text("config"))
     settings.add_argument(
         "what", nargs="?", default="show", choices=["show", "set"], help="what to do with the settings"
     )
     settings.add_argument("role", nargs="?", default="", help="the role to set")
     settings.add_argument("name", nargs="?", default="", help="the model of that role")
+    settings.add_argument("--db", default="", help="the file of the index")
     settings.add_argument("--json", default="", help="the file the settings are written to, as json")
 
     web = sub.add_parser("web", help=words.text("web"))
     web.add_argument("--host", default="127.0.0.1", help="the address of the page")
     web.add_argument("--port", type=int, default=DEFAULT_PORT, help="the port of the page")
     web.add_argument("--db", default="", help="the file of the index")
-    web.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+    web.add_argument("--collection", default="", help=words.text("collection"))
 
     move = sub.add_parser("migrate", help=words.text("migrate"))
     move.add_argument("--from", dest="old", required=True, help="the index of the old shape")
     move.add_argument("--db", default="", help="the file of the new index")
-    move.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+    move.add_argument("--collection", default="", help=words.text("collection"))
 
     history = sub.add_parser("runs", help=words.text("runs"))
     history.add_argument("--db", default="", help="the file of the index")
-    history.add_argument("--collection", default=DEFAULT_COLLECTION, help=words.text("collection"))
+    history.add_argument("--collection", default="", help=words.text("collection"))
     history.add_argument("--limit", type=int, default=20, help="how many runs are shown")
     history.add_argument("--json", default="", help="the file the history is written to, as json")
 
@@ -92,6 +100,8 @@ def _parser() -> argparse.ArgumentParser:
     scores.add_argument("--check", action="store_true", help="compare the scores with the baseline and the floors")
     scores.add_argument("--suites", action="store_true", help="run the failure suites: free, offline, no models")
     scores.add_argument("--rescore", default="", help="score a run that was run before, without asking the models")
+    scores.add_argument("--embedding", default="", help="the model of the registry that makes the vectors")
+    scores.add_argument("--compare", default="", help="the models of the registry to compare, separated by commas")
 
     return parser
 
@@ -99,6 +109,43 @@ def _parser() -> argparse.ArgumentParser:
 def _store(given: str, collection: str = DEFAULT_COLLECTION) -> Store:
     """The index: the file of the user, or the one that was given."""
     return Store(given or config.index_path(), collection)
+
+
+def _collection(args: Any) -> str:
+    """The collection of the command.
+
+    What was said comes first, then what the user pinned, then the default.
+    A pinned collection is the blue-green switch: the old one stays in the
+    index, and only the setting says which one the commands reach for.
+    """
+    given = str(getattr(args, "collection", "") or "").strip()
+    return given or config.collection() or DEFAULT_COLLECTION
+
+
+def _models(embedding: str = "") -> Models:
+    """The models of the roles. The embedding may be named for this run.
+
+    Naming a model is how the blue-green is built: the new collection is
+    made by the new model, and the old one keeps the model it has.
+    """
+    roles = config.roles(compat.registry())
+    return Models(embedding or roles.embedding, roles.rerank, roles.chat)
+
+
+def _embedding_model_of_collection(db: str, name: str) -> str:
+    """The model that made the vectors of a collection."""
+    return embedding_model(db, name)
+
+
+def _models_of_collection(db: str, name: str, fallback: str = "") -> Models:
+    """The models of a collection: the model that made its vectors.
+
+    A collection is bound to the model of its vectors, and the vectors of two
+    models are not comparable. Writing into a collection with another model
+    would mix them, so the collection keeps the model it was made with.
+    """
+    entry = entry_of_embedding(db, name)
+    return _models(entry or fallback)
 
 
 def _write_json(path: str, payload: Any) -> None:
@@ -112,54 +159,86 @@ def _write_json(path: str, payload: Any) -> None:
     target.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def _models() -> Models:
-    """The models of the roles."""
-    roles = config.roles(compat.registry())
-    return Models(roles.embedding, roles.rerank, roles.chat)
-
-
 def _ingest(args: Any, language: str) -> int:
-    """The documents are read, and the index is written."""
-    store = _store(args.db, args.collection)
-    models = _models()
-    try:
-        embedder = models.embedder()
-    except MissingModelError:
-        print(words.text("no_model", language).format(role="embedding"))
-        return 2
-    indexer = index.Indexer(
-        store,
-        embedder,
-        models.spec("embedding").model,
-        CHUNKER,
-        rebuild=bool(getattr(args, "rebuild", False)),
-    )
+    """The documents are read, and the index is written.
+
+    The documents may go into two collections at once: the new one, made by
+    the new model, and the old one, which keeps the model it was made with.
+    That is the blue-green: the old collection is never overwritten, it is
+    written again beside the new one.
+    """
+    registry = compat.registry()
+    if args.embedding and args.embedding not in registry:
+        """A model of the registry that is not there is said so."""
+        print(words.text("no_such_model", language).format(name=args.embedding))
+        return 1
     files = index.documents(args.paths)
-    try:
-        pieces = indexer.add_paths(files)
-    except loader.LoaderError as error:
-        store.close()
-        print(words.text("cannot_read", language).format(what=str(error)))
-        return 4
-    store.close()
-    print(words.text("indexed", language).format(pieces=pieces, documents=len(files)))
-    print(
-        words.text("embedded", language).format(
-            embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
+    primary = _collection(args)
+    # A collection keeps the model that made it, unless a model is named on the
+    # command line: that is how a new collection is made with a new model.
+    # The `--also` collection keeps its own model for the same reason.
+    models = _models(args.embedding) if args.embedding else _models_of_collection(args.db, primary)
+    targets = [(primary, models)]
+    other = str(getattr(args, "also", "") or "").strip()
+    if other:
+        targets.append((other, _models_of_collection(args.db, other, args.embedding)))
+    for name, models in targets:
+        try:
+            embedder = models.embedder()
+        except MissingModelError:
+            print(words.text("no_model", language).format(role="embedding"))
+            return 2
+        store = _store(args.db, name)
+        indexer = index.Indexer(
+            store,
+            embedder,
+            models.spec("embedding").model,
+            CHUNKER,
+            rebuild=bool(getattr(args, "rebuild", False)),
         )
-    )
-    if indexer.flagged:
-        print(words.text("flagged", language).format(count=indexer.flagged))
+        try:
+            pieces = indexer.add_paths(files)
+        except loader.LoaderError as error:
+            store.close()
+            print(words.text("cannot_read", language).format(what=str(error)))
+            return 4
+        except StoreMismatchError as error:
+            """The vectors of two models are not comparable: say so, do not crash."""
+            store.close()
+            print(words.text("collection_mismatch", language).format(name=name, what=str(error)))
+            return 5
+        store.close()
+        print(words.text("indexed", language).format(pieces=pieces, documents=len(files)))
+        print(
+            words.text("embedded", language).format(
+                embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
+            )
+        )
+        if indexer.flagged:
+            print(words.text("flagged", language).format(count=indexer.flagged))
+        print(f"{words.text('collection', language)}: {name}")
     return 0
 
 
 def _ask(args: Any, language: str) -> int:
-    """The question is answered with the documents of the index."""
-    store = _store(args.db, args.collection)
+    """The question is answered with the documents of the index.
+
+    The embedding model is the one of the collection being searched: the
+    vectors of two models are not comparable, and a question asked in the
+    wrong space finds the wrong pieces.
+    """
+    name = _collection(args)
+    store = _store(args.db, name)
     if not store.count():
         print(words.text("index_empty", language))
         return 1
-    models = _models()
+    models = _models_of_collection(args.db, name)
+    model = _embedding_model_of_collection(args.db, name)
+    if model and not compat.entry_of_model(model, compat.registry()):
+        """The model of the collection is not in the registry: the question
+        would be asked in a space the vectors are not in."""
+        print(words.text("no_such_embedding", language).format(name=name, model=model))
+        return 2
     try:
         embedder = models.embedder()
     except MissingModelError:
@@ -208,6 +287,46 @@ def _ask(args: Any, language: str) -> int:
     return 0
 
 
+def _collections(args: Any, language: str) -> int:
+    """The collections of the index, and the model that made each of them.
+
+    A collection is bound to the model that made its vectors: two models are
+    two collections, and the listing says which is which. The one the user
+    pinned is the one in use.
+    """
+    store = _store(args.db)
+    rows = store.collections()
+    store.close()
+    current = config.collection() or DEFAULT_COLLECTION
+    if args.json:
+        _write_json(args.json, {"collections": rows, "current": current})
+    print(words.text("the_collections", language))
+    if not rows:
+        print(f"  {words.text('no_collections', language)}")
+        return 0
+    for row in rows:
+        mark = "*" if row["name"] == current else " "
+        print(
+            f" {mark} {row['name']:<20} {row['embedding_model'] or '-':<28} {row['chunker'] or '-':<22}"
+            f" {row['documents']:>5} docs  {row['chunks']:>6} pieces  {row['dims']:>5} dims"
+        )
+    return 0
+
+
+def _known_collection(db: str, name: str) -> bool:
+    """Whether the index holds a collection of that name.
+
+    The switch may point at a collection that is not there yet: the setting
+    is written either way, and the note says what is missing.
+    """
+    with contextlib.suppress(Exception):
+        store = Store(db or config.index_path(), name)
+        known = store.collection_row() is not None
+        store.close()
+        return known
+    return False
+
+
 def _models_command(language: str) -> int:
     """The models of the roles, and where they come from."""
     roles = config.roles(compat.registry())
@@ -247,6 +366,11 @@ def _config_command(args: Any, language: str) -> int:
     print(f"  {words.text('home', language)}: {shown['home']}")
     print(f"  {words.text('settings', language)}: {shown['settings']}")
     print(f"  {words.text('index', language)}: {shown['index']}")
+    collection = shown["collection"]
+    print(
+        f"  {words.text('collection', language)}: {collection['name'] or DEFAULT_COLLECTION}"
+        f"  ({collection['source'] if collection['name'] else words.text('the_default', language)})"
+    )
     with contextlib.suppress(Exception):
         """A path of the layer that cannot be read is not a reason to fail the command."""
         print(f"  {words.text('registry', language)}: {compat.settings_path()}")
@@ -259,7 +383,16 @@ def _config_command(args: Any, language: str) -> int:
 
 
 def _config_set(args: Any, language: str) -> int:
-    """A role is pinned to a model of the registry."""
+    """A role is pinned to a model of the registry, or a collection is chosen."""
+    if args.role == config.COLLECTION:
+        """The collection in use is a setting of the user: the blue-green switch."""
+        name = str(args.name or "").strip()
+        written = config.write_collection(name)
+        print(words.text("collection_set", language).format(name=name or words.text("none", language)))
+        if name and not _known_collection(str(getattr(args, "db", "") or ""), name):
+            print(f"  {words.text('no_such_collection', language).format(name=name)}")
+        print(f"  {written}")
+        return 0
     if args.role not in config.ROLES:
         print(words.text("no_such_role", language).format(role=args.role or "?"))
         return 1
@@ -275,7 +408,7 @@ def _config_set(args: Any, language: str) -> int:
 
 def _migrate(args: Any, language: str) -> int:
     """An index of the old shape becomes an index of the new one."""
-    pieces = migrate.migrate(args.old, args.db or config.index_path(), args.collection)
+    pieces = migrate.migrate(args.old, args.db or config.index_path(), _collection(args))
     print(words.text("migrated", language).format(pieces=pieces))
     return 0
 
@@ -286,7 +419,7 @@ def _runs(args: Any, language: str) -> int:
     The history says which question was slow, which one was dear and which
     one cited a piece that was not there.
     """
-    store = _store(args.db, args.collection)
+    store = _store(args.db, _collection(args))
     history = store.runs(args.limit)
     store.close()
     if args.json:
@@ -406,6 +539,35 @@ def _check(args: Any, scores: evaluate.Scores, language: str) -> int:
     return 1 if reasons else 0
 
 
+def _run_golden(
+    args: Any, chosen: list[evaluate.Golden], embedding: str = "", language: str = "en"
+) -> tuple[evaluate.Scores, list[evaluate.Item]]:
+    """The golden set is asked with one model of the registry.
+
+    The corpus of the questions is indexed in a file of its own: the index of
+    the user is never touched by a measurement.
+    """
+    models = _models(embedding)
+    try:
+        embedder = models.embedder()
+    except MissingModelError:
+        print(words.text("no_model", language).format(role="embedding"))
+        return evaluate.Scores(), []
+    files = index.documents([args.corpus])
+    if not files:
+        print(words.text("the_golden_is_empty", language))
+        return evaluate.Scores(), []
+    with tempfile.TemporaryDirectory() as work:
+        store = Store(Path(work) / "eval.db", EVAL_COLLECTION)
+        indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER)
+        indexer.add_paths(files)
+        retriever = Retriever(store, embedder, models.reranker(), top_n=args.top_n or TOP_N)
+        agent = RagAgent(retriever, models.chatter())
+        items = run_golden(chosen, agent, store)
+        store.close()
+    return evaluate.score(items), items
+
+
 def _eval(args: Any, language: str) -> int:
     """The golden set, the corpus of it, and the scores.
 
@@ -422,31 +584,44 @@ def _eval(args: Any, language: str) -> int:
         print(words.text("annotations_invalid", language).format(count=len(bad)))
         return 1
     chosen = goldens if args.subset == "full" else evaluate.smoke(goldens, args.limit)
-    models = _models()
-    try:
-        embedder = models.embedder()
-    except MissingModelError:
-        print(words.text("no_model", language).format(role="embedding"))
-        return 2
-    files = index.documents([args.corpus])
-    if not files:
-        print(words.text("the_golden_is_empty", language))
+    names = [name.strip() for name in str(args.compare or "").split(",") if name.strip()]
+    if names:
+        return _eval_compare(args, chosen, names, language)
+    scores, items = _run_golden(args, chosen, args.embedding, language)
+    if not items:
         return 1
-    with tempfile.TemporaryDirectory() as work:
-        store = Store(Path(work) / "eval.db", EVAL_COLLECTION)
-        indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER)
-        indexer.add_paths(files)
-        retriever = Retriever(store, embedder, models.reranker(), top_n=args.top_n or TOP_N)
-        agent = RagAgent(retriever, models.chatter())
-        items = run_golden(chosen, agent, store)
-        store.close()
-    scores = evaluate.score(items)
     print(words.text("the_run_is_over", language).format(count=len(items)))
     print(words.text("the_scores", language))
     print(evaluate.table(scores))
     if args.json:
         evaluate.write_json(args.json, _eval_payload(items, scores, args))
     return _check(args, scores, language)
+
+
+def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], language: str) -> int:
+    """The same questions, asked with two models of the registry.
+
+    The blue-green needs the numbers of both sides before the switch: the new
+    model may be better on the recall and worse on the answer, and only the
+    two tables say which. It costs twice: two runs are two runs.
+    """
+    runs: list[tuple[str, evaluate.Scores]] = []
+    registry = compat.registry()
+    for name in names:
+        if name not in registry:
+            """A model of the registry that is not there is said so."""
+            print(words.text("no_such_model", language).format(name=name))
+            return 1
+        scores, items = _run_golden(args, chosen, name, language)
+        if not items:
+            return 1
+        print(words.text("the_run_is_over", language).format(count=len(items)))
+        print(f"{name}")
+        print(evaluate.table(scores))
+        runs.append((name, scores))
+    print(words.text("the_comparison", language))
+    print(evaluate.comparison_table(runs))
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -460,6 +635,8 @@ def main(argv: list[str] | None = None) -> int:
         return _ask(args, language)
     if args.command == "models":
         return _models_command(language)
+    if args.command == "collections":
+        return _collections(args, language)
     if args.command == "config":
         return _config_command(args, language)
     if args.command == "migrate":
@@ -480,7 +657,7 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             db=args.db,
             language=language,
-            collection=args.collection,
+            collection=_collection(args),
         )
     parser.print_help()
     return 0

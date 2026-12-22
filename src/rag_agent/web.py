@@ -19,9 +19,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from string import Template
 from urllib.parse import parse_qs
 
-from rag_agent import compat, config, words
+from rag_agent import config, words
 from rag_agent.agent import RagAgent
-from rag_agent.models import MissingModelError, Models, ModelTimeout
+from rag_agent.collection import embedding_model, entry_of_embedding, models_of
+from rag_agent.models import MissingModelError, ModelTimeout
 from rag_agent.retrieve import Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store
 
@@ -235,8 +236,18 @@ class Handler(BaseHTTPRequestHandler):
         with closing(Store(self.db or config.index_path(), self.collection)) as store:
             if not store.count():
                 return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
-            roles = config.roles(compat.registry())
-            models = Models(roles.embedding, roles.rerank, roles.chat)
+            model = embedding_model(self.db, self.collection)
+            if model and not entry_of_embedding(self.db, self.collection):
+                """The model of the collection is not in the registry: the question
+                would be asked in a space the vectors are not in."""
+                return (
+                    f'<div class="empty">'
+                    f"{_escape(words.text('no_such_embedding', self.language).format(name=self.collection, model=model))}"
+                    f"</div>",
+                    "",
+                    "",
+                )
+            models = models_of(self.db, self.collection)
             try:
                 embedder = models.embedder()
             except MissingModelError:

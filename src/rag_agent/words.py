@@ -124,6 +124,42 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the collection of the index",
         "zh": "索引里的集合",
     },
+    "collections": {
+        "en": "collections: the collections of the index, and the model of each",
+        "zh": "collections：索引里的各个集合，以及各自由什么模型做成",
+    },
+    "the_collections": {
+        "en": "the collections of the index",
+        "zh": "索引里的各个集合",
+    },
+    "no_collections": {
+        "en": "the index holds no collection yet",
+        "zh": "索引里还没有任何集合",
+    },
+    "collection_set": {
+        "en": "the collection in use is now {name}",
+        "zh": "现在使用的集合是 {name}",
+    },
+    "the_default": {
+        "en": "the built-in default",
+        "zh": "内置的默认值",
+    },
+    "no_such_collection": {
+        "en": "the index holds no collection called {name}",
+        "zh": "索引里没有叫 {name} 的集合",
+    },
+    "collection_mismatch": {
+        "en": "the collection {name} was made by another model, and its vectors are not comparable: {what}",
+        "zh": "集合 {name} 是别的模型做的，它的向量不可比：{what}",
+    },
+    "no_such_embedding": {
+        "en": "the collection {name} was made by the model {model}, and the registry has no such model",
+        "zh": "集合 {name} 是模型 {model} 做的，注册表里没有这个模型",
+    },
+    "the_comparison": {
+        "en": "the two runs, side by side",
+        "zh": "两轮跑分并排看",
+    },
     "embedded": {
         "en": "embedded {embedded} pieces, {reused} taken from the cache, {skipped} left alone",
         "zh": "新嵌入 {embedded} 块，{reused} 块来自缓存，{skipped} 篇没有变化",

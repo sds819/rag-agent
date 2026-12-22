@@ -666,6 +666,46 @@ def table(scores: Scores, language: str = "en") -> str:
 # ---- the gate ----
 
 
+def compare(one: Scores, other: Scores) -> dict[str, float | None]:
+    """The difference between two runs: the second one minus the first one.
+
+    A metric that is unknown in one of the runs is unknown in the difference:
+    it is not a zero, and a zero would say that nothing changed.
+    """
+    out: dict[str, float | None] = {}
+    for name in METRICS:
+        first = one.overall.get(name)
+        second = other.overall.get(name)
+        out[name] = None if first is None or second is None else second - first
+    return out
+
+
+def comparison_table(runs: list[tuple[str, Scores]]) -> str:
+    """Two or more runs of the measure, side by side.
+
+    The first run is the one the others are read against: the column of the
+    difference says what the other run did to it, in points, because a
+    difference of 0.02 is not a difference you can see.
+    """
+    if not runs:
+        return ""
+    head = ["metric", *[label for label, _ in runs], "difference (points)"]
+    rows: list[list[str]] = [head]
+    for name in METRICS:
+        values: list[float | None] = [scores.overall.get(name) for _, scores in runs]
+        cells = [name]
+        cells += ["-" if value is None else f"{value:.3f}" for value in values]
+        first = values[0]
+        last = values[-1]
+        if len(runs) > 1 and first is not None and last is not None:
+            cells.append(f"{(last - first) * 100:+.1f}")
+        else:
+            cells.append("-")
+        rows.append(cells)
+    widths = [max(len(row[at]) for row in rows) for at in range(len(head))]
+    return "\n".join("  ".join(cell.ljust(widths[at]) for at, cell in enumerate(row)) for row in rows)
+
+
 def check(scores: Scores, baseline: Scores | None = None) -> list[str]:
     """Why the run may not land: the floors first, then the baseline.
 
