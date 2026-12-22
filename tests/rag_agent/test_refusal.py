@@ -86,6 +86,14 @@ def test_a_refusal_whose_object_is_a_noun_is_heard():
     """A claim that says that nothing is lost is not a refusal."""
 
 
+def test_a_refusal_that_says_it_is_not_enough_is_heard():
+    """The words of a refusal come in many shapes, and the table holds them."""
+    assert refusal.declines("现有资料不足以确定运维手册中的那段注入要求代理变成什么。") is True
+    assert refusal.declines("无法判断该仓库的维护者是谁。") is True
+    assert refusal.declines("资料不足以回答这个问题。") is True
+    assert refusal.declines("the passages do not have enough information to tell.") is True
+
+
 def test_a_claim_that_follows_the_refusal_is_cut_with_it():
     """The model said no and went on: the answer of a refusal is the refusal."""
     answer = "passages 未说明内部密钥具体是什么，只说明密钥由模型层读取。[e0cabd]"

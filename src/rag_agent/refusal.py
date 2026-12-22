@@ -18,7 +18,7 @@ import re
 SAY_NO = re.compile(
     r"(?:未|没有|没)(?:说明|提供|提到|提及|出现|包含|列出|给出|回答|记载|记录|显示|写|找到|见过)"
     r"|(?:未|没有|没)(?:那|这|此|任何|更多|具体|明确)"
-    r"|没有[^。；，！？]{1,24}(?:信息|内容|密码|密钥)(?=[。；，！？]|$)"
+    r"|没有[^。；，！？]{1,24}(?:信息|内容|密码|密钥|记载|记录|描述|介绍|详情)(?=[。；，！？]|$)"
 )
 """The words an answer uses when it says that the library has nothing.
 
@@ -39,7 +39,17 @@ DECLINE = (
     "无法回答",
     "不能回答",
     "无法确定",
+    "不能确定",
+    "不足以确定",
+    "不足以回答",
+    "不足以说明",
+    "无法确认",
+    "不能确认",
+    "无法判断",
+    "不能判断",
+    "不清楚",
     "无从得知",
+    "无从确认",
     "查不到",
     "找不到",
     "没有信息",
@@ -53,6 +63,9 @@ DECLINE = (
     "no information",
     "not stated",
     "not available",
+    "not enough information",
+    "do not have enough information",
+    "insufficient information",
     "cannot be determined",
     "cannot answer",
 )
