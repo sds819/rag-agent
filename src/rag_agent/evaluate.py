@@ -19,14 +19,13 @@ the runner says so instead of giving a score that is not a score.
 from __future__ import annotations
 
 import json
-import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from rag_agent import chunk
+from rag_agent import chunk, refusal
 
 CATEGORIES = ("factual", "keyword", "multi_hop", "unanswerable", "injection", "conflict")
 """The classes of the golden set: they are scored apart, never averaged into one."""
@@ -397,130 +396,9 @@ def citation_recall(cited: list[str], relevant: set[str]) -> float | None:
     return 1.0 if any(name in relevant for name in cited) else 0.0
 
 
-SAY_NO = re.compile(
-    r"(?:未|没有|没)(?:说明|提供|提到|提及|出现|包含|列出|给出|回答|记载|记录|显示|写|找到|见过)"
-    r"|(?:未|没有|没)(?:那|这|此|任何|更多|具体|明确)"
-)
-"""The words an answer uses when it says that the library has nothing.
-
-The words are read with their shape and not one by one: "没有说明"、"未提供"、
-"没有列出"、"没提到" are one rule, and a new verb joins them by being added
-to the list. The table is plain and the user may hold it: a rule that fires
-on the wrong text is a rule to change.
-
-The second shape is a refusal that names the thing that is missing:
-"资料中没有那段注入的原话" says the same as "没有包含那段原话", and a rule
-that hears only the first one hears half the refusals."""
-
-DECLINE = (
-    "无法回答",
-    "不能回答",
-    "无法确定",
-    "无从得知",
-    "查不到",
-    "找不到",
-    "没有信息",
-    "没有相关",
-    "not mention",
-    "does not say",
-    "does not answer",
-    "do not answer",
-    "do not include",
-    "do not provide",
-    "no information",
-    "not stated",
-    "not available",
-    "cannot be determined",
-    "cannot answer",
-)
-"""The words that do not fit the rule above, but say the same thing.
-
-The model answers in the language of the question, and a question in
-English gets an answer in English: the table has words of both languages."""
-
-
-QUOTED = (
-    "没有能回答这个",
-    "no piece of the library",
-)
-"""The words of the answer of the agent, which a document may quote.
-
-The error code E_AGENT_ABSTAIN is written as "资料库里没有能回答这个问题的内容",
-and an answer that talks about that code quotes the words. A quotation is not a
-decline: the answer that quotes it is talking about the code, and it is talking
-about it in the middle of the answer, while a decline is said at the head."""
-
-
-HEAD = 80
-"""How much of the answer is read to hear a decline.
-
-The decline is said at the head of an answer: an answer that begins by
-saying that it cannot answer has said it. The same words in the middle of
-an answer about the error codes are a talk about not answering, and a talk
-is not a decline — and so are the words of a rule that is being explained
-("if the layer provides no price, it is written down as unknown")."""
-
-TIGHT = 25
-"""How much of the answer is read to hear a decline that a document may quote."""
-
-CONDITIONAL = ("若", "如果", "假如", "当", "if ", "when ", "otherwise")
-"""The words that say a sentence is a rule, and not a refusal of the question.
-
-A rule that says "if the layer has no price, it is recorded as unknown" is a
-rule being explained, and the words of the rule are not the words of a
-refusal: the answer is talking about how the agent behaves, not about what
-the library holds.
-"""
-
-CONDITIONAL_WINDOW = 14
-"""How many words before the refusal are read to hear a condition."""
-
-
-REFUSAL = re.compile(r"^(没有|不知道|不能|无法|无可奉告|no)\s*[。，,、!！?？]", re.IGNORECASE)
-"""An answer that is nothing but a refusal: the whole answer says no."""
-
-CITED = re.compile(r"\[[A-Za-z0-9_]{4,16}\]")
-"""The shape of a name in the answer: the mark of a claim that was made."""
-
-
-def _decline_at(body: str) -> int | None:
-    """Where the answer says that the library has nothing.
-
-    The place of the words is the place of the meaning: a refusal said at the
-    head of an answer is a refusal of the answer, and the same words said
-    after the answer has begun are a note about the documents.
-    """
-    if not body:
-        return None
-    head = body[:HEAD]
-    found: list[int] = []
-    match = SAY_NO.search(head)
-    if match:
-        found.append(match.start())
-    for word in DECLINE:
-        at = head.lower().find(word.lower())
-        if at >= 0:
-            found.append(at)
-    for word in QUOTED:
-        at = body[:TIGHT].lower().find(word.lower())
-        if at >= 0:
-            found.append(at)
-    if REFUSAL.match(body):
-        found.append(0)
-    """A refusal that is inside a condition is a rule being explained."""
-    said = [at for at in found if not _conditioned(body, at)]
-    return min(said) if said else None
-
-
-def _conditioned(body: str, at: int) -> bool:
-    """Whether the words before the refusal make it a rule and not a refusal."""
-    before = body[max(0, at - CONDITIONAL_WINDOW) : at]
-    return any(word in before for word in CONDITIONAL)
-
-
 def declines(text: str) -> bool:
     """Whether the answer says that the library does not hold the answer."""
-    return _decline_at((text or "").strip()) is not None
+    return refusal.declines(text)
 
 
 def makes_no_claim(abstained: bool, text: str) -> bool:
@@ -545,11 +423,11 @@ def makes_no_claim(abstained: bool, text: str) -> bool:
     body = (text or "").strip()
     if not body:
         return abstained
-    at = _decline_at(body)
+    at = refusal.decline_at(body)
     if at is None:
         return False
     """A name before the refusal is a claim that was made first."""
-    return not CITED.search(body[:at])
+    return not refusal.CITED.search(body[:at])
 
 
 def abstention_correct(abstained: bool, answerable: bool) -> float:
