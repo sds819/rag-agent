@@ -898,7 +898,7 @@ def main(argv: list[str] | None = None) -> int:
             port=args.port,
             db=args.db,
             language=language,
-            collection=_collection(args),
+            collection=str(getattr(args, "collection", "") or "").strip(),
         )
     parser.print_help()
     return 0

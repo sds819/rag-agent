@@ -7,24 +7,22 @@ another site, and it never shows a key.
 The settings of the page belong to the server that serves it, and the index is
 opened for the length of a request and closed after it: a page that is asked a
 thousand questions does not hold a thousand connections to the file.
+
+The models of the roles may be chosen on the page. The choices are written to
+the settings of the agent — the same file the command line reads — because the
+agent is one agent with one home, and two faces of it must not disagree.
 """
 
 from __future__ import annotations
 
-import errno
-import html
 import secrets
-import signal
 import threading
-import urllib.error
-import urllib.request
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from string import Template
 from typing import Any
 from urllib.parse import parse_qs
 
-from rag_agent import config, words
+from rag_agent import compat, config, page, words
 from rag_agent.agent import RagAgent
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
@@ -53,78 +51,17 @@ A body that is dropped without being read leaves the client with a broken
 connection instead of an answer, and the answer is what the client wants.
 """
 
-PAGE = Template(
-    """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>rag-agent</title>
-<style>
- body { font: 15px/1.6 system-ui, sans-serif; margin: 2rem auto; max-width: 52rem; color: #222; }
- h1 { font-size: 1.3rem; }
- form { margin: 1rem 0; }
- input[type=text] { width: 100%; padding: .5rem; font-size: 1rem; }
- button { padding: .5rem 1rem; font-size: 1rem; }
- .answer { white-space: pre-wrap; background: #f6f6f6; padding: 1rem; border-radius: 4px; }
- .pieces { font-size: .9rem; color: #555; }
- .pieces li { margin: .3rem 0; }
- .cost { font-size: .85rem; color: #777; margin-top: 1rem; }
- .empty { color: #888; }
-</style>
-</head>
-<body>
-<h1>rag-agent</h1>
-<form method="post" action="/">
-  <input type="hidden" name="token" value="$token">
-  <input type="hidden" name="before" value="$before">
-  <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
-  <button type="submit">$ask</button>
-</form>
-$last
-$answer
-<div class="cost">$cost</div>
-<h2>$documents</h2>
-<ul class="pieces">$sources</ul>
-</body>
-</html>
-"""
-)
+ROLES = ("chat", "rerank", "embedding")
+"""The roles the page lets the user choose a model for."""
 
 
 def _escape(text: str) -> str:
     """The text of the user, as the browser may show it."""
-    return html.escape(str(text), quote=True)
-
-
-def _page(token: str, question: str, answer: str, sources: str, cost: str, language: str, before: str = "") -> str:
-    """The page: the form, and what the last question brought."""
-    return PAGE.substitute(
-        token=_escape(token),
-        question=_escape(question),
-        before=_escape(before),
-        placeholder=_escape(words.text("question", language)),
-        ask=_escape(words.text("ask", language)),
-        answer=answer,
-        last=_last(before, language),
-        sources=sources,
-        cost=cost,
-        documents=_escape(words.text("documents", language)),
-    )
-
-
-def _last(before: str, language: str) -> str:
-    """The question before, shown above the answer.
-
-    The state of the talk is data: the page carries the question before in
-    the form, and it shows it, so that the user sees what the answer is about.
-    """
-    if not (before or "").strip():
-        return ""
-    return f'<div class="empty">{_escape(words.text("the_last_question", language))}: {_escape(before)}</div>'
+    return page.escape(text)
 
 
 class Handler(BaseHTTPRequestHandler):
-    """The requests of the page: the form, and the answer."""
+    """The requests of the page: the form, the answer, and the models."""
 
     timeout = REQUEST_TIMEOUT
     """The page waits for the words of the client, and not forever."""
@@ -149,8 +86,20 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def collection(self) -> str:
-        """The collection of the index the page reads."""
-        return str(getattr(self.server, "collection", DEFAULT_COLLECTION))
+        """The collection the page reads.
+
+        What the page was started with comes first, then what the user
+        pinned, then the default. The pinned one is the blue-green switch:
+        the old collection stays in the index, and the page follows the
+        setting until it is told otherwise.
+        """
+        given = str(getattr(self.server, "collection", "") or "").strip()
+        return given or config.collection() or DEFAULT_COLLECTION
+
+    @property
+    def collection_is_given(self) -> bool:
+        """Whether the page was started with a collection of its own."""
+        return bool(str(getattr(self.server, "collection", "") or "").strip())
 
     def _refuse(self) -> None:
         """The request is not from this machine: it is refused."""
@@ -198,10 +147,10 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_is_local():
             self._refuse()
             return
-        self._send(self._render("", "", "", "", ""))
+        self._send(self._render())
 
     def do_POST(self) -> None:
-        """A question is asked, and the answer is written on the page."""
+        """A question is asked, or the models of the page are chosen."""
         if not self._host_is_local():
             self._refuse()
             return
@@ -217,10 +166,153 @@ class Handler(BaseHTTPRequestHandler):
             """The request does not come from the page of the user."""
             self._refuse()
             return
+        if self.path.split("?")[0] == "/settings":
+            self._send(self._render(notice=self._save(form)))
+            return
         question = form.get("question", [""])[0].strip()
         before = form.get("before", [""])[0].strip()
         answer, sources, cost = self._answer(question, before)
-        self._send(self._render(question, answer, sources, cost, before))
+        self._send(self._render(question=question, answer=answer, pieces=sources, cost=cost, before=before))
+
+    # -- the models of the page ------------------------------------------------
+
+    def _save(self, form: dict[str, list[str]]) -> str:
+        """The models the user chose are written down, and the page says so.
+
+        A name that the registry does not have is not written: the page may
+        only choose from what the layer offers.
+        """
+        catalogue = compat.catalogue()
+        wanted: dict[str, str] = {}
+        lines: list[str] = []
+        refused = False
+        for role in ROLES:
+            name = str(form.get(role, [""])[0]).strip()
+            if name and not any(entry["name"] == name for entry in catalogue.get(role, [])):
+                lines.append(words.text("not_in_the_registry", self.language).format(name=name))
+                refused = True
+                continue
+            wanted[role] = name
+            lines.append(
+                words.text("model_saved", self.language).format(
+                    role=words.text(f"{role}_model", self.language),
+                    name=name or words.text("the_registry_decides", self.language),
+                )
+            )
+        if wanted:
+            config.write_roles(wanted)
+        embedding = wanted.get("embedding", "")
+        if embedding:
+            lines.append(self._collection_of(embedding, catalogue))
+        if not lines:
+            return ""
+        lines.append(words.text("the_settings_written", self.language).format(path=config.settings_path()))
+        lines.append(words.text("the_command_line_reads_it", self.language))
+        kind = "bad" if refused else "good"
+        body = "<br>".join(page.escape(line) for line in lines)
+        return page.note(body, kind)
+
+    def _collection_of(self, embedding: str, catalogue: dict[str, list[dict[str, Any]]]) -> str:
+        """The collection of an embedding model, and what to do when it has none.
+
+        The vectors of a collection are made by one model, so choosing an
+        embedding model on the page means choosing the collection it made.
+        """
+        entry = next((one for one in catalogue.get("embedding", []) if one["name"] == embedding), None)
+        if entry is None:
+            return ""
+        made = self._collections_of(entry.get("model", ""))
+        if not made:
+            return (
+                words.text("no_vectors_yet", self.language)
+                + " "
+                + words.text("the_ingest_command", self.language).format(name=embedding)
+            )
+        name = made[0]["name"]
+        config.write_collection(name)
+        return words.text("collection_set", self.language).format(name=name)
+
+    def _collections_of(self, model: str) -> list[dict[str, Any]]:
+        """The collections of the index that were made by a model."""
+        with closing(Store(self.db or config.index_path(), self.collection)) as store:
+            rows = store.collections()
+        return [row for row in rows if str(row.get("embedding_model") or "") == model]
+
+    def _catalogue(self) -> dict[str, list[dict[str, Any]]]:
+        """The entries of the registry, by the role they can do."""
+        try:
+            return compat.catalogue()
+        except Exception:  # noqa: BLE001 - a registry that cannot be read shows no options
+            return {role: [] for role in ROLES}
+
+    def _roles(self, catalogue: dict[str, list[dict[str, Any]]], collections: list[dict[str, Any]]) -> str:
+        """The three roles of the page, and what each one is doing now."""
+        registry = compat.registry()
+        roles = config.roles(registry)
+        sources = config.sources(registry)
+        rows = []
+        for role in ROLES:
+            entries = catalogue.get(role, [])
+            pinned = roles.of(role)
+            source = sources.get(role, config.NONE)
+            """What the user pinned is not what the registry picked: only the
+            first one is a choice of the user, and only it is written back."""
+            chosen = pinned if source == config.USER else ""
+            options = [page.option("", words.text("the_registry_decides", self.language), not chosen)]
+            for entry in entries:
+                options.append(
+                    page.option(entry["name"], self._label(role, entry, collections), chosen == entry["name"])
+                )
+            if pinned and not any(entry["name"] == pinned for entry in entries):
+                """A pinned model the registry does not have any more is still shown."""
+                options.append(page.option(pinned, pinned, chosen == pinned))
+            rows.append(
+                page.role_row(
+                    words.text(f"{role}_model", self.language),
+                    "".join(options),
+                    self._note(role, pinned, entries, registry, source),
+                )
+            )
+        return "\n".join(rows)
+
+    def _label(self, role: str, entry: dict[str, Any], collections: list[dict[str, Any]]) -> str:
+        """One entry of the registry, as the user reads it."""
+        label = f"{entry['name']} — {entry['model']}"
+        if role == "embedding":
+            made = [row["name"] for row in collections if str(row.get("embedding_model") or "") == entry["model"]]
+            if made:
+                label += " · " + words.text("collections_of_model", self.language).format(names=", ".join(made))
+            else:
+                label += " · " + words.text("no_collection_yet", self.language)
+        return label
+
+    def _note(
+        self, role: str, pinned: str, entries: list[dict[str, Any]], registry: dict[str, Any], source: str
+    ) -> str:
+        """What the page knows of the model of a role right now."""
+        said = []
+        said.append(
+            words.text(
+                {"user": "source_user", "registry": "source_registry"}.get(source, "source_none"),
+                self.language,
+            )
+        )
+        entry = next((one for one in entries if one["name"] == pinned), None)
+        model = ""
+        priced = True
+        if entry is not None:
+            model = str(entry.get("model") or "")
+            priced = bool(entry.get("priced"))
+        elif pinned:
+            model = str((registry.get(pinned) or {}).get("model_name") or "")
+        if model:
+            said.append(words.text("the_model_behind", self.language).format(model=model))
+            said.append(words.text("price_known" if priced else "price_unknown", self.language))
+        if role == "embedding" and self.collection_is_given:
+            said.append(words.text("the_page_has_its_own_collection", self.language))
+        return " · ".join(page.escape(part) for part in said)
+
+    # -- the question ----------------------------------------------------------
 
     def _answer(self, question: str, before: str = "") -> tuple[str, str, str]:
         """The answer of a question, with the pieces behind it and what it cost."""
@@ -275,13 +367,13 @@ class Handler(BaseHTTPRequestHandler):
                     "",
                     "",
                 )
-        pieces = "".join(
-            f"<li>[{_escape(passage.identifier)}] {_escape(passage.where())} — {passage.score:.3f}</li>"
-            for passage in answer.passages
-        )
-        body = f'<div class="answer">{_escape(answer.text)}</div>'
+        return self._body(answer)
+
+    def _body(self, answer: Any) -> tuple[str, str, str]:
+        """The answer on the page, with the pieces behind it and what it cost."""
+        marks = []
         if not answer.passages:
-            body += f'<div class="empty">{_escape(words.text("no_pieces", self.language))}</div>'
+            marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
         for citation in answer.citations:
             """Every name of the answer is shown with what is behind it."""
             mark = (
@@ -289,17 +381,22 @@ class Handler(BaseHTTPRequestHandler):
                 if citation.valid
                 else words.text("citation_bad", self.language)
             )
-            body += f'<div class="empty">[{_escape(citation.id)}] {_escape(mark)}</div>'
+            marks.append(page.chip(f"{page.escape(citation.id)} · {page.escape(mark)}", "id"))
         for citation in answer.invalid_citations():
-            body += (
-                f'<div class="empty">'
-                f"{_escape(words.text('citation_invalid', self.language).format(id=citation.id))}</div>"
+            marks.append(
+                page.chip(page.escape(words.text("citation_invalid", self.language).format(id=citation.id)), "bad")
             )
         if answer.abstained:
-            body += f'<div class="empty">{_escape(words.text("abstained", self.language))}</div>'
+            marks.append(page.chip(page.escape(words.text("abstained", self.language))))
         for note in answer.degraded:
-            body += f'<div class="empty">{_escape(words.text(note, self.language))}</div>'
-        body += f'<div class="empty">{_escape(words.text("route", self.language))}: {_escape(answer.route)}</div>'
+            marks.append(page.chip(page.escape(words.text(note, self.language))))
+        marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {answer.route}")))
+        body = f'<section class="glass card"><div class="answer">{_escape(answer.text)}</div>'
+        body += '<div class="notes">' + "".join(marks) + "</div></section>"
+        pieces = "".join(
+            page.item(passage.identifier, passage.where(), f"{passage.score:.3f}") for passage in answer.passages
+        )
+        sources = f'<ul class="pieces">{pieces}</ul>' if pieces else ""
         if answer.priced:
             cost = f"{words.text('cost', self.language)}: {answer.cost or 0.0:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
         else:
@@ -307,17 +404,75 @@ class Handler(BaseHTTPRequestHandler):
                 f"{words.text('cost_unknown', self.language)}   {words.text('tokens', self.language)}: {answer.tokens}"
             )
         cost += f"   {words.text('latency', self.language)}: {answer.latency_ms} ms"
-        return body, f'<ul class="pieces">{pieces}</ul>', f'<div class="cost">{_escape(cost)}</div>'
+        return body, sources, f'<div class="cost">{_escape(cost)}</div>'
 
-    def _render(self, question: str, answer: str, sources: str, cost: str = "", before: str = "") -> str:
-        """The page, with the documents of the index below it."""
-        with closing(Store(self.db or config.index_path(), self.collection)) as store:
-            rows = store.sources()
+    # -- the page --------------------------------------------------------------
+
+    def _render(
+        self,
+        question: str = "",
+        answer: str = "",
+        pieces: str = "",
+        cost: str = "",
+        notice: str = "",
+        before: str = "",
+    ) -> str:
+        """The page, with the documents of the index and the models below it."""
+        language = self.language
+        try:
+            with closing(Store(self.db or config.index_path(), self.collection)) as store:
+                rows = store.sources()
+                collections = store.collections()
+        except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
+            """The page is still a page: it says that there is nothing in it."""
+            rows, collections = [], []
         if rows:
             items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
         else:
-            items = f'<li class="empty">{_escape(words.text("nothing_indexed", self.language))}</li>'
-        return _page(self.token, question, answer, items, cost, self.language, before)
+            items = f"<li>{_escape(words.text('nothing_indexed', language))}</li>"
+        catalogue = self._catalogue()
+        pieces_card = ""
+        if pieces:
+            pieces_card = (
+                f'<section class="glass card"><h2>{_escape(words.text("pieces_of", language))}</h2>{pieces}</section>'
+            )
+        view = page.View(
+            token=self.token,
+            question=question,
+            before=before,
+            language=language,
+            collection=self._collection_chip(),
+            answer=answer,
+            pieces=pieces_card,
+            cost=cost,
+            roles=self._roles(catalogue, collections),
+            notice=notice,
+            sources=items,
+            last=self._last(before, language),
+            placeholders={
+                "question": words.text("question", language),
+                "ask": words.text("ask", language),
+                "save": words.text("save", language),
+                "the_models_of_the_page": words.text("the_models_of_the_page", language),
+                "documents": words.text("documents", language),
+            },
+        )
+        return page.render(view)
+
+    def _collection_chip(self) -> str:
+        """The collection the page reads, shown in its head."""
+        said = words.text("the_collection_of_the_page", self.language) + ": " + self.collection
+        return page.chip(page.escape(said))
+
+    def _last(self, before: str, language: str) -> str:
+        """The question before, shown above the answer.
+
+        The state of the talk is data: the page carries the question before in
+        the form, and it shows it, so that the user sees what the answer is about.
+        """
+        if not (before or "").strip():
+            return ""
+        return f'<div class="last">{_escape(words.text("the_last_question", language))}: {_escape(before)}</div>'
 
 
 class Server(ThreadingHTTPServer):
@@ -330,43 +485,10 @@ class Server(ThreadingHTTPServer):
     token: str = ""
     db: str = ""
     language: str = "en"
-    collection: str = DEFAULT_COLLECTION
+    collection: str = ""
+    """The collection the page was started with. Empty means it follows the file."""
     slots: threading.BoundedSemaphore = threading.BoundedSemaphore(MAX_QUESTIONS)
     """How many questions the page answers at the same time."""
-
-
-def _is_our_page(host: str, port: int) -> bool:
-    """Is the thing that holds the port the page of this agent?
-
-    A port that is taken is not always a failure: when the page of the agent is
-    already there, the user asked for the page and the page is up. The question
-    is answered by asking the port, not by guessing.
-    """
-    try:
-        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=1) as response:
-            body = response.read(4096).decode("utf-8", "replace")
-    except (urllib.error.URLError, OSError, ValueError):
-        return False
-    return "<title>rag-agent</title>" in body
-
-
-def _stop_on_terminate() -> Any:
-    """A `kill` stops the page the way a Ctrl+C does.
-
-    The page is served until the user stops it, and the user stops it in two
-    ways: with the keyboard, or with a signal from the shell. Both end in the
-    same sentence, and the socket is closed by the same hands.
-
-    A handler can only be installed in the main thread: a page served from a
-    thread of somebody else's is left with the keyboard alone.
-    """
-    if threading.current_thread() is not threading.main_thread():
-        return None
-
-    def _stop(_signum: int, _frame: object | None) -> None:
-        raise KeyboardInterrupt
-
-    return signal.signal(signal.SIGTERM, _stop)
 
 
 def serve(
@@ -374,34 +496,20 @@ def serve(
     port: int = 8787,
     db: str = "",
     language: str = "en",
-    collection: str = DEFAULT_COLLECTION,
+    collection: str = "",
 ) -> int:
     """The page is served until the user stops it."""
-    try:
-        server = Server((host, port), Handler)
-    except OSError as error:
-        """A port that is taken is said in a sentence, not in a stack of the library."""
-        if error.errno != errno.EADDRINUSE:
-            raise
-        url = f"http://{host}:{port}"
-        if _is_our_page(host, port):
-            print(words.text("the_page_is_already_at", language).format(url=url))
-            return 0
-        print(words.text("port_taken", language).format(port=port))
-        return 7
+    server = Server((host, port), Handler)
     server.token = secrets.token_urlsafe(16)
     server.db = db
     server.language = language
-    server.collection = collection
+    server.collection = str(collection or "").strip()
     server.slots = threading.BoundedSemaphore(MAX_QUESTIONS)
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
-    previous: Any = _stop_on_terminate()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print(words.text("the_page_is_stopped", language))
+        print()
     finally:
-        if previous is not None:
-            signal.signal(signal.SIGTERM, previous)
         server.server_close()
     return 0

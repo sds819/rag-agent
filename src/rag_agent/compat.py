@@ -110,6 +110,36 @@ def registry() -> dict[str, dict[str, Any]]:
     return dict(layer_settings().models or {})
 
 
+def catalogue() -> dict[str, list[dict[str, Any]]]:
+    """Every entry of the registry, by the role it can do, with what is known of it.
+
+    The page shows this list, and the page may only choose from it: a name
+    that the registry does not have is not a model, and a name that the layer
+    cannot use for a role on its own protocol face is not an option for it.
+    """
+    models = Models()
+    found: dict[str, list[dict[str, Any]]] = {role: [] for role in ROLES}
+    for name in sorted(models.registry):
+        entry = models.entry(name)
+        declared = str(entry.get("mode") or "").strip()
+        try:
+            spec = models.spec_of(name, declared or "chat")
+        except Exception:  # noqa: BLE001 - an entry that cannot be read is not an option
+            continue
+        for role in spec.supports:
+            found[role].append(
+                {
+                    "name": name,
+                    "model": spec.model,
+                    "family": spec.family,
+                    "protocol": spec.protocol,
+                    "priced": spec.priced,
+                    "declared": declared or spec.declared_mode,
+                }
+            )
+    return found
+
+
 def entry_of_model(
     model: str,
     entries: dict[str, dict[str, Any]] | None = None,
@@ -383,10 +413,14 @@ class Models:
         name = self.of(role)
         if not name:
             raise MissingModelError(f"the agent has no model of the role '{role}'")
-        return self._spec(name, role)
+        return self.spec_of(name, role)
 
-    def _spec(self, name: str, role: str) -> ModelSpec:
-        """What the agent sees of the model of a name of the registry."""
+    def spec_of(self, name: str, role: str = "chat") -> ModelSpec:
+        """What the agent sees of the model of a name of the registry.
+
+        The name is given, so that a caller may ask about an entry it did
+        not choose: the page asks about every entry there is.
+        """
         entry = self.entry(name)
         resolved = effective_for(name, self.saved, entry)
         api_base = str((resolved.get("model_kwargs") or {}).get("api_base") or "")
@@ -425,7 +459,7 @@ class Models:
 
     def model_named(self, name: str, role: str = "chat") -> Model:
         """The model of a name of the registry, ready to be called."""
-        spec = self._spec(name, role)
+        spec = self.spec_of(name, role)
         if role not in spec.supports:
             raise MissingModelError(_why_not(spec))
         load_env()
@@ -497,7 +531,7 @@ class Models:
                 """An entry that says what it does is not asked to do something else."""
                 continue
             try:
-                spec = self._spec(name, "chat")
+                spec = self.spec_of(name, "chat")
             except Exception:  # noqa: BLE001 - an entry that cannot be read is not a judge
                 continue
             if "chat" not in spec.supports:
@@ -508,7 +542,7 @@ class Models:
     def _family_of(self, name: str) -> str:
         """The family of an entry of the registry: the vendor of the model."""
         try:
-            return self._spec(name, "chat").family
+            return self.spec_of(name, "chat").family
         except Exception:  # noqa: BLE001 - a name that cannot be read has no family
             return ""
 
@@ -520,7 +554,7 @@ class Models:
         behind another name is still the writer.
         """
         try:
-            return str(self._spec(name, "chat").model).rsplit("/", 1)[-1]
+            return str(self.spec_of(name, "chat").model).rsplit("/", 1)[-1]
         except Exception:  # noqa: BLE001 - a name that cannot be read has no model
             return ""
 

@@ -440,6 +440,90 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "{count} questions have a claim that the pieces do not back",
         "zh": "{count} 道题里有一条资料撑不住的结论",
     },
+    "the_models_of_the_page": {
+        "en": "the models of the page",
+        "zh": "页面用的模型",
+    },
+    "chat_model": {
+        "en": "chat",
+        "zh": "对话",
+    },
+    "rerank_model": {
+        "en": "rerank",
+        "zh": "重排",
+    },
+    "embedding_model": {
+        "en": "embedding",
+        "zh": "嵌入",
+    },
+    "save": {
+        "en": "save",
+        "zh": "保存",
+    },
+    "the_registry_decides": {
+        "en": "the registry decides",
+        "zh": "由注册表决定",
+    },
+    "model_saved": {
+        "en": "the model of the role '{role}' is now '{name}'",
+        "zh": "角色 '{role}' 的模型现在是 '{name}'",
+    },
+    "the_settings_written": {
+        "en": "written to {path}",
+        "zh": "已写入 {path}",
+    },
+    "the_command_line_reads_it": {
+        "en": "the command line reads this file too",
+        "zh": "命令行也读这一份文件",
+    },
+    "no_vectors_yet": {
+        "en": "this model has no vectors yet: ingest a document with it first",
+        "zh": "这个模型还没有向量：先用它摄取一次文档",
+    },
+    "the_ingest_command": {
+        "en": "rag-agent ingest <directory> --embedding {name}",
+        "zh": "rag-agent ingest <目录> --embedding {name}",
+    },
+    "collections_of_model": {
+        "en": "collections: {names}",
+        "zh": "集合：{names}",
+    },
+    "no_collection_yet": {
+        "en": "no collection yet",
+        "zh": "还没有集合",
+    },
+    "source_user": {
+        "en": "you",
+        "zh": "用户",
+    },
+    "source_registry": {
+        "en": "the registry",
+        "zh": "注册表",
+    },
+    "source_none": {
+        "en": "nobody",
+        "zh": "没有",
+    },
+    "the_collection_of_the_page": {
+        "en": "the collection of the page",
+        "zh": "页面所在的集合",
+    },
+    "the_page_has_its_own_collection": {
+        "en": "the page was started with --collection: the setting of the file is not used here",
+        "zh": "页面以 --collection 启动：文件里的设置在这里不生效",
+    },
+    "not_in_the_registry": {
+        "en": "the registry has no model called '{name}': nothing was written",
+        "zh": "注册表里没有叫 '{name}' 的模型：什么也没有写",
+    },
+    "the_model_behind": {
+        "en": "behind: {model}",
+        "zh": "背后：{model}",
+    },
+    "the_family_of_the_model": {
+        "en": "family: {family}",
+        "zh": "家族：{family}",
+    },
 }
 
 

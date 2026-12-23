@@ -245,6 +245,11 @@ missing rerank model is said out loud in the answer.
   command says so in a sentence and leaves with a code of its own — the stack of
   somebody else's library is not shown to the user
 - **shows the documents**: a page that asks, on the machine of the user
+- **lets the user pick the models**: the page shows the chat, the rerank and the
+  embedding model of the registry of the layer, and the choice is written to the
+  settings the command line reads too
+- **is made of glass**: the page is a wall of colour behind a blurred panel, in
+  the light of the system and in the dark
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
 

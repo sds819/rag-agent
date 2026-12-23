@@ -3,6 +3,28 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.7.0 — the page of glass, and the models on it
+
+The page is the face of the agent. It now shows the models of the roles and
+lets the user choose them, and it is made of glass.
+
+- **The models are chosen on the page.** The chat, the rerank and the embedding
+  model of the registry of the layer are three lists on the page; the choice is
+  written to `~/.rag-agent/settings.yaml`, the file the command line reads too.
+  A name the registry does not have is not written.
+- **The embedding row chooses a collection.** The vectors of a collection are
+  made by one model and the vectors of two models are not comparable, so
+  choosing an embedding model means choosing the collection it made. A model
+  that has no collection yet says so, and gives the command that makes one.
+- **A choice the user did not make is not recorded.** The list shows what the
+  user pinned, not what the registry would pick: saving the page unchanged does
+  not turn the registry's default into the user's choice.
+- **The page is made of glass.** A wall of colour behind, a blurred panel on
+  top, a thin bright edge and a soft shadow — in the light of the system and in
+  the dark. No JavaScript: the page is written by the server.
+- **The page still says what it has always said.** The answer, the pieces
+  behind it, whether every citation holds, what it cost (unknown when the
+  model has no price), the route it took.
 ## 0.6.5 — the way the page is stopped
 
 The page waits for the user, and there are two ways to stop it. Both say the
