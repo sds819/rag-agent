@@ -17,8 +17,11 @@ same sentence, in the words of the agent.
   with the keyboard alone — and the handler that was there before is put back
   when the page goes.
 - The two READMEs now say how to stop the page, in English and in Chinese.
-- This version has not been published yet: the source commit will be written
-  down here when it goes to PyPI.
+- **Where 0.6.5 came from.** The wheel and the sdist of 0.6.5 on PyPI were built
+  from the commit `f48cba0`, by the workflow, on its tag — every file of the
+  sdist is the copy of the file in that commit, byte for byte. That tag was
+  removed afterwards, so 0.6.5 has no tag of its own either: what is published
+  cannot be taken back, and PyPI takes no second file of the same name.
 
 ## 0.6.4 — the record of what was published
 
@@ -27,7 +30,7 @@ says where each of them came from.
 
 - **Every published version names its commit.** 0.6.0 was built from `70e943c`,
   0.6.1 from `53e3b85`, 0.6.2 from `2bb4973`, 0.6.3 from `f440d99` and 0.6.4
-  from `0c5f3ea`. The
+  from `0c5f3ea`; 0.6.5 from `f48cba0`. The
   changelog, the plan and the design each write it down, so the record does not
   live in one place only.
 - **The one that never had a tag.** 0.6.0 was uploaded by hand, with a token of
@@ -62,7 +65,7 @@ port before it calls it taken.
   is still a sentence and the code 7.
 - **Where 0.6.3 came from.** The wheel and the sdist of 0.6.3 on PyPI were built
   from the commit `f440d99`. Its tag was removed afterwards, so 0.6.0, 0.6.1,
-  0.6.2, 0.6.3 and 0.6.4 are the versions on PyPI that have no tag of their own:
+  0.6.2, 0.6.3, 0.6.4 and 0.6.5 are the versions on PyPI that have no tag of their own:
   what is published cannot be taken back, and PyPI takes no second file of the
   same name.
 
