@@ -20,11 +20,15 @@ port before it calls it taken.
   agent, the command says where the page is and leaves with the code 0 — the
   user asked for the page, and the page is there. A port held by anything else
   is still a sentence and the code 7.
+- **Where 0.6.3 came from.** The wheel and the sdist of 0.6.3 on PyPI were built
+  from the commit `f440d99`. Its tag was removed afterwards, so 0.6.1, 0.6.2 and
+  0.6.3 are the versions on PyPI that have no tag of their own: what is published
+  cannot be taken back, and PyPI takes no second file of the same name.
 
 ## 0.6.2 — the words that were missing, and the tag that says them
 
 The package that people install now carries the words of its own deployment, and
-the tag points at the version that has them.
+the tag that said them was removed with the words that came after.
 
 - **The publisher's four fields are written down.** PyPI knows a trusted publisher
   by four things — the owner (`sds819`, the owner of the repository on GitHub),
@@ -43,8 +47,9 @@ the tag points at the version that has them.
   (the distribution, the command, the import, the extra), and the road from a
   tag to PyPI. `PLAN.md` M21 is the same ground seen as a chapter of the work.
 - **The tag points at the words.** The tag of 0.6.1 was re-pointed at the commit that
-  has them and then removed; `v0.6.2` is the tag that points at the version that
-  carries them inside the package.
+  has them and then removed; `v0.6.2` was the tag that pointed at the version that
+  carries them inside the package, and it was removed too. The version on PyPI says
+  0.6.2, and the commit that carries the words is `2bb4973`.
 
 ## 0.6.1 — the deployment, and the name of the distribution
 
@@ -63,10 +68,10 @@ goes to PyPI says the same name as the one the user types.
   The tag and the code have to say the same version, or the run stops before
   anything is built.
 - **Where 0.6.1 came from.** The wheel and the sdist of 0.6.1 on PyPI were built
-  from the commit `53e3b85`. Its tag was re-pointed and then removed, so 0.6.1 is
-  the one version on PyPI that has no tag of its own: what is published cannot be
-  taken back, and PyPI takes no second file of the same name. The version that
-  carries the words of the deployment and of the release is 0.6.2.
+  from the commit `53e3b85`. Its tag was re-pointed and then removed, so 0.6.1 has
+  no tag of its own: what is published cannot be taken back, and PyPI takes no
+  second file of the same name. The version that carries the words of the
+  deployment and of the release is 0.6.2.
 - **0.6.1 is on PyPI.** The wheel and the sdist of `rag-agent-lite` 0.6.1 are
   published, and no key was used to publish them: the token came from PyPI itself,
   which trusts the workflow of this repository by four things — the owner
