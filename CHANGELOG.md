@@ -3,6 +3,27 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.6.1 — the deployment, and the name of the distribution
+
+The agent can be put in place from what is written down here, and the version that
+goes to PyPI says the same name as the one the user types.
+
+- **The distribution is `rag-agent-lite`.** The name `rag-agent` on PyPI belongs to
+  another project, so this one is published under a name of its own. The command is
+  still `rag-agent` and the import is still `rag_agent`.
+- **The extra of a pdf is declared.** The error of the loader has always said
+  `pip install 'rag-agent-lite[pdf]'`, and the extra was never there: now it is,
+  and it brings `pypdf`.
+- **The release needs no key.** A tag that says a version is a version that goes to
+  PyPI: the workflow `.github/workflows/release.yml` builds it, checks it with twine
+  and publishes it, and PyPI trusts the workflow by its name and by its repository.
+  The tag and the code have to say the same version, or the run stops before
+  anything is built.
+- **The deployment is written down.** The README says how the package is installed,
+  what the registry of the layer looks like with an embedding and a rerank of Qwen
+  over the OpenAI-compatible face, where the keys live (in the file of the layer,
+  not in the registry), and why a new embedding model means a new collection.
+
 ## 0.6.0 — the judge and the words of a failure
 
 The last metric that existed only on paper is measured now, and a failure of the
