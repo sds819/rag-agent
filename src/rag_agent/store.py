@@ -118,7 +118,8 @@ CREATE TABLE IF NOT EXISTS run (
     route      TEXT NOT NULL DEFAULT '',
     stages     TEXT NOT NULL DEFAULT '{}',
     manifest   TEXT NOT NULL DEFAULT '{}',
-    citations  TEXT NOT NULL DEFAULT '[]'
+    citations  TEXT NOT NULL DEFAULT '[]',
+    answer     TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS chunk_flag (
@@ -196,6 +197,12 @@ class Run:
     manifest: dict[str, Any] = field(default_factory=dict)
     """What went into the context, and what was left out."""
     citations: list[dict[str, Any]] = field(default_factory=list)
+    answer: str = ""
+    """The words of the answer.
+
+    They are kept so that the page can read a past turn again: a history of
+    questions and bills is a ledger, and a talk needs the words of it.
+    """
     """The names the answer gave, and what is behind each of them."""
 
 
@@ -244,7 +251,20 @@ class Store:
         self.conn = sqlite3.connect(self.path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        self._add_columns()
         self.conn.commit()
+
+    def _add_columns(self) -> None:
+        """The columns an older index does not have are added to it.
+
+        `CREATE TABLE IF NOT EXISTS` does not give an existing table a new
+        column: an index made before the answers were kept would not open with
+        the answer in it. The table is looked at once, and the column that is
+        missing is added.
+        """
+        columns = {str(row["name"]) for row in self.conn.execute("PRAGMA table_info(run)")}
+        if "answer" not in columns:
+            self.conn.execute("ALTER TABLE run ADD COLUMN answer TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         """The file is closed. The index is on the disk either way."""
@@ -781,11 +801,13 @@ class Store:
         The run table is the history of the agent: which question was asked,
         which road it took, how long it took, what it cost and what it said.
         The money of a run is written as it is: `None` when it is unknown.
+        The words of the answer are written too: a history that cannot be read
+        back is a ledger, and the page wants a talk.
         """
         cursor = self.conn.execute(
             "INSERT INTO run (trace, collection, question, started_at, latency_ms, tokens,"
-            " cost, priced, route, stages, manifest, citations)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " cost, priced, route, stages, manifest, citations, answer)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run.trace,
                 self.collection,
@@ -799,6 +821,7 @@ class Store:
                 json.dumps(run.stages, ensure_ascii=False),
                 json.dumps(run.manifest, ensure_ascii=False),
                 json.dumps(run.citations, ensure_ascii=False),
+                run.answer,
             ),
         )
         self.conn.commit()
@@ -808,10 +831,25 @@ class Store:
         """The last answers of the agent, the newest first."""
         rows = self.conn.execute(
             "SELECT trace, question, started_at, latency_ms, tokens, cost, priced, route,"
-            " stages, manifest, citations FROM run WHERE collection = ? ORDER BY id DESC LIMIT ?",
+            " stages, manifest, citations, answer FROM run WHERE collection = ?"
+            " ORDER BY id DESC LIMIT ?",
             (self.collection, int(limit)),
         ).fetchall()
         return [self._run(row) for row in rows]
+
+    def run_of(self, trace: str) -> Run | None:
+        """The run of the history that has this name, or None.
+
+        The name is looked up in this collection only: a trace of another
+        collection is not a run of this one.
+        """
+        row = self.conn.execute(
+            "SELECT trace, question, started_at, latency_ms, tokens, cost, priced, route,"
+            " stages, manifest, citations, answer FROM run WHERE trace = ? AND collection = ?"
+            " ORDER BY id DESC LIMIT 1",
+            (str(trace), self.collection),
+        ).fetchone()
+        return self._run(row) if row is not None else None
 
     def _run(self, row: Any) -> Run:
         """A row of the history, as a run."""
@@ -827,4 +865,5 @@ class Store:
             stages=_plain(row[8], {}),
             manifest=_plain(row[9], {}),
             citations=_plain(row[10], []),
+            answer=str(row[11] or ""),
         )

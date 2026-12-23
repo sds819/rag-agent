@@ -17,8 +17,10 @@ blur has nothing to blur.
 from __future__ import annotations
 
 import html
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from string import Template
+from urllib.parse import quote
 
 STYLE = """
 :root {
@@ -82,12 +84,25 @@ body {
   }
 }
 .page {
-  max-width: 46rem;
+  max-width: 74rem;
   margin: 0 auto;
   padding: 2.2rem 1.1rem 4rem;
   display: flex;
   flex-direction: column;
   gap: 1.05rem;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr) 21rem;
+  gap: 1.05rem;
+  align-items: start;
+}
+.col { display: flex; flex-direction: column; gap: 1.05rem; min-width: 0; }
+@media (max-width: 68rem) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .col.left { order: 3; }
+  .col.center { order: 1; }
+  .col.right { order: 2; }
 }
 .glass {
   background: var(--glass);
@@ -200,24 +215,80 @@ button:active { transform: scale(.98); }
   .role .note { grid-column: 1; }
   .ask { flex-direction: column; }
 }
+.turn { display: flex; flex-direction: column; gap: .85rem; }
+.q {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: .55rem .9rem;
+  border-radius: 16px 16px 4px 16px;
+  background: rgba(10,132,255,.16);
+  border: 1px solid rgba(10,132,255,.32);
+  font-size: .92rem;
+}
+.history {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: .3rem;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.history a {
+  display: block;
+  padding: .5rem .65rem;
+  border-radius: 13px;
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid transparent;
+}
+.history a:hover { background: rgba(122,122,140,.12); border-color: var(--line); }
+.history .q {
+  display: block;
+  align-self: auto;
+  max-width: none;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: .86rem;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history .meta {
+  display: block;
+  font-size: .72rem;
+  color: var(--muted);
+  margin-top: .2rem;
+  font-variant-numeric: tabular-nums;
+}
+.history li.on a { background: rgba(10,132,255,.15); border-color: rgba(10,132,255,.4); }
 .pieces {
   list-style: none;
   margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: .5rem;
+  gap: .6rem;
 }
 .pieces li {
   display: flex;
-  gap: .6rem;
-  align-items: baseline;
-  flex-wrap: wrap;
-  font-size: .89rem;
+  flex-direction: column;
+  gap: .25rem;
+  font-size: .87rem;
+  padding-top: .55rem;
+  border-top: 1px solid var(--line);
 }
-.pieces .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.pieces .where { color: var(--muted); }
+.pieces li:first-child { border-top: none; padding-top: 0; }
+.pieces .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; }
+.pieces .addr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.pieces .title { color: var(--muted); font-size: .8rem; }
+.pieces .scores { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .15rem; }
 .pieces .score { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pieces .note { color: var(--muted); font-size: .78rem; }
+.footnote { margin: .65rem 0 0; font-size: .76rem; color: var(--muted); }
 .sources { list-style: none; margin: 0; padding: 0; font-size: .89rem; }
 .sources li { padding: .18rem 0; color: var(--muted); }
 .notice {
@@ -256,37 +327,48 @@ TEMPLATE = Template(
     $collection
   </header>
 
-  <section class="glass card">
-    <form class="ask" method="post" action="/">
-      <input type="hidden" name="token" value="$token">
-      <input type="hidden" name="before" value="$before">
-      <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
-      <button type="submit">$ask</button>
-    </form>
-    $last
-  </section>
+  <div class="layout">
+    <div class="col left">
+      <section class="glass card">
+        <h2>$the_history</h2>
+        <ul class="history">$history</ul>
+      </section>
 
-  $answer
-  $pieces
+      <section class="glass card">
+        <h2>$documents</h2>
+        <ul class="sources">$sources</ul>
+      </section>
+    </div>
 
-  <section class="glass card">
-    <h2>$the_models</h2>
-    <form method="post" action="/settings">
-      <input type="hidden" name="token" value="$token">
-      <div class="roles">
+    <div class="col center">
+      <section class="glass card">
+        <form class="ask" method="post" action="/">
+          <input type="hidden" name="token" value="$token">
+          <input type="hidden" name="before" value="$before">
+          <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
+          <button type="submit">$ask</button>
+        </form>
+        $last
+      </section>
+
+      $conversation
+      $cost
+    </div>
+
+    <div class="col right">
+      <section class="glass card">
+        <h2>$the_models</h2>
+        <form method="post" action="/settings">
+          <input type="hidden" name="token" value="$token">
+          <div class="roles">
 $roles
-      </div>
-      <p><button type="submit">$save</button></p>
-    </form>
-    $notice
-  </section>
-
-  <section class="glass card">
-    <h2>$documents</h2>
-    <ul class="sources">$sources</ul>
-  </section>
-
-  $cost
+          </div>
+          <p><button type="submit">$save</button></p>
+        </form>
+        $notice
+      </section>
+    </div>
+  </div>
 </main>
 </body>
 </html>
@@ -308,19 +390,21 @@ class View:
     before: str = ""
     language: str = "en"
     collection: str = ""
-    answer: str = ""
-    pieces: str = ""
+    conversation: str = ""
+    """The turns of the talk: the middle column of the page."""
     cost: str = ""
     roles: str = ""
     notice: str = ""
     sources: str = ""
+    history: str = ""
+    """The list of the answers that were given: the left column of the page."""
     last: str = ""
     placeholders: dict[str, str] = field(default_factory=dict)
     """The words of the page, in the language of the page."""
 
 
 def render(view: View) -> str:
-    """The page: the glass, the form, the answer, and the models."""
+    """The page: the glass, the three columns, and the words of the page."""
     words = view.placeholders
     return TEMPLATE.substitute(
         style=STYLE,
@@ -332,12 +416,13 @@ def render(view: View) -> str:
         ask=escape(words.get("ask", "ask")),
         save=escape(words.get("save", "save")),
         the_models=escape(words.get("the_models_of_the_page", "the models of the page")),
+        the_history=escape(words.get("the_history", "the history of the answers")),
         documents=escape(words.get("documents", "documents")),
         collection=view.collection,
         cost=view.cost,
         last=view.last,
-        answer=view.answer,
-        pieces=view.pieces,
+        conversation=view.conversation,
+        history=view.history,
         roles=view.roles,
         notice=view.notice,
         sources=view.sources,
@@ -376,3 +461,75 @@ def item(identifier: str, where: str, score: str = "") -> str:
     if score:
         parts.append(f'<span class="score">{escape(score)}</span>')
     return "<li>" + " ".join(parts) + "</li>"
+
+
+def history_item(trace: str, question: str, meta: str, chosen: bool = False) -> str:
+    """One answer of the history: the question, and what the answer cost.
+
+    The item is a link: the middle of the page shows that turn again when it
+    is followed. The one that is shown now is marked.
+    """
+    mark = ' class="on"' if chosen else ""
+    return (
+        f'<li{mark}><a href="/?run={escape(quote(trace, safe=""))}" title="{escape(question)}">'
+        f'<span class="q">{escape(question)}</span>'
+        f'<span class="meta">{escape(meta)}</span>'
+        "</a></li>"
+    )
+
+
+def piece(
+    identifier: str,
+    address: str = "",
+    title: str = "",
+    scores: Sequence[tuple[str, str]] = (),
+    note: str = "",
+) -> str:
+    """One piece behind an answer: where it is, and how it scored.
+
+    A score that is not there is not shown: an empty field is not a value, and
+    a zero would say the piece scored nothing when nobody asked the reranker.
+    """
+    parts = []
+    if identifier:
+        parts.append(f'<span class="id">{escape(identifier)}</span>')
+    if address:
+        parts.append(f'<span class="addr">{escape(address)}</span>')
+    if title:
+        parts.append(f'<span class="title">{escape(title)}</span>')
+    line = " ".join(parts)
+    chips = "".join(f'<span class="chip score">{escape(label)} {escape(value)}</span>' for label, value in scores)
+    if chips:
+        line += f'<div class="scores">{chips}</div>'
+    if note:
+        line += f'<div class="note">{escape(note)}</div>'
+    return "<li>" + line + "</li>"
+
+
+def pieces_card(items: str, title: str, note: str = "") -> str:
+    """The pieces behind an answer, and what their scores are."""
+    if not items:
+        return ""
+    line = f'<h2>{escape(title)}</h2><ul class="pieces">{items}</ul>'
+    if note:
+        line += f'<p class="footnote">{escape(note)}</p>'
+    return line
+
+
+def card(body: str) -> str:
+    """A card of the page: a panel of glass with the body of it in it."""
+    return f'<section class="glass card">{body}</section>'
+
+
+def turn(question: str, answer: str, notes: str = "", pieces: str = "") -> str:
+    """One turn of the talk: the question, the answer, and what is behind it."""
+    line = '<div class="turn">'
+    if question:
+        line += f'<div class="q">{escape(question)}</div>'
+    if answer:
+        line += f'<div class="answer">{escape(answer)}</div>'
+    if notes:
+        line += f'<div class="notes">{notes}</div>'
+    if pieces:
+        line += pieces
+    return card(line + "</div>")

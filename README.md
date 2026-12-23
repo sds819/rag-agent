@@ -250,6 +250,11 @@ missing rerank model is said out loud in the answer.
   settings the command line reads too
 - **is made of glass**: the page is a wall of colour behind a blurred panel, in
   the light of the system and in the dark
+- **has three columns**: the history on the left, the talk in the middle, the
+  models on the right; every past answer is read again with the words of it
+- **says where every piece came from**: the address of the document, the
+  relevance the reranker gave it and the confidence the two roads hold
+  together — and a score that is not there is not shown as a zero
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
 

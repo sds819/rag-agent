@@ -391,6 +391,7 @@ class RagAgent:
                     | {"timings": answer.timings},
                     manifest=answer.manifest.as_dict(),
                     citations=[citation.as_dict() for citation in answer.citations],
+                    answer=answer.text,
                 )
             )
         except Exception:  # noqa: BLE001 - a history that cannot be written is not a reason to fail

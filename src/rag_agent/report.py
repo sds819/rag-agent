@@ -81,6 +81,7 @@ def run(one: Run) -> dict[str, Any]:
         "stages": one.stages,
         "manifest": one.manifest,
         "citations": one.citations,
+        "answer": one.answer,
     }
 
 

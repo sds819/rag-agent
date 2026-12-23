@@ -524,6 +524,62 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "family: {family}",
         "zh": "家族：{family}",
     },
+    "the_history": {
+        "en": "the history of the answers",
+        "zh": "回答的历史",
+    },
+    "the_history_is_empty": {
+        "en": "nothing has been asked yet",
+        "zh": "还没有问过",
+    },
+    "the_conversation": {
+        "en": "the conversation",
+        "zh": "对话",
+    },
+    "the_turn_is_read": {
+        "en": "the turn being read",
+        "zh": "回看的一轮",
+    },
+    "no_such_turn": {
+        "en": "no turn of that name is in the history",
+        "zh": "历史里没有这一轮",
+    },
+    "the_relevance": {
+        "en": "relevance",
+        "zh": "关联性",
+    },
+    "the_confidence": {
+        "en": "confidence",
+        "zh": "置信度",
+    },
+    "the_vector_score": {
+        "en": "vector",
+        "zh": "向量",
+    },
+    "the_word_score": {
+        "en": "words",
+        "zh": "词路",
+    },
+    "the_scores_are_not_probabilities": {
+        "en": "the relevance is the score of the reranker; the confidence is the share of the ceiling the two roads hold. The scores order the pieces; they are not probabilities.",
+        "zh": "关联性是重排模型给的分数；置信度是两条路握住的上限的份额。分数用来排序，不是概率。",
+    },
+    "the_pieces_of_the_turn": {
+        "en": "the pieces behind it",
+        "zh": "这一轮背后的资料块",
+    },
+    "the_piece_spoke_for_itself": {
+        "en": "this piece spoke for itself",
+        "zh": "这块自己开口了",
+    },
+    "the_time": {
+        "en": "time",
+        "zh": "时间",
+    },
+    "the_cost_is_unknown": {
+        "en": "cost unknown",
+        "zh": "花费未知",
+    },
 }
 
 

@@ -18,16 +18,17 @@ from __future__ import annotations
 import secrets
 import threading
 from contextlib import closing
+from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
-from rag_agent import compat, config, page, words
+from rag_agent import compat, config, fusion, page, words
 from rag_agent.agent import RagAgent
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
-from rag_agent.retrieve import Retriever
-from rag_agent.store import DEFAULT_COLLECTION, Store
+from rag_agent.retrieve import TOP_K, TOP_N, Retriever
+from rag_agent.store import DEFAULT_COLLECTION, Run, Store
 
 MAX_BODY = 1 << 20
 """How many bytes a request may bring. A question is not a file."""
@@ -53,6 +54,22 @@ connection instead of an answer, and the answer is what the client wants.
 
 ROLES = ("chat", "rerank", "embedding")
 """The roles the page lets the user choose a model for."""
+
+HISTORY = 20
+"""How many answers the left column shows. The newest first."""
+
+
+def _number(value: Any) -> float | None:
+    """A number of a piece, or None when it is not there.
+
+    A score that is not there is not a zero: the page leaves it out.
+    """
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _escape(text: str) -> str:
@@ -143,11 +160,20 @@ class Handler(BaseHTTPRequestHandler):
         return host in ("127.0.0.1", "localhost", "::1", "")
 
     def do_GET(self) -> None:
-        """The page comes up empty: it is for a question that is not asked yet."""
+        """The page comes up: empty, or with the turn of the history that is asked for."""
         if not self._host_is_local():
             self._refuse()
             return
-        self._send(self._render())
+        self._send(self._render(run=self._wanted_run()))
+
+    def _wanted_run(self) -> str:
+        """The turn of the history that the page is asked to show.
+
+        The name is looked up, not obeyed: a name that is not in the history
+        shows nothing, and the page says so.
+        """
+        query = parse_qs(urlsplit(self.path).query)
+        return str(query.get("run", [""])[0]).strip()
 
     def do_POST(self) -> None:
         """A question is asked, or the models of the page are chosen."""
@@ -171,8 +197,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         question = form.get("question", [""])[0].strip()
         before = form.get("before", [""])[0].strip()
-        answer, sources, cost = self._answer(question, before)
-        self._send(self._render(question=question, answer=answer, pieces=sources, cost=cost, before=before))
+        turn, cost = self._answer(question, before)
+        self._send(self._render(question=question, turn=turn, cost=cost, before=before))
 
     # -- the models of the page ------------------------------------------------
 
@@ -314,63 +340,57 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- the question ----------------------------------------------------------
 
-    def _answer(self, question: str, before: str = "") -> tuple[str, str, str]:
-        """The answer of a question, with the pieces behind it and what it cost."""
+    def _answer(self, question: str, before: str = "") -> tuple[str, str]:
+        """The turn of the question, with the pieces behind it and what it cost."""
         if not question:
-            return "", "", ""
+            return "", ""
         slots = getattr(self.server, "slots", None)
         if slots is not None and not slots.acquire(blocking=False):
             """The page is already answering as many questions as it may."""
-            return f'<div class="empty">{_escape(words.text("too_busy", self.language))}</div>', "", ""
+            return self._empty(words.text("too_busy", self.language)), ""
         try:
             return self._answer_now(question, before)
         finally:
             if slots is not None:
                 slots.release()
 
-    def _answer_now(self, question: str, before: str) -> tuple[str, str, str]:
+    def _answer_now(self, question: str, before: str) -> tuple[str, str]:
         """The answer of the question, with the index opened for the asking."""
         with closing(Store(self.db or config.index_path(), self.collection)) as store:
             if not store.count():
-                return f'<div class="empty">{_escape(words.text("index_empty", self.language))}</div>', "", ""
+                return self._empty(words.text("index_empty", self.language)), ""
             model = embedding_model(self.db, self.collection)
             if model and not entry_of_embedding(self.db, self.collection):
                 """The model of the collection is not in the registry: the question
                 would be asked in a space the vectors are not in."""
                 return (
-                    f'<div class="empty">'
-                    f"{_escape(words.text('no_such_embedding', self.language).format(name=self.collection, model=model))}"
-                    f"</div>",
-                    "",
+                    self._empty(
+                        words.text("no_such_embedding", self.language).format(name=self.collection, model=model)
+                    ),
                     "",
                 )
             models = models_of(self.db, self.collection)
             try:
                 embedder = models.embedder()
             except MissingModelError:
-                return (
-                    f'<div class="empty">{_escape(words.text("no_model", self.language).format(role="embedding"))}</div>',
-                    "",
-                    "",
-                )
-            retriever = Retriever(store, embedder, models.reranker())
+                return self._empty(words.text("no_model", self.language).format(role="embedding")), ""
+            retriever = Retriever(store, embedder, models.reranker(), **self._tuning())
             try:
                 answer = RagAgent(retriever, models.chatter()).ask(question, before=before)
             except ModelTimeout:
                 """The model did not answer in time: the page says so, and does not wait."""
-                return f'<div class="empty">{_escape(words.text("model_timeout", self.language))}</div>', "", ""
+                return self._empty(words.text("model_timeout", self.language)), ""
             except ModelFailure as error:
                 """The model did not answer at all: the page says so in words."""
-                return (
-                    f'<div class="empty">'
-                    f"{_escape(words.text('model_failed', self.language).format(what=str(error)))}</div>",
-                    "",
-                    "",
-                )
+                return self._empty(words.text("model_failed", self.language).format(what=str(error))), ""
         return self._body(answer)
 
-    def _body(self, answer: Any) -> tuple[str, str, str]:
-        """The answer on the page, with the pieces behind it and what it cost."""
+    def _empty(self, text: str) -> str:
+        """A card that says one thing and nothing else."""
+        return page.card(f'<div class="empty">{_escape(text)}</div>')
+
+    def _body(self, answer: Any) -> tuple[str, str]:
+        """The turn of the answer: the question, the answer, and what is behind it."""
         marks = []
         if not answer.passages:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
@@ -391,69 +411,187 @@ class Handler(BaseHTTPRequestHandler):
         for note in answer.degraded:
             marks.append(page.chip(page.escape(words.text(note, self.language))))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {answer.route}")))
-        body = f'<section class="glass card"><div class="answer">{_escape(answer.text)}</div>'
-        body += '<div class="notes">' + "".join(marks) + "</div></section>"
-        pieces = "".join(
-            page.item(passage.identifier, passage.where(), f"{passage.score:.3f}") for passage in answer.passages
-        )
-        sources = f'<ul class="pieces">{pieces}</ul>' if pieces else ""
-        if answer.priced:
-            cost = f"{words.text('cost', self.language)}: {answer.cost or 0.0:.6f}   {words.text('tokens', self.language)}: {answer.tokens}"
-        else:
-            cost = (
-                f"{words.text('cost_unknown', self.language)}   {words.text('tokens', self.language)}: {answer.tokens}"
+        turn = page.turn(answer.question, answer.text, "".join(marks), self._pieces(self._selected(answer)))
+        return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
+
+    # -- the pieces of a turn --------------------------------------------------
+
+    def _selected(self, answer: Any) -> list[dict[str, Any]]:
+        """The pieces that went into the answer, as the manifest wrote them down."""
+        manifest = getattr(answer, "manifest", None)
+        selected = getattr(manifest, "selected", None)
+        return list(selected or [])
+
+    def _pieces(self, selected: list[dict[str, Any]]) -> str:
+        """The pieces of a turn: where each one is, and how it scored."""
+        rows = []
+        for entry in selected:
+            rows.append(
+                page.piece(
+                    str(entry.get("id") or ""),
+                    str(entry.get("source") or ""),
+                    str(entry.get("title") or ""),
+                    self._scores(entry.get("score_fused"), entry.get("score_rerank"), entry.get("tokens")),
+                    words.text("the_piece_spoke_for_itself", self.language) if entry.get("flagged") else "",
+                )
             )
-        cost += f"   {words.text('latency', self.language)}: {answer.latency_ms} ms"
-        return body, sources, f'<div class="cost">{_escape(cost)}</div>'
+        return page.pieces_card(
+            "".join(rows),
+            words.text("the_pieces_of_the_turn", self.language),
+            words.text("the_scores_are_not_probabilities", self.language),
+        )
+
+    def _scores(self, fused: Any, rerank: Any, tokens: Any) -> list[tuple[str, str]]:
+        """The scores of a piece, with the words of them.
+
+        The relevance is the score of the reranker: the model that reads the
+        piece says how related it is. The confidence is the share of the
+        ceiling that the two roads hold: one when both put the piece first,
+        a half when only one of them answered.
+
+        A score that is not there is left out: an empty field is not a value,
+        and a zero would say the piece scored nothing when nobody asked.
+        """
+        said = []
+        number = _number(rerank)
+        if number is not None:
+            said.append((words.text("the_relevance", self.language), f"{number:.3f}"))
+        number = _number(fused)
+        if number is not None:
+            share = number / self._ceiling() if self._ceiling() else 0.0
+            said.append((words.text("the_confidence", self.language), f"{min(1.0, share):.3f}"))
+        if tokens:
+            said.append((words.text("tokens", self.language), str(int(tokens))))
+        return said
+
+    def _ceiling(self) -> float:
+        """The score a piece would get if it were the first of every road.
+
+        It is the scale of the fused score, and the page needs it to say how
+        sure the two roads are. The weights are the ones of the settings, for
+        the page searches the way the command line searches.
+        """
+        weights = config.numbers().get("weights")
+        return fusion.ceiling(2, weights if isinstance(weights, list) else None)
+
+    def _tuning(self) -> dict[str, Any]:
+        """The numbers of the search, as the user pinned them.
+
+        The page is another face of the agent: the knobs of the settings file
+        are the knobs of the page too.
+        """
+        pinned = config.numbers()
+        weights = pinned.get("weights")
+        return {
+            "top_k": int(pinned.get("top_k") or TOP_K),
+            "top_n": int(pinned.get("top_n") or TOP_N),
+            "weights": weights if isinstance(weights, list) else None,
+            "lambda_": float(pinned.get("mmr_lambda") or fusion.LAMBDA),
+        }
+
+    # -- the history -----------------------------------------------------------
+
+    def _turn_of(self, one: Run) -> str:
+        """A turn of the history, read again: the question, the answer, the pieces."""
+        marks = []
+        if not one.citations:
+            marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
+        for citation in one.citations:
+            mark = (
+                words.text("citation_ok", self.language)
+                if citation.get("valid")
+                else words.text("citation_bad", self.language)
+            )
+            marks.append(page.chip(f"{page.escape(str(citation.get('id') or ''))} · {page.escape(mark)}", "id"))
+        marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {one.route}")))
+        selected = list(one.manifest.get("selected") or []) if isinstance(one.manifest, dict) else []
+        return page.turn(one.question, one.answer, "".join(marks), self._pieces(selected))
+
+    def _history(self, runs: list[Run], chosen: str) -> str:
+        """The answers that were given, the newest first."""
+        if not runs:
+            return f'<li class="empty">{_escape(words.text("the_history_is_empty", self.language))}</li>'
+        return "".join(page.history_item(one.trace, one.question, self._meta(one), one.trace == chosen) for one in runs)
+
+    def _meta(self, one: Run) -> str:
+        """What one answer of the history cost, in one line."""
+        said = [
+            datetime.fromtimestamp(one.started_at).strftime("%H:%M"),
+            one.route,
+            f"{one.latency_ms} ms",
+            f"{one.tokens} {words.text('tokens', self.language)}",
+        ]
+        said.append(f"{one.cost or 0.0:.6f}" if one.priced else words.text("the_cost_is_unknown", self.language))
+        invalid = sum(1 for citation in one.citations if not citation.get("valid"))
+        if invalid:
+            said.append(f"{words.text('invalid', self.language)} {invalid}")
+        return " · ".join(said)
+
+    def _cost(self, priced: bool, cost: float | None, tokens: int, latency_ms: int) -> str:
+        """What an answer cost, said the way it is."""
+        money = (
+            f"{words.text('cost', self.language)}: {cost or 0.0:.6f}"
+            if priced
+            else words.text("cost_unknown", self.language)
+        )
+        return (
+            f"{money}   {words.text('tokens', self.language)}: {tokens}"
+            f"   {words.text('latency', self.language)}: {latency_ms} ms"
+        )
 
     # -- the page --------------------------------------------------------------
 
     def _render(
         self,
         question: str = "",
-        answer: str = "",
-        pieces: str = "",
+        turn: str = "",
         cost: str = "",
         notice: str = "",
         before: str = "",
+        run: str = "",
     ) -> str:
-        """The page, with the documents of the index and the models below it."""
+        """The page: the history on the left, the talk in the middle, the models on the right."""
         language = self.language
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
                 rows = store.sources()
                 collections = store.collections()
+                history = store.runs(HISTORY)
+                chosen = store.run_of(run) if run else None
         except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
             """The page is still a page: it says that there is nothing in it."""
-            rows, collections = [], []
+            rows, collections, history, chosen = [], [], [], None
         if rows:
             items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
         else:
             items = f"<li>{_escape(words.text('nothing_indexed', language))}</li>"
+        if chosen is not None:
+            """The turn of the history is shown again, in the middle of the page."""
+            turn = self._turn_of(chosen)
+            cost = self._cost(chosen.priced, chosen.cost, chosen.tokens, chosen.latency_ms)
+        elif run:
+            """The name of the turn is not in the history: the page says so."""
+            turn = self._empty(words.text("no_such_turn", language))
         catalogue = self._catalogue()
-        pieces_card = ""
-        if pieces:
-            pieces_card = (
-                f'<section class="glass card"><h2>{_escape(words.text("pieces_of", language))}</h2>{pieces}</section>'
-            )
         view = page.View(
             token=self.token,
             question=question,
             before=before,
             language=language,
             collection=self._collection_chip(),
-            answer=answer,
-            pieces=pieces_card,
+            conversation=turn,
             cost=cost,
             roles=self._roles(catalogue, collections),
             notice=notice,
             sources=items,
+            history=self._history(history, run),
             last=self._last(before, language),
             placeholders={
                 "question": words.text("question", language),
                 "ask": words.text("ask", language),
                 "save": words.text("save", language),
                 "the_models_of_the_page": words.text("the_models_of_the_page", language),
+                "the_history": words.text("the_history", language),
                 "documents": words.text("documents", language),
             },
         )

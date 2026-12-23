@@ -3,6 +3,31 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.8.0 — the page in three columns
+
+The page had everything and no shape: one column, and the history nowhere on
+it. Now it has three — the history on the left, the talk in the middle, the
+models on the right.
+
+- **The page is three columns.** The history of the answers on the left, the
+  conversation in the middle, the models on the right. On a narrow screen the
+  three become one, and the talk comes first.
+- **A past answer is read again.** The history is not a list of questions: the
+  run table keeps the words of the answer now, so a turn can be opened and read
+  as it was. An index made before that column existed is opened all the same —
+  the column is added to it.
+- **Every piece says where it came from.** The address of the document, the
+  section it is in, the name of the piece, and two numbers: the **relevance**
+  the reranker gave it, and the **confidence** the two roads hold together.
+- **A score that is not there is not shown.** No reranker, no relevance; no
+  price, "unknown" and not a zero. An empty field is not a value, and the page
+  is where that rule is seen.
+- **The scores say what they are.** They order the pieces; they are not
+  probabilities. The page says so, so nobody reads 0.98 as 98% of being right.
+- **The page asks the way the command line asks.** The knobs of the settings
+  file — `top_k`, `top_n`, the weights, `mmr_lambda` — are the knobs of the
+  page too, and the scale of the confidence is the same on both faces.
+
 ## 0.7.0 — the page of glass, and the models on it
 
 The page is the face of the agent. It now shows the models of the roles and
