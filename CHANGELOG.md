@@ -3,6 +3,25 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.6.4 — the record of what was published
+
+The versions on PyPI have no tag of their own, and the source commit is what
+says where each of them came from.
+
+- **Every published version names its commit.** 0.6.0 was built from `70e943c`,
+  0.6.1 from `53e3b85`, 0.6.2 from `2bb4973` and 0.6.3 from `f440d99`. The
+  changelog, the plan and the design each write it down, so the record does not
+  live in one place only.
+- **The one that never had a tag.** 0.6.0 was uploaded by hand, with a token of
+  my own, before there was a workflow to publish it: the sdist on PyPI is the
+  copy of that commit, byte for byte, and it was uploaded four minutes before
+  the workflow existed.
+- **The others had one, and lost it.** A tag says a version, and what is
+  published cannot be taken back — so the tag is gone, and the commit is the
+  record.
+- Nothing of the agent itself changed in this version: it is the record of the
+  versions before it.
+
 ## 0.6.3 — the page that is already up
 
 The page has a default port, and the command that starts it says what is on that

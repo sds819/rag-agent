@@ -377,9 +377,9 @@ print(answer.stages)    # 嵌入、重排、写作各花了多少
 
 ```bash
 # 1. 代码里的版本：src/rag_agent/version.py
-#    VERSION = "0.6.3"
+#    VERSION = "0.6.4"
 # 2. tag
-git tag v0.6.3 && git push origin v0.6.3
+git tag v0.6.4 && git push origin v0.6.4
 # 3. 在 GitHub 上用那个 tag 发一个 Release：workflow 就跑起来了
 ```
 

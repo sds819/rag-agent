@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.6.3（`f440d99`，501 个测试通过）——M4–M21 全部落地
+- 现在：0.6.4（501 个测试通过）——M4–M21 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -904,7 +904,7 @@ DESIGN §13.6 第 11 条。这一轮**没有覆盖基线**：基线是不请裁�
 
 **状态：已完成**（2026-12-23，495 个测试通过）。落地产物：
 `pyproject.toml`（名字、`[project.optional-dependencies]`）、
-`loader.py`（报错里说怎么装）、`version.py`（0.6.3）、
+`loader.py`（报错里说怎么装）、`version.py`（0.6.4）、
 `.github/workflows/release.yml`（新：可信发布）、
 `README.md` / `README_zh.md`（部署与发布两节）、`CHANGELOG.md`（0.6.1）、
 `uv.lock`（新名字与 pypdf）、`tests/rag_agent/test_loader.py`（extra 的名字）。

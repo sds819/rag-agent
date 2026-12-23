@@ -428,9 +428,9 @@ asked for.
 
 ```bash
 # 1. the version of the code: src/rag_agent/version.py
-#    VERSION = "0.6.3"
+#    VERSION = "0.6.4"
 # 2. the tag
-git tag v0.6.3 && git push origin v0.6.3
+git tag v0.6.4 && git push origin v0.6.4
 # 3. a release on GitHub with that tag: the workflow runs on it
 ```
 
