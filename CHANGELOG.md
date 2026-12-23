@@ -3,6 +3,24 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.6.3 — the page that is already up
+
+The page has a default port, and the command that starts it says what is on that
+port before it calls it taken.
+
+- **The default port is said out loud.** `rag-agent web` binds `127.0.0.1:8787`,
+  and the help of the command says the number: a user does not have to know it
+  to change it.
+- **A port that is taken is said in a sentence.** When something else holds the
+  port, the agent says so in its own words and leaves with the code 7, instead
+  of the stack of somebody else's library: "the port 8787 is taken: something is
+  already listening there (close it, or ask for another one with `--port`)".
+- **The page that is already up is not a failure.** The port is asked before it
+  is called taken: when the thing that holds it answers with the page of the
+  agent, the command says where the page is and leaves with the code 0 — the
+  user asked for the page, and the page is there. A port held by anything else
+  is still a sentence and the code 7.
+
 ## 0.6.2 — the words that were missing, and the tag that says them
 
 The package that people install now carries the words of its own deployment, and
@@ -27,16 +45,6 @@ the tag points at the version that has them.
 - **The tag points at the words.** The tag of 0.6.1 was re-pointed at the commit that
   has them and then removed; `v0.6.2` is the tag that points at the version that
   carries them inside the package.
-- **A port that is taken is said in a sentence.** The page has a default port
-  (**8787**, and the help of the command says it). When that port is already
-  taken, the agent says so in its own words and leaves with the code 7, instead
-  of the stack of somebody else's library: "the port 8787 is taken: something is
-  already listening there (close it, or ask for another one with `--port`)".
-- **The page that is already up is not a failure.** The port of the page is asked
-  before the port is called taken: when the thing that holds it answers with the
-  page of the agent, the command says where the page is and leaves with the code
-  0 — the user asked for the page, and the page is there. A port held by anything
-  else is still a sentence and the code 7.
 
 ## 0.6.1 — the deployment, and the name of the distribution
 
