@@ -10,7 +10,7 @@
 pip install rag-agent-lite
 ```
 
-发行包叫 `rag-agent`，导入名是 `rag_agent`。
+发行包叫 `rag-agent-lite`，导入名是 `rag_agent`。
 
 ## 部署
 
@@ -354,6 +354,28 @@ print(answer.text)
 print(answer.cost)      # 模型没有价格时是 None
 print(answer.stages)    # 嵌入、重排、写作各花了多少
 ```
+
+## 发一版
+
+一个版本是从一个 tag 上 PyPI 的。tag 说是哪个版本，代码也得说同一个——
+两者不一样，这趟就在构建之前停住：不是代码里那个版本，就是没人要的那个版本。
+
+```bash
+# 1. 代码里的版本：src/rag_agent/version.py
+#    VERSION = "0.6.1"
+# 2. tag
+git tag v0.6.1 && git push origin v0.6.1
+# 3. 在 GitHub 上用那个 tag 发一个 Release：workflow 就跑起来了
+```
+
+workflow 是 `.github/workflows/release.yml`：它构建 sdist 和 wheel，用 twine
+检查一遍，然后发出去。它**不需要密钥**：PyPI 按 workflow 的名字和仓库认它，
+自己发一个只活几分钟的令牌。
+
+publisher 要登记一次，在项目的页面上：
+<https://pypi.org/project/rag-agent-lite/settings/publishing/> —— publisher 是
+`release.yml`，仓库是 `sds819/rag-agent`，owner 是 PyPI 上那个账号。没登记之前，
+workflow 会跑到发布那一步然后停下。
 
 ## 仓库结构
 

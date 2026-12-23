@@ -11,7 +11,7 @@ one that embeds, one that reranks, one that chats — and it reads documents.
 pip install rag-agent-lite
 ```
 
-The distribution is `rag-agent`, the import name is `rag_agent`.
+The distribution is `rag-agent-lite`, the import name is `rag_agent`.
 
 ```python
 from rag_agent import compat, config
@@ -401,6 +401,31 @@ embedding, the reranking and the writing of the answer are three stages, and
 `answer.stages` says what each of them cost. A model that has no price in the
 table of litellm is **unknown**, not free: the agent says "cost unknown" instead
 of writing a zero, and the whole answer is unknown when one of its stages is.
+
+## The release
+
+A version goes to PyPI from a tag. The tag says which version it is, and the code
+has to say the same one — the run stops before anything is built if the two
+disagree, because a version that is not the one in the code is a version nobody
+asked for.
+
+```bash
+# 1. the version of the code: src/rag_agent/version.py
+#    VERSION = "0.6.1"
+# 2. the tag
+git tag v0.6.1 && git push origin v0.6.1
+# 3. a release on GitHub with that tag: the workflow runs on it
+```
+
+The workflow is `.github/workflows/release.yml`: it builds the sdist and the wheel,
+checks them with twine, and publishes them. It needs **no key**: PyPI trusts the
+workflow by its name and by its repository, and hands out a token of its own that
+lives for a few minutes.
+
+The publisher is registered once, on the page of the project:
+<https://pypi.org/project/rag-agent-lite/settings/publishing/> — the publisher is
+`release.yml`, the repository is `sds819/rag-agent`, and the owner is the account
+of PyPI. Until that is done, the workflow runs and stops at the publish.
 
 ## The layout of this repository
 
