@@ -21,9 +21,9 @@ port before it calls it taken.
   user asked for the page, and the page is there. A port held by anything else
   is still a sentence and the code 7.
 - **Where 0.6.3 came from.** The wheel and the sdist of 0.6.3 on PyPI were built
-  from the commit `f440d99`. Its tag was removed afterwards, so 0.6.1, 0.6.2 and
-  0.6.3 are the versions on PyPI that have no tag of their own: what is published
-  cannot be taken back, and PyPI takes no second file of the same name.
+  from the commit `f440d99`. Its tag was removed afterwards, so 0.6.0, 0.6.1,
+  0.6.2 and 0.6.3 are the versions on PyPI that have no tag of their own: what is
+  published cannot be taken back, and PyPI takes no second file of the same name.
 
 ## 0.6.2 — the words that were missing, and the tag that says them
 
@@ -127,6 +127,11 @@ layer is said in the words of the agent.
   evidence behind it. One of the four is a refusal ("the manual does not
   provide that key"): a piece cannot back a "there is none", and the measure
   says so rather than hiding it.
+- **Where 0.6.0 came from.** The wheel and the sdist of 0.6.0 on PyPI were built
+  from the commit `70e943c` and uploaded by hand, with a token of my own: it is
+  the one version published before there was a workflow to publish it, and it
+  never had a tag. The token is gone, what is published cannot be taken back,
+  and PyPI takes no second file of the same name.
 
 ## 0.5.0 — the clean refusal
 
