@@ -1256,6 +1256,7 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 | 0.6.1 | `53e3b85` | 已删 | workflow（OIDC） |
 | 0.6.2 | `2bb4973` | 已删 | workflow（OIDC） |
 | 0.6.3 | `f440d99` | 已删 | workflow（OIDC） |
+| 0.6.4 | `0c5f3ea` | 已删 | workflow（OIDC） |
 
 **为什么记这个**：PyPI 上的文件取不回来，PyPI 也不收同一个名字的第二个文件——
 所以**来源提交就是记录**。tag 说一个版本；tag 删了之后，提交还在。
@@ -1280,6 +1281,10 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 **0.6.3 的来源也是**：workflow 在 tag 上构建，那个 tag 指在 `f440d99` 上。后来
 tag、Release 和 Actions 里那条发布记录都删了——PyPI 上的两个文件还在，它们是从
 `f440d99` 出来的。
+
+**0.6.4 的来源也一样**：workflow 在 tag 上构建，那个 tag 指在 `0c5f3ea` 上。tag、
+Release 和 Actions 里那条发布记录都删了——PyPI 上的两个文件还在，它们是从
+`0c5f3ea` 出来的。
 
 ---
 

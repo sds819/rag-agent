@@ -21,6 +21,9 @@ says where each of them came from.
   record.
 - Nothing of the agent itself changed in this version: it is the record of the
   versions before it.
+- **Where 0.6.4 came from.** The wheel and the sdist of 0.6.4 on PyPI were built
+  from the commit `0c5f3ea`, by the workflow, on its tag. That tag was removed
+  afterwards, so 0.6.4 has no tag of its own either.
 
 ## 0.6.3 — the page that is already up
 
@@ -41,8 +44,9 @@ port before it calls it taken.
   is still a sentence and the code 7.
 - **Where 0.6.3 came from.** The wheel and the sdist of 0.6.3 on PyPI were built
   from the commit `f440d99`. Its tag was removed afterwards, so 0.6.0, 0.6.1,
-  0.6.2 and 0.6.3 are the versions on PyPI that have no tag of their own: what is
-  published cannot be taken back, and PyPI takes no second file of the same name.
+  0.6.2, 0.6.3 and 0.6.4 are the versions on PyPI that have no tag of their own:
+  what is published cannot be taken back, and PyPI takes no second file of the
+  same name.
 
 ## 0.6.2 — the words that were missing, and the tag that says them
 
