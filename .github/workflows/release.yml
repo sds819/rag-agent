@@ -1,0 +1,61 @@
+name: the release
+
+# The release of the agent: a tag that says a version is a version that goes
+# to PyPI. No key is written down here: the publisher of PyPI trusts this
+# workflow by its name and by its repository, and hands out a token of its own
+# that lives for a few minutes.
+#
+# The user must register the publisher once, on the page of the project:
+# the publisher is this workflow, the repository is sds819/rag-agent, and the
+# workflow file is .github/workflows/release.yml.
+#
+# The version of the tag and the version of the code must be the same one:
+# the tag says what is published, and the code says what is installed.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: the version to publish, as the tag says it
+        required: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: the code
+        uses: actions/checkout@v4
+
+      - name: the tools
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: the version
+        env:
+          TAG: ${{ github.event.inputs.version || github.event.release.tag_name }}
+        run: |
+          wanted="${TAG#v}"
+          version=$(sed -n 's/^VERSION = "\(.*\)"$/\1/p' src/rag_agent/version.py)
+          if [ "$wanted" != "$version" ]; then
+            echo "the tag says '$wanted' and the code says '$version': one of the two is wrong"
+            exit 1
+          fi
+          echo "the version is $version"
+
+      - name: the build
+        run: uv build
+
+      - name: the check
+        run: uvx twine check dist/*
+
+      - name: the publish
+        uses: pypa/gh-action-pypi-publish@release/v1
