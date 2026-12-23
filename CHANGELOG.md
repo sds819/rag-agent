@@ -24,8 +24,9 @@ the tag points at the version that has them.
   (the package, the registry of the layer, the keys of the layer), the names
   (the distribution, the command, the import, the extra), and the road from a
   tag to PyPI. `PLAN.md` M21 is the same ground seen as a chapter of the work.
-- **The tag points at the words.** `v0.6.1` was re-pointed at the commit that
-  has them; this release is the version that carries them inside the package.
+- **The tag points at the words.** The tag of 0.6.1 was re-pointed at the commit that
+  has them and then removed; `v0.6.2` is the tag that points at the version that
+  carries them inside the package.
 
 ## 0.6.1 — the deployment, and the name of the distribution
 
@@ -43,6 +44,11 @@ goes to PyPI says the same name as the one the user types.
   and publishes it, and PyPI trusts the workflow by its name and by its repository.
   The tag and the code have to say the same version, or the run stops before
   anything is built.
+- **Where 0.6.1 came from.** The wheel and the sdist of 0.6.1 on PyPI were built
+  from the commit `53e3b85`. Its tag was re-pointed and then removed, so 0.6.1 is
+  the one version on PyPI that has no tag of its own: what is published cannot be
+  taken back, and PyPI takes no second file of the same name. The version that
+  carries the words of the deployment and of the release is 0.6.2.
 - **0.6.1 is on PyPI.** The wheel and the sdist of `rag-agent-lite` 0.6.1 are
   published, and no key was used to publish them: the token came from PyPI itself,
   which trusts the workflow of this repository by four things — the owner
