@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 
 [project]
-name = "rag-agent"
+name = "rag-agent-lite"
 dynamic = ["version"]
 description = "An agent that answers with the documents it has read"
 readme = "README.md"
@@ -35,6 +35,12 @@ dependencies = [
     # not read a key, does not name a provider and does not call a vendor:
     # it asks the layer for a model of a role, and the layer answers.
     "model-access>=0.10",
+]
+
+[project.optional-dependencies]
+pdf = [
+    # The reader of a pdf: the one kind of file that is not always there.
+    "pypdf",
 ]
 
 [dependency-groups]

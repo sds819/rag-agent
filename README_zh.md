@@ -7,7 +7,7 @@
 模型**——一个嵌入的、一个重排的、一个对话的——然后读文档。
 
 ```bash
-pip install rag-agent
+pip install rag-agent-lite
 ```
 
 发行包叫 `rag-agent`，导入名是 `rag_agent`。
@@ -277,7 +277,7 @@ rag-agent config set collection blue      # 切换：一个设置，旧集合一
 `rag-agent config set collection default`。
 
 读进来的文档有 markdown、文本、rst 和 html；pdf 要额外的
-`pip install 'rag-agent[pdf]'`；不认识的文件类型会报错并说出文件名，
+`pip install 'rag-agent-lite[pdf]'`；不认识的文件类型会报错并说出文件名，
 绝不会一声不响地跳过。
 
 ## 旋钮

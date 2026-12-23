@@ -5,7 +5,7 @@ not a silence: it is an error that says which file and which kind, because a
 file the user asked for is a file the user meant.
 
 A pdf is the one kind that is not always there: it needs the extra
-`rag-agent[pdf]`, and the error says so.
+`rag-agent-lite[pdf]`, and the error says so.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ SUFFIXES: dict[str, str] = {
 }
 """The kind of every suffix the agent reads."""
 
-PDF_EXTRA = "pip install 'rag-agent[pdf]'"
+PDF_EXTRA = "pip install 'rag-agent-lite[pdf]'"
 """The words that say how to get the reader of a pdf."""
 
 
@@ -85,7 +85,7 @@ def _html(text: str) -> str:
 def _pdf(path: Path) -> str:
     """The words of a pdf: the pages, one after the other.
 
-    The reader of a pdf is not always installed: the extra `rag-agent[pdf]`
+    The reader of a pdf is not always installed: the extra `rag-agent-lite[pdf]`
     brings it, and the error says so instead of failing quietly.
     """
     try:

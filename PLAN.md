@@ -569,7 +569,7 @@ uv run mypy src          # M6 起加入
    是那份 JSON 的唯一出处：`ask --json` 与 `eval --json` 共用同一套字段，
    脚本不需要知道这个答案是一次问答还是一轮评测。
 2. **loader 是"读得懂几种就说几种"**。md/markdown/txt/rst/html 内置；pdf 走
-   可选 extra（`pip install 'rag-agent[pdf]'`），没装就说清楚怎么装；不认识
+   可选 extra（`pip install 'rag-agent-lite[pdf]'`），没装就说清楚怎么装；不认识
    的类型报错并带上文件名——绝不一声不响地跳过，那等于文档丢了而没人知道。
 3. **多轮是最小的一版**：上一个问题作为**数据**带在表单里，代理把它拼在问题
    前面。没有历史、没有压缩、没有会话 id：压缩是 M14 的活（§4.4），在有真实

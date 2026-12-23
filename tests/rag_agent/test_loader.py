@@ -57,7 +57,7 @@ def test_a_pdf_without_the_extra_says_what_to_install(tmp_path):
     except ImportError:
         with pytest.raises(loader.LoaderError) as error:
             loader.read(path)
-        assert "rag-agent[pdf]" in str(error.value)
+        assert "rag-agent-lite[pdf]" in str(error.value)
     else:
         assert loader.read(path) == ""
 

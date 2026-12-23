@@ -8,7 +8,7 @@ provider, it does not call a vendor. It asks the layer for **a model of a role**
 one that embeds, one that reranks, one that chats — and it reads documents.
 
 ```bash
-pip install rag-agent
+pip install rag-agent-lite
 ```
 
 The distribution is `rag-agent`, the import name is `rag_agent`.
@@ -335,7 +335,7 @@ The switch is a setting in `~/.rag-agent/settings.yaml`, so the way back is
 `rag-agent config set collection default`.
 
 The documents that are read are markdown, text, rst and html; a pdf needs the
-extra `pip install 'rag-agent[pdf]'`, and a file of a kind the agent does not
+extra `pip install 'rag-agent-lite[pdf]'`, and a file of a kind the agent does not
 know is an error with its name in it — never a silence.
 
 ## The knobs
