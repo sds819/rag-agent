@@ -10,6 +10,9 @@ build/
 htmlcov/
 .env
 
+# The files of macOS: the list of a directory, written by the finder.
+.DS_Store
+
 # The index of the agent is the user's own data: it never goes into the repository.
 *.db
 *.db-wal
