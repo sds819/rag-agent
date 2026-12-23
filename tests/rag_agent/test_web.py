@@ -6,10 +6,8 @@ asked: the index is empty, and the page says so without asking a model.
 
 from __future__ import annotations
 
-import os
 import signal
 import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -243,8 +241,15 @@ def test_the_page_stops_when_the_shell_asks_it_to(monkeypatch, capsys):
     """A `kill` says the same words as a Ctrl+C does."""
 
     def _interrupt(*_args: object) -> None:
-        os.kill(os.getpid(), signal.SIGTERM)
-        time.sleep(0.2)
+        """The signal is what a `kill` sends, and the handler is what answers it.
+
+        The signal is not sent to the process itself: on some systems that
+        would end the test run instead of the page. The handler the page
+        installed is called instead, which is what the signal reaches.
+        """
+        handler = signal.getsignal(signal.SIGTERM)
+        assert callable(handler)
+        handler(signal.SIGTERM, None)
 
     monkeypatch.setattr(web.Server, "serve_forever", _interrupt)
 

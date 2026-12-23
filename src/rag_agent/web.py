@@ -15,8 +15,13 @@ agent is one agent with one home, and two faces of it must not disagree.
 
 from __future__ import annotations
 
+import errno
 import secrets
+import signal
+import socket
 import threading
+import urllib.error
+import urllib.request
 from contextlib import closing
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -872,6 +877,53 @@ class Server(ThreadingHTTPServer):
     """How many questions the page answers at the same time."""
 
 
+def _port_is_taken(host: str, port: int) -> bool:
+    """Is the port already held by something on this machine?
+
+    The question is asked by connecting, not by binding: on some systems a
+    port that is held may be bound a second time (the socket is told to reuse
+    the address), and the page would listen beside the other one instead of
+    saying that the port is taken.
+    """
+    with socket.socket() as probe:
+        probe.settimeout(1.0)
+        return probe.connect_ex((host, port)) == 0
+
+
+def _is_our_page(host: str, port: int) -> bool:
+    """Is the thing that holds the port the page of this agent?
+
+    A port that is taken is not always a failure: when the page of the agent is
+    already there, the user asked for the page and the page is up. The question
+    is answered by asking the port, not by guessing.
+    """
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=1) as response:
+            body = response.read(4096).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+    return "<title>rag-agent</title>" in body
+
+
+def _stop_on_terminate() -> Any:
+    """A `kill` stops the page the way a Ctrl+C does.
+
+    The page is served until the user stops it, and the user stops it in two
+    ways: with the keyboard, or with a signal from the shell. Both end in the
+    same sentence, and the socket is closed by the same hands.
+
+    A handler can only be installed in the main thread: a page served from a
+    thread of somebody else's is left with the keyboard alone.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return None
+
+    def _stop(_signum: int, _frame: object | None) -> None:
+        raise KeyboardInterrupt
+
+    return signal.signal(signal.SIGTERM, _stop)
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8787,
@@ -880,17 +932,39 @@ def serve(
     collection: str = "",
 ) -> int:
     """The page is served until the user stops it."""
-    server = Server((host, port), Handler)
+    if _port_is_taken(host, port):
+        """The port is held by something: say so, in a sentence of the agent."""
+        url = f"http://{host}:{port}"
+        if _is_our_page(host, port):
+            print(words.text("the_page_is_already_at", language).format(url=url))
+            return 0
+        print(words.text("port_taken", language).format(port=port))
+        return 7
+    try:
+        server = Server((host, port), Handler)
+    except OSError as error:
+        """A port that is taken is said in a sentence, not in a stack of the library."""
+        if error.errno != errno.EADDRINUSE:
+            raise
+        url = f"http://{host}:{port}"
+        if _is_our_page(host, port):
+            print(words.text("the_page_is_already_at", language).format(url=url))
+            return 0
+        print(words.text("port_taken", language).format(port=port))
+        return 7
     server.token = secrets.token_urlsafe(16)
     server.db = db
     server.language = language
     server.collection = str(collection or "").strip()
     server.slots = threading.BoundedSemaphore(MAX_QUESTIONS)
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
+    previous: Any = _stop_on_terminate()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print()
+        print(words.text("the_page_is_stopped", language))
     finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
         server.server_close()
     return 0

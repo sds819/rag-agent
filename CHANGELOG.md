@@ -3,6 +3,23 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.9.1 — the ways the page is stopped
+
+The page was rewritten for the fixed size, and in the rewriting it forgot the
+two ways it is stopped. They are back, and a port that is taken is said in a
+sentence too.
+
+- **The keyboard stops it.** A Ctrl+C in the terminal where the command runs
+  ends the page, and the page says so: "the page is stopped" ("页面停了").
+- **A signal stops it.** A `kill` ends it the same way, with the same sentence.
+- **A port that is taken is said.** When the page of the agent is already
+  there, the command says where it is and stops; when the port belongs to
+  somebody else, it says the port is taken and exits 7.
+- **The port is asked, not assumed.** On some systems a port that is held can
+  be bound a second time, and the page would open beside the other one
+  without a word. The page connects to the port first: somebody is there, so
+  it says so.
+
 ## 0.9.0 — the page of a fixed size, and the page of the documents
 
 The page grew until it needed a scrollbar of the browser, and the documents
