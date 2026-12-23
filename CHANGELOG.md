@@ -19,6 +19,14 @@ goes to PyPI says the same name as the one the user types.
   and publishes it, and PyPI trusts the workflow by its name and by its repository.
   The tag and the code have to say the same version, or the run stops before
   anything is built.
+- **0.6.1 is on PyPI.** The wheel and the sdist of `rag-agent-lite` 0.6.1 are
+  published, and no key was used to publish them: the token came from PyPI itself,
+  which trusts the workflow of this repository by four things — the owner
+  (`sds819`), the repository (`rag-agent`), the file of the workflow
+  (`release.yml`) and the environment (none). A publisher that says anything else
+  is a publisher that does not exist, and the run stops at the publish with
+  `invalid-publisher`; the README writes the four fields down so that a publisher
+  can be registered once and read once.
 - **The deployment is written down.** The README says how the package is installed,
   what the registry of the layer looks like with an embedding and a rerank of Qwen
   over the OpenAI-compatible face, where the keys live (in the file of the layer,
