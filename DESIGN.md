@@ -5,7 +5,7 @@
 > 无评测无观测）**一律作废**，只在本章 §2 留一张废弃清单说明为什么。
 > 开发步骤在 `PLAN.md`。
 
-- 版本：设计 0.6.1（代码 0.6.1：M4–M21 已落地，改造步骤见 `PLAN.md`）
+- 版本：设计 0.6.2（代码 0.6.2：M4–M21 已落地，改造步骤见 `PLAN.md`）
 - 实现进度：**M4—M21 已落地**（`compat.py` 兼容层、角色映射、六个 P0 修复；
   schema v3 的存储、集合、增量索引、嵌入缓存、迁移；
   token 级的父子切块、结构感知、面包屑、contextual header、mypy 严格模式；
@@ -1215,7 +1215,7 @@ extra 的名字跟着发行包走：报错里那句安装命令说的是发行�
 ### 17.3 一个 tag 就是一个版本
 
 ```
-git tag v0.6.1 && git push origin v0.6.1
+git tag v0.6.2 && git push origin v0.6.2
   → GitHub Release（用那个 tag）
   → .github/workflows/release.yml
       tag 与 version.py 不一样 → 在构建之前停住

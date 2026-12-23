@@ -3,6 +3,30 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.6.2 — the words that were missing, and the tag that says them
+
+The package that people install now carries the words of its own deployment, and
+the tag points at the version that has them.
+
+- **The publisher's four fields are written down.** PyPI knows a trusted publisher
+  by four things — the owner (`sds819`, the owner of the repository on GitHub),
+  the repository (`rag-agent`), the file of the workflow (`release.yml`) and the
+  environment (none). A publisher that says anything else does not exist, and
+  the run stops at the publish with `invalid-publisher` without saying which of
+  the four is wrong; only the claims in the log say that. The READMEs now write
+  the four fields out as a table, so a publisher can be registered once and read
+  once.
+- **The workflow wears its file name.** The workflow is called `release.yml`, the
+  same as its file: the name a person copies from GitHub is then the name PyPI
+  matches on.
+- **The design says how the thing is deployed and released.** `DESIGN.md` §17 is
+  new: the three things that have to be in place before the agent can answer
+  (the package, the registry of the layer, the keys of the layer), the names
+  (the distribution, the command, the import, the extra), and the road from a
+  tag to PyPI. `PLAN.md` M21 is the same ground seen as a chapter of the work.
+- **The tag points at the words.** `v0.6.1` was re-pointed at the commit that
+  has them; this release is the version that carries them inside the package.
+
 ## 0.6.1 — the deployment, and the name of the distribution
 
 The agent can be put in place from what is written down here, and the version that
