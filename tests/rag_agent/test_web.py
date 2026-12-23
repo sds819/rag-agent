@@ -6,7 +6,10 @@ asked: the index is empty, and the page says so without asking a model.
 
 from __future__ import annotations
 
+import os
+import signal
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -220,3 +223,32 @@ def test_the_page_that_is_already_there_is_said_in_chinese(served, capsys):
     said = capsys.readouterr().out
     assert code == 0
     assert f"页面已经在 {address}" in said
+
+
+def test_the_page_says_it_is_stopped_when_the_keyboard_says_so(monkeypatch, capsys):
+    """A Ctrl+C stops the page, and the page says so in words."""
+
+    def _interrupt(*_args: object) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(web.Server, "serve_forever", _interrupt)
+
+    code = web.serve(host="127.0.0.1", port=0, language="en")
+
+    assert code == 0
+    assert "the page is stopped" in capsys.readouterr().out
+
+
+def test_the_page_stops_when_the_shell_asks_it_to(monkeypatch, capsys):
+    """A `kill` says the same words as a Ctrl+C does."""
+
+    def _interrupt(*_args: object) -> None:
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(0.2)
+
+    monkeypatch.setattr(web.Server, "serve_forever", _interrupt)
+
+    code = web.serve(host="127.0.0.1", port=0, language="zh")
+
+    assert code == 0
+    assert "页面停了" in capsys.readouterr().out

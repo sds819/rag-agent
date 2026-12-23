@@ -303,6 +303,21 @@ $ rag-agent web
 the port 8787 is taken: something is already listening there (close it, or ask for another one with --port)
 ```
 
+The page is stopped in two ways, and both say the same sentence: with the
+keyboard, in the terminal where the command runs, or with a signal from the
+shell.
+
+```bash
+$ rag-agent web
+the page is at http://127.0.0.1:8787
+^C
+the page is stopped
+```
+
+```bash
+$ kill $(lsof -ti tcp:8787)     # the sentence is said in the terminal of the page
+```
+
 The page is served by the standard library: the agent carries no web framework.
 
 What it shows:
@@ -428,9 +443,9 @@ asked for.
 
 ```bash
 # 1. the version of the code: src/rag_agent/version.py
-#    VERSION = "0.6.4"
+#    VERSION = "0.6.5"
 # 2. the tag
-git tag v0.6.4 && git push origin v0.6.4
+git tag v0.6.5 && git push origin v0.6.5
 # 3. a release on GitHub with that tag: the workflow runs on it
 ```
 
@@ -460,7 +475,7 @@ workflow runs and stops at the publish.
 The versions that are already on PyPI have no tag of their own: what is
 published cannot be taken back, and PyPI takes no second file of the same
 name. The source commit is the record, and `CHANGELOG.md` writes down which
-commit each of the four versions came from.
+commit each of the five versions came from.
 
 ## The layout of this repository
 

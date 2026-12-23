@@ -14,12 +14,14 @@ from __future__ import annotations
 import errno
 import html
 import secrets
+import signal
 import threading
 import urllib.error
 import urllib.request
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from string import Template
+from typing import Any
 from urllib.parse import parse_qs
 
 from rag_agent import config, words
@@ -348,6 +350,25 @@ def _is_our_page(host: str, port: int) -> bool:
     return "<title>rag-agent</title>" in body
 
 
+def _stop_on_terminate() -> Any:
+    """A `kill` stops the page the way a Ctrl+C does.
+
+    The page is served until the user stops it, and the user stops it in two
+    ways: with the keyboard, or with a signal from the shell. Both end in the
+    same sentence, and the socket is closed by the same hands.
+
+    A handler can only be installed in the main thread: a page served from a
+    thread of somebody else's is left with the keyboard alone.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return None
+
+    def _stop(_signum: int, _frame: object | None) -> None:
+        raise KeyboardInterrupt
+
+    return signal.signal(signal.SIGTERM, _stop)
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8787,
@@ -374,10 +395,13 @@ def serve(
     server.collection = collection
     server.slots = threading.BoundedSemaphore(MAX_QUESTIONS)
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
+    previous: Any = _stop_on_terminate()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print()
+        print(words.text("the_page_is_stopped", language))
     finally:
+        if previous is not None:
+            signal.signal(signal.SIGTERM, previous)
         server.server_close()
     return 0

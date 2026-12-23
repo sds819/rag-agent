@@ -3,13 +3,31 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.6.5 — the way the page is stopped
+
+The page waits for the user, and there are two ways to stop it. Both say the
+same sentence, in the words of the agent.
+
+- **The keyboard stops it.** A Ctrl+C in the terminal where the command runs
+  ends the page, and the page says so: "the page is stopped" ("页面停了").
+  Before this version it stopped silently, with a bare newline.
+- **The shell stops it.** A `kill` of the process is caught as the signal it
+  is, and the page says the same sentence. The handler is installed in the
+  main thread only — a page served from a thread of somebody else's is left
+  with the keyboard alone — and the handler that was there before is put back
+  when the page goes.
+- The two READMEs now say how to stop the page, in English and in Chinese.
+- This version has not been published yet: the source commit will be written
+  down here when it goes to PyPI.
+
 ## 0.6.4 — the record of what was published
 
 The versions on PyPI have no tag of their own, and the source commit is what
 says where each of them came from.
 
 - **Every published version names its commit.** 0.6.0 was built from `70e943c`,
-  0.6.1 from `53e3b85`, 0.6.2 from `2bb4973` and 0.6.3 from `f440d99`. The
+  0.6.1 from `53e3b85`, 0.6.2 from `2bb4973`, 0.6.3 from `f440d99` and 0.6.4
+  from `0c5f3ea`. The
   changelog, the plan and the design each write it down, so the record does not
   live in one place only.
 - **The one that never had a tag.** 0.6.0 was uploaded by hand, with a token of

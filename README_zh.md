@@ -247,6 +247,20 @@ $ rag-agent web
 端口 8787 已经被占住了：那儿已经有一个在听着（关掉它，或者用 --port 换一个）
 ```
 
+页面有两种停法，两种都说着同一句话：在跑命令的那个终端里按键盘，或者从
+shell 发一个信号。
+
+```bash
+$ rag-agent web
+页面在 http://127.0.0.1:8787
+^C
+页面停了
+```
+
+```bash
+$ kill $(lsof -ti tcp:8787)     # 那句话在页面的那个终端里说
+```
+
 页面由标准库伺服：代理不带 web 框架。
 
 页面上写着：
@@ -377,9 +391,9 @@ print(answer.stages)    # 嵌入、重排、写作各花了多少
 
 ```bash
 # 1. 代码里的版本：src/rag_agent/version.py
-#    VERSION = "0.6.4"
+#    VERSION = "0.6.5"
 # 2. tag
-git tag v0.6.4 && git push origin v0.6.4
+git tag v0.6.5 && git push origin v0.6.5
 # 3. 在 GitHub 上用那个 tag 发一个 Release：workflow 就跑起来了
 ```
 
@@ -405,7 +419,7 @@ workflow 只认自己文件的名字：登记的东西只要有一个字不一�
 就停住。
 
 已经在 PyPI 上的那几个版本**没有自己的 tag**：发出去的文件取不回来，PyPI 也不收
-同一个名字的第二个文件。**来源提交就是记录**，`CHANGELOG.md` 写着这四个版本各
+同一个名字的第二个文件。**来源提交就是记录**，`CHANGELOG.md` 写着这五个版本各
 自是从哪个提交来的。
 
 ## 仓库结构

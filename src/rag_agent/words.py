@@ -112,6 +112,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the page is already at {url}",
         "zh": "页面已经在 {url}",
     },
+    "the_page_is_stopped": {
+        "en": "the page is stopped",
+        "zh": "页面停了",
+    },
     "question": {
         "en": "question",
         "zh": "问题",
