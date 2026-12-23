@@ -35,6 +35,16 @@ def served(tmp_path):
     server.server_close()
 
 
+@pytest.fixture
+def taken_port():
+    """A port of the machine that is already taken, and stays taken."""
+    server = web.Server(("127.0.0.1", 0), web.Handler)
+    try:
+        yield int(server.server_address[1])
+    finally:
+        server.server_close()
+
+
 def _post(address: str, token: str, question: str = "", before: str = "") -> str:
     """A question is asked of the page, and the page is read."""
     body = urllib.parse.urlencode({"token": token, "question": question, "before": before}).encode("utf-8")
@@ -175,3 +185,20 @@ def test_the_page_asks_in_the_space_of_its_collection(tmp_path, monkeypatch):
 
     assert len(wanted) == 1
     assert isinstance(wanted[0], _Fake)
+
+
+def test_a_port_that_is_taken_is_said_in_a_sentence(taken_port, capsys):
+    """A port that is taken is the agent's own words, not a stack of a library."""
+    code = web.serve(host="127.0.0.1", port=taken_port, language="en")
+    said = capsys.readouterr().out
+    assert code == 7
+    assert f"the port {taken_port} is taken" in said
+    assert "Traceback" not in said
+
+
+def test_a_port_that_is_taken_is_said_in_chinese(taken_port, capsys):
+    """The words of a failure exist in both languages."""
+    code = web.serve(host="127.0.0.1", port=taken_port, language="zh")
+    said = capsys.readouterr().out
+    assert code == 7
+    assert f"端口 {taken_port} 已经被占住了" in said

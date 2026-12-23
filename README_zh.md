@@ -225,11 +225,19 @@ rag-agent collections          # 索引里的各个集合，以及各自由什�
 代理有一个自己的页面：一个问题，一个回答，和回答背后的那些块。
 
 ```bash
-rag-agent web                   # http://127.0.0.1:8787
+rag-agent web                   # http://127.0.0.1:8787 —— 默认的端口
 rag-agent --lang zh web         # 同一个页面，说中文
 rag-agent web --port 9000       # 换一个端口
 rag-agent web --db other.db     # 换一个索引
 rag-agent web --collection blue # 换一个集合
+```
+
+默认的端口是 **8787**，命令的 help 里写着它。端口已经被人占着的时候，
+代理给的是自己的一句话和退出码 7，不是别人那库的一摞栈：
+
+```bash
+$ rag-agent web
+端口 8787 已经被占住了：那儿已经有一个在听着（关掉它，或者用 --port 换一个）
 ```
 
 页面由标准库伺服：代理不带 web 框架。

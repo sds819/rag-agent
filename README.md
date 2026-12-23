@@ -279,11 +279,20 @@ The agent has a page of its own: a question, an answer, and the pieces behind
 the answer.
 
 ```bash
-rag-agent web                   # http://127.0.0.1:8787
+rag-agent web                   # http://127.0.0.1:8787 — the default port
 rag-agent --lang zh web         # the same page, in Chinese
 rag-agent web --port 9000       # another port
 rag-agent web --db other.db     # another index
 rag-agent web --collection blue # another collection
+```
+
+The default port is **8787**, and it is said in the help of the command. A port
+that is already taken is a sentence of the agent's own and the code 7, not a
+stack of the library:
+
+```bash
+$ rag-agent web
+the port 8787 is taken: something is already listening there (close it, or ask for another one with --port)
 ```
 
 The page is served by the standard library: the agent carries no web framework.

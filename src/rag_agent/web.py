@@ -11,6 +11,7 @@ thousand questions does not hold a thousand connections to the file.
 
 from __future__ import annotations
 
+import errno
 import html
 import secrets
 import threading
@@ -338,7 +339,14 @@ def serve(
     collection: str = DEFAULT_COLLECTION,
 ) -> int:
     """The page is served until the user stops it."""
-    server = Server((host, port), Handler)
+    try:
+        server = Server((host, port), Handler)
+    except OSError as error:
+        """A port that is taken is said in a sentence, not in a stack of the library."""
+        if error.errno != errno.EADDRINUSE:
+            raise
+        print(words.text("port_taken", language).format(port=port))
+        return 7
     server.token = secrets.token_urlsafe(16)
     server.db = db
     server.language = language

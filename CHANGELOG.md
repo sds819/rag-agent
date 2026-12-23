@@ -27,6 +27,11 @@ the tag points at the version that has them.
 - **The tag points at the words.** The tag of 0.6.1 was re-pointed at the commit that
   has them and then removed; `v0.6.2` is the tag that points at the version that
   carries them inside the package.
+- **A port that is taken is said in a sentence.** The page has a default port
+  (**8787**, and the help of the command says it). When that port is already
+  taken, the agent says so in its own words and leaves with the code 7, instead
+  of the stack of somebody else's library: "the port 8787 is taken: something is
+  already listening there (close it, or ask for another one with `--port`)".
 
 ## 0.6.1 — the deployment, and the name of the distribution
 
