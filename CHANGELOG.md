@@ -32,6 +32,11 @@ the tag points at the version that has them.
   taken, the agent says so in its own words and leaves with the code 7, instead
   of the stack of somebody else's library: "the port 8787 is taken: something is
   already listening there (close it, or ask for another one with `--port`)".
+- **The page that is already up is not a failure.** The port of the page is asked
+  before the port is called taken: when the thing that holds it answers with the
+  page of the agent, the command says where the page is and leaves with the code
+  0 — the user asked for the page, and the page is there. A port held by anything
+  else is still a sentence and the code 7.
 
 ## 0.6.1 — the deployment, and the name of the distribution
 

@@ -286,9 +286,17 @@ rag-agent web --db other.db     # another index
 rag-agent web --collection blue # another collection
 ```
 
-The default port is **8787**, and it is said in the help of the command. A port
-that is already taken is a sentence of the agent's own and the code 7, not a
-stack of the library:
+The default port is **8787**, and it is said in the help of the command. When the
+page of the agent is already up on that port, the command says where it is and
+leaves with the code 0 — the user asked for the page and the page is there:
+
+```bash
+$ rag-agent web
+the page is already at http://127.0.0.1:8787
+```
+
+When the port is held by something else, the agent says so in its own words and
+leaves with the code 7, not with a stack of the library:
 
 ```bash
 $ rag-agent web

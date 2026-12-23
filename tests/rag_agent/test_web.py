@@ -202,3 +202,21 @@ def test_a_port_that_is_taken_is_said_in_chinese(taken_port, capsys):
     said = capsys.readouterr().out
     assert code == 7
     assert f"端口 {taken_port} 已经被占住了" in said
+
+
+def test_the_page_that_is_already_there_is_not_a_failure(served, capsys):
+    """The user asked for the page and the page is up: that is not a failure."""
+    server, address = served
+    code = web.serve(host="127.0.0.1", port=server.server_address[1], language="en")
+    said = capsys.readouterr().out
+    assert code == 0
+    assert f"the page is already at {address}" in said
+
+
+def test_the_page_that_is_already_there_is_said_in_chinese(served, capsys):
+    """The words of the page exist in both languages."""
+    server, address = served
+    code = web.serve(host="127.0.0.1", port=server.server_address[1], language="zh")
+    said = capsys.readouterr().out
+    assert code == 0
+    assert f"页面已经在 {address}" in said

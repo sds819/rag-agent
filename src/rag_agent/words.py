@@ -108,6 +108,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the port {port} is taken: something is already listening there (close it, or ask for another one with --port)",
         "zh": "端口 {port} 已经被占住了：那儿已经有一个在听着（关掉它，或者用 --port 换一个）",
     },
+    "the_page_is_already_at": {
+        "en": "the page is already at {url}",
+        "zh": "页面已经在 {url}",
+    },
     "question": {
         "en": "question",
         "zh": "问题",

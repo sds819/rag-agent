@@ -15,6 +15,8 @@ import errno
 import html
 import secrets
 import threading
+import urllib.error
+import urllib.request
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from string import Template
@@ -331,6 +333,21 @@ class Server(ThreadingHTTPServer):
     """How many questions the page answers at the same time."""
 
 
+def _is_our_page(host: str, port: int) -> bool:
+    """Is the thing that holds the port the page of this agent?
+
+    A port that is taken is not always a failure: when the page of the agent is
+    already there, the user asked for the page and the page is up. The question
+    is answered by asking the port, not by guessing.
+    """
+    try:
+        with urllib.request.urlopen(f"http://{host}:{port}/", timeout=1) as response:
+            body = response.read(4096).decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+    return "<title>rag-agent</title>" in body
+
+
 def serve(
     host: str = "127.0.0.1",
     port: int = 8787,
@@ -345,6 +362,10 @@ def serve(
         """A port that is taken is said in a sentence, not in a stack of the library."""
         if error.errno != errno.EADDRINUSE:
             raise
+        url = f"http://{host}:{port}"
+        if _is_our_page(host, port):
+            print(words.text("the_page_is_already_at", language).format(url=url))
+            return 0
         print(words.text("port_taken", language).format(port=port))
         return 7
     server.token = secrets.token_urlsafe(16)
