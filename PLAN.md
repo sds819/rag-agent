@@ -904,10 +904,22 @@ DESIGN §13.6 第 11 条。这一轮**没有覆盖基线**：基线是不请裁�
 
 **状态：已完成**（2026-12-23，495 个测试通过）。落地产物：
 `pyproject.toml`（名字、`[project.optional-dependencies]`）、
-`loader.py`（报错里说怎么装）、`version.py`（0.6.1）、
+`loader.py`（报错里说怎么装）、`version.py`（0.6.3）、
 `.github/workflows/release.yml`（新：可信发布）、
 `README.md` / `README_zh.md`（部署与发布两节）、`CHANGELOG.md`（0.6.1）、
 `uv.lock`（新名字与 pypdf）、`tests/rag_agent/test_loader.py`（extra 的名字）。
+
+**已发布的版本，和它们是从哪个提交来的**：
+
+| 版本 | 来源提交 | tag |
+| --- | --- | --- |
+| 0.6.0 | 未记下（版本号是在 `164f793` 写的） | 已删 |
+| 0.6.1 | `53e3b85` | 已删 |
+| 0.6.2 | `2bb4973` | 已删 |
+| 0.6.3 | `f440d99` | 已删 |
+
+发布出去的文件在 PyPI 上取不回来，而 PyPI 不收同一个名字的第二个文件——所以
+**来源提交就是记录**。tag 说一个版本；tag 删了之后，提交还在。
 
 **实现的偏差**（记在这里）：
 
