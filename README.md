@@ -457,6 +457,11 @@ with its owner in front of it — is a publisher that does not exist, and the
 publish stops with `invalid-publisher`. Until the publisher is right, the
 workflow runs and stops at the publish.
 
+The versions that are already on PyPI have no tag of their own: what is
+published cannot be taken back, and PyPI takes no second file of the same
+name. The source commit is the record, and `CHANGELOG.md` writes down which
+commit each of the four versions came from.
+
 ## The layout of this repository
 
 ```

@@ -50,6 +50,10 @@ the tag that said them was removed with the words that came after.
   has them and then removed; `v0.6.2` was the tag that pointed at the version that
   carries them inside the package, and it was removed too. The version on PyPI says
   0.6.2, and the commit that carries the words is `2bb4973`.
+- **Where 0.6.2 came from.** The wheel and the sdist of 0.6.2 on PyPI were built
+  from the commit `2bb4973`, by the workflow, on its tag. That tag was removed
+  afterwards, so 0.6.2 has no tag of its own: what is published cannot be taken
+  back, and PyPI takes no second file of the same name.
 
 ## 0.6.1 — the deployment, and the name of the distribution
 
