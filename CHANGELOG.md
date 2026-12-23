@@ -128,10 +128,11 @@ layer is said in the words of the agent.
   provide that key"): a piece cannot back a "there is none", and the measure
   says so rather than hiding it.
 - **Where 0.6.0 came from.** The wheel and the sdist of 0.6.0 on PyPI were built
-  from the commit `70e943c` and uploaded by hand, with a token of my own: it is
-  the one version published before there was a workflow to publish it, and it
-  never had a tag. The token is gone, what is published cannot be taken back,
-  and PyPI takes no second file of the same name.
+  from the commit `70e943c` — the sdist on PyPI is the copy of that commit, byte
+  for byte — and uploaded by hand, with a token of my own: it is the one version
+  published before there was a workflow to publish it, and it never had a tag.
+  The token is gone, what is published cannot be taken back, and PyPI takes no
+  second file of the same name.
 
 ## 0.5.0 — the clean refusal
 
