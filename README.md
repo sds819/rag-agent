@@ -423,9 +423,22 @@ workflow by its name and by its repository, and hands out a token of its own tha
 lives for a few minutes.
 
 The publisher is registered once, on the page of the project:
-<https://pypi.org/project/rag-agent-lite/settings/publishing/> — the publisher is
-`release.yml`, the repository is `sds819/rag-agent`, and the owner is the account
-of PyPI. Until that is done, the workflow runs and stops at the publish.
+<https://pypi.org/project/rag-agent-lite/settings/publishing/> — and the four
+fields of it must say exactly these things:
+
+| field | the value |
+| --- | --- |
+| the project | `rag-agent-lite` (the page you are on) |
+| the owner | `sds819` — the owner of the repository **on GitHub**, not the name of the account on PyPI |
+| the repository | `rag-agent` |
+| the workflow | `release.yml` — the **file** of the workflow, and nothing else |
+| the environment | left empty: the workflow has no environment |
+
+The workflow knows the file by that name, so a publisher that says anything else
+— the display name of the workflow, the name of the PyPI account, a repository
+with its owner in front of it — is a publisher that does not exist, and the
+publish stops with `invalid-publisher`. Until the publisher is right, the
+workflow runs and stops at the publish.
 
 ## The layout of this repository
 

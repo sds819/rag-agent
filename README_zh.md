@@ -373,9 +373,21 @@ workflow 是 `.github/workflows/release.yml`：它构建 sdist 和 wheel，用 t
 自己发一个只活几分钟的令牌。
 
 publisher 要登记一次，在项目的页面上：
-<https://pypi.org/project/rag-agent-lite/settings/publishing/> —— publisher 是
-`release.yml`，仓库是 `sds819/rag-agent`，owner 是 PyPI 上那个账号。没登记之前，
-workflow 会跑到发布那一步然后停下。
+<https://pypi.org/project/rag-agent-lite/settings/publishing/> —— 那一页上的
+四个字段必须正好是这样：
+
+| 字段 | 填什么 |
+| --- | --- |
+| 项目 | `rag-agent-lite`（你所在的那一页） |
+| owner | `sds819`——GitHub 上仓库的**主人**，不是 PyPI 账号的名字 |
+| 仓库名 | `rag-agent` |
+| workflow | `release.yml`——workflow 的**文件名**，别的都不算 |
+| environment | 留空：workflow 没有 environment |
+
+workflow 只认自己文件的名字：登记的东西只要有一个字不一样——填了 workflow
+的显示名、填了 PyPI 账号的名字、仓库名里带上了主人——这个 publisher 就不存在，
+发布会以 `invalid-publisher` 停住。登记没登记对之前，workflow 跑到发布那一步
+就停住。
 
 ## 仓库结构
 
