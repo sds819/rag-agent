@@ -12,6 +12,134 @@ pip install rag-agent
 
 发行包叫 `rag-agent`，导入名是 `rag_agent`。
 
+## 部署
+
+代理能回答之前，要有三样东西在位：**包**、**层的注册表**（各个角色的模型）、
+**层的密钥**。
+
+### 1. 包
+
+它是一个普通的 Python 发行包。conda 环境是它合适的家：
+
+```bash
+conda create -n rag-agent python=3.11     # 建一次
+conda activate rag-agent
+cd /path/to/rag-agent
+pip install -e .                            # 代理，以及它脚下的层
+pip install pytest ruff mypy pytest-cov    # 干活的家伙：pip 不读
+                                            # [dependency-groups]
+```
+
+`pip install -e .` 把 `rag-agent` 放进环境的 PATH。先看一眼：
+
+```bash
+rag-agent --help
+pytest tests/rag_agent -q                   # 测试不联网
+```
+
+用 `uv` 的话，同样这几步是 `uv sync --locked` 与 `uv run pytest
+tests/rag_agent`：uv 读项目的依赖组，pip 不读。
+
+### 2. 层的注册表
+
+代理向层要某个角色的模型，所以层要有说得清自己做什么的条目。注册表在
+`~/.model-access/settings.yaml`：
+
+```yaml
+models:
+  chat:
+    model_name: anthropic/MiniMax-M2.7
+    api_base: https://api.nengpa.com/anthropic
+    mode: chat
+  embed:
+    model_name: qwen3.7-text-embedding-flash
+    api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+    mode: embedding
+  rerank:
+    model_name: qwen3.7-text-rerank
+    api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+    mode: rerank
+```
+
+**那个文件里没有密钥。** 密钥由层自己找：先是用户的 shell，再是
+`~/.model-access/.env`，最后是 cc-switch 选中的中继。千问的密钥写进层的那
+个文件，同一个密钥有两个名字：
+
+```bash
+# ~/.model-access/.env
+OPENAI_API_KEY=sk-...
+DASHSCOPE_API_KEY=sk-...
+```
+
+嵌入是用 OpenAI 协议问的，重排走的是厂商自己的那个面，所以这两个名字都要有。
+
+条目的 mode 就是它的角色：`mode: embedding`、`mode: rerank`，其余的对话。
+没有 mode 的条目就是对话的。
+
+代理自己的文件 `~/.rag-agent/settings.yaml`，在注册表里一个角色有多个条目时
+把角色钉死：
+
+```yaml
+embedding: embed
+rerank: rerank
+chat: chat
+```
+
+看一眼代理看见了什么：
+
+```bash
+rag-agent models        # 每个角色、它用的条目、价格（或者"未知"）
+```
+
+### 3. 嵌入面
+
+写索引需要一个嵌入的模型——向量不是可选项。上面的条目指着千问那个说
+OpenAI 协议的面，层就在那儿跟它说话。
+
+网络不在的时候，本机的一个面是退路：本地的一个面提供同一个面，层用
+OpenAI 协议跟它说话：
+
+```bash
+ollama serve &
+ollama pull nomic-embed-text
+```
+
+```yaml
+  local:
+    model_name: openai/nomic-embed-text
+    api_base: http://127.0.0.1:11434/v1
+    api_key: ollama
+    mode: embedding
+```
+
+那个面在 `http://127.0.0.1:11434/v1`，注册表的条目指着它。
+**`ingest` 之前那个面必须起着。**
+
+重排的模型可以没有：那时代理只用向量召回，并且在回答里如实说出来。
+
+### 4. 跑起来
+
+```bash
+rag-agent ingest eval/corpus                          # 把文档读进索引
+rag-agent ask "what is the schema version?"           # 提问
+rag-agent --lang zh ask "存储的 schema 版本是几？"    # 同一个命令，说中文
+rag-agent web --port 8787                             # 页面，只绑 127.0.0.1
+```
+
+索引在 `~/.rag-agent/index.db`，除非 `--db` 说了别的。
+
+两个模型的向量不可比，所以换了嵌入模型就是换了一个集合：旧的不会被覆盖，
+新的建在旧的旁边，用一个设置说现在用哪一个。见 [blue-green](#blue-green)。
+
+```bash
+rag-agent ingest eval/corpus --collection qwen --embedding embed
+rag-agent config set collection qwen                  # 退路：config set collection default
+```
+
+两件事是正常的，不是错：litellm 价格表里没有的模型会打一行
+`Could not calculate cost for model ...`，代理把花费报成**未知**
+（房规：空字段不是值）；缺重排模型这件事会在回答里说出来。
+
 ## 它做什么
 
 - **把文档切成块**：标题开一节，段落是最小的单位，太长的段落再切一次，切口重叠
@@ -91,6 +219,44 @@ rag-agent collections          # 索引里的各个集合，以及各自由什�
 `python -m rag_agent` 是同一个命令。`--lang zh` 说中文。
 `--collection NAME` 指明集合：集合绑定在做出那些向量的模型上，
 两个模型的向量永远不放在同一张表里。
+
+## 页面
+
+代理有一个自己的页面：一个问题，一个回答，和回答背后的那些块。
+
+```bash
+rag-agent web                   # http://127.0.0.1:8787
+rag-agent --lang zh web         # 同一个页面，说中文
+rag-agent web --port 9000       # 换一个端口
+rag-agent web --db other.db     # 换一个索引
+rag-agent web --collection blue # 换一个集合
+```
+
+页面由标准库伺服：代理不带 web 框架。
+
+页面上写着：
+
+- **回答**，每条结论后面是它依据的块名；
+- **每个名字的核对**：指着库里一块资料的名字会说清楚，指着不存在的名字会被标出来；
+- **降级说明**：「块只按融合排序：注册表里没有重排模型」这类话是**说出来的**，不是藏起来的；
+- **走过的路与账**：路线（单趟／代理环／弃答）、token、耗时、花费——
+  模型没有价格时，花费是**未知**；
+- **索引里的文档**，以及每篇有多少块；
+- **上一问**，让人看得见这个答案是问什么的。
+
+它拒绝什么，怎么拒：
+
+| 面 | 做法 |
+| --- | --- |
+| 地址 | 服务只绑 `127.0.0.1`；`Host` 不是本机就 403 |
+| 别的站 | 表单带一个 token；没有它的请求 403 |
+| 文件 | 超过 1 MB 的请求体 413，而且先读干净再回——客户端才分得清拒绝与失败 |
+| 人群 | 最多同时答四个问题，其余的说「忙」：模型是共享的东西，同时十个问题就是十倍的钱 |
+| 内容 | 页面上的一切都转义过；文档的文字不执行、不渲染 |
+| 索引 | 一次请求开一次索引，用完即关 |
+| 密钥 | 页面永远不显示密钥 |
+
+页面自己不留状态：每一个问题都是照那一刻磁盘上的索引问的。
 
 ## blue-green
 

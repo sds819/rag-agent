@@ -32,6 +32,143 @@ print(answer.cost)      # None when a model has no price
 print(answer.stages)    # what the embedding, the rerank and the talk cost
 ```
 
+## The deployment
+
+Three pieces have to be in place before the agent can answer: the **package**, the
+**registry of the layer** (the models of the roles), and the **keys of the layer**.
+
+### 1. The package
+
+The package is a normal Python distribution. A conda environment is a fine home
+for it:
+
+```bash
+conda create -n rag-agent python=3.11     # once
+conda activate rag-agent
+cd /path/to/rag-agent
+pip install -e .                            # the agent and the layer under it
+pip install pytest ruff mypy pytest-cov    # the tools of the work: pip does not
+                                            # read [dependency-groups]
+```
+
+`pip install -e .` puts `rag-agent` on the path of the environment. Check it:
+
+```bash
+rag-agent --help
+pytest tests/rag_agent -q                   # the tests do not touch the network
+```
+
+With `uv` the same ground is covered by `uv sync --locked` and `uv run pytest
+tests/rag_agent`; `uv` reads the dependency groups of the project, `pip` does
+not.
+
+### 2. The registry of the layer
+
+The agent asks the layer for a model of a role, so the layer needs entries that
+say what they do. The registry is `~/.model-access/settings.yaml`:
+
+```yaml
+models:
+  chat:
+    model_name: anthropic/MiniMax-M2.7
+    api_base: https://api.nengpa.com/anthropic
+    mode: chat
+  embed:
+    model_name: qwen3.7-text-embedding-flash
+    api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+    mode: embedding
+  rerank:
+    model_name: qwen3.7-text-rerank
+    api_base: https://dashscope.aliyuncs.com/compatible-mode/v1
+    mode: rerank
+```
+
+**No key goes in that file.** The layer finds the keys itself: the shell of the
+user first, then `~/.model-access/.env`, and last the relay that cc-switch has
+selected. The key of Qwen goes in that file of the layer, under the two names it
+is known by:
+
+```bash
+# ~/.model-access/.env
+OPENAI_API_KEY=sk-...
+DASHSCOPE_API_KEY=sk-...
+```
+
+The embedding is asked in the OpenAI protocol and the rerank on the face of the
+vendor, so the two names of the same key are both wanted.
+
+The mode of an entry is what makes it a role: `mode: embedding`, `mode: rerank`,
+and everything else chats. An entry without a mode chats.
+
+The agent's own file, `~/.rag-agent/settings.yaml`, pins the roles when the
+registry holds more than one of them:
+
+```yaml
+embedding: embed
+rerank: rerank
+chat: chat
+```
+
+Check what the agent sees:
+
+```bash
+rag-agent models        # every role, the entry of each, the price (or "unknown")
+```
+
+### 3. The embedding face
+
+A model that embeds is needed to write the index — a vector is not optional. The
+entry above points at the face of Qwen that speaks the OpenAI protocol, and the
+layer speaks to it there.
+
+A face on the machine of the user is the way out when the network is not there: a
+local one serves the same face, and the layer speaks to it in the OpenAI protocol
+as well.
+
+```bash
+ollama serve &
+ollama pull nomic-embed-text
+```
+
+```yaml
+  local:
+    model_name: openai/nomic-embed-text
+    api_base: http://127.0.0.1:11434/v1
+    api_key: ollama
+    mode: embedding
+```
+
+The face of the local one is at `http://127.0.0.1:11434/v1`, and the entry of the
+registry points at it. **The face must be up before `ingest` runs.**
+
+A rerank model may be missing: the agent then recalls by the vector alone and
+says so in the answer.
+
+### 4. Run it
+
+```bash
+rag-agent ingest eval/corpus                          # read the documents
+rag-agent ask "what is the schema version?"           # answer a question
+rag-agent --lang zh ask "存储的 schema 版本是几？"    # the same, in Chinese
+rag-agent web --port 8787                             # the page, 127.0.0.1 only
+```
+
+The index lives in `~/.rag-agent/index.db` unless `--db` says otherwise.
+
+The vectors of two models are not comparable, so a new embedding model means a
+new collection: the old one is not overwritten, the new one is built beside it
+and a setting says which one is in use. See [the blue-green](#the-blue-green).
+
+```bash
+rag-agent ingest eval/corpus --collection qwen --embedding embed
+rag-agent config set collection qwen                  # the way back: config set collection default
+```
+
+Two things are normal and are not errors: a model with no price in the table of
+litellm prints `Could not calculate cost for model ...` and the agent reports
+the cost as **unknown** (the house rule: an empty field is not a value), and a
+missing rerank model is said out loud in the answer.
+
 ## What it does
 
 - **cuts a document into pieces**: a heading opens a section, a paragraph is the
@@ -135,6 +272,48 @@ rag-agent collections          # the collections of the index, and their models
 `python -m rag_agent` is the same command. `--lang zh` speaks Chinese.
 `--collection NAME` names the collection: a collection is bound to the model
 that made its vectors, so two models never share one table.
+
+## The page
+
+The agent has a page of its own: a question, an answer, and the pieces behind
+the answer.
+
+```bash
+rag-agent web                   # http://127.0.0.1:8787
+rag-agent --lang zh web         # the same page, in Chinese
+rag-agent web --port 9000       # another port
+rag-agent web --db other.db     # another index
+rag-agent web --collection blue # another collection
+```
+
+The page is served by the standard library: the agent carries no web framework.
+
+What it shows:
+
+- **the answer**, with the name of the piece every claim came from;
+- **the check of every name**: a name that points at a piece of the library is
+  said so, a name that points at nothing is marked as one;
+- **the degradation**: "the pieces were only put in order by their rank, there
+  is no rerank model in the registry" is said out loud, not hidden;
+- **the road and the bill**: the route (one search, a loop, a refusal), the
+  tokens, the latency, and the cost — **unknown** when the model has no price;
+- **the documents of the index**, with the number of pieces of each;
+- **the question before**, so that the user sees what the answer is about.
+
+What it refuses, and how:
+
+| face | the measure |
+| --- | --- |
+| the address | the server binds `127.0.0.1`; a `Host` that is not this machine is refused with 403 |
+| another site | the form carries a token; a request without it is refused with 403 |
+| a file | a body over 1 MB is refused with 413, and it is read and dropped, so that the client can tell a refusal from a failure |
+| a crowd | at most four questions are answered at the same time; the others are told to wait — the models are the shared thing, and ten questions at once cost ten times one |
+| the content | everything the page shows is escaped; the text of the documents is never executed |
+| the index | the store is opened for the length of a request and closed after it |
+| the keys | the page never shows a key |
+
+The page has no state of its own: every question is asked against the index as
+it is on the disk at that moment.
 
 ## The blue-green
 
