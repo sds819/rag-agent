@@ -20,18 +20,24 @@ import threading
 from contextlib import closing
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
-from rag_agent import compat, config, fusion, page, words
+from rag_agent import compat, config, fusion, loader, page, upload, words
 from rag_agent.agent import RagAgent
+from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
+from rag_agent.index import Indexer
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
-from rag_agent.store import DEFAULT_COLLECTION, Run, Store
+from rag_agent.store import DEFAULT_COLLECTION, Run, Store, StoreMismatchError
 
 MAX_BODY = 1 << 20
 """How many bytes a request may bring. A question is not a file."""
+
+MAX_UPLOAD = 16 << 20
+"""How many bytes a document may bring. A document is not a question."""
 
 MAX_QUESTIONS = 4
 """How many questions the page answers at the same time.
@@ -45,7 +51,7 @@ REQUEST_TIMEOUT = 30.0
 """How long the page waits for the words of a request. A client that stops
 talking does not hold a thread of the page forever."""
 
-DRAIN = 8 << 20
+DRAIN = 32 << 20
 """How many bytes of a body that is too big are read and dropped.
 
 A body that is dropped without being read leaves the client with a broken
@@ -57,6 +63,9 @@ ROLES = ("chat", "rerank", "embedding")
 
 HISTORY = 20
 """How many answers the left column shows. The newest first."""
+
+DOCUMENTS = 5
+"""How many documents the page names. The newest first."""
 
 
 def _number(value: Any) -> float | None:
@@ -164,7 +173,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_is_local():
             self._refuse()
             return
+        if self._path() == "/documents":
+            self._send(self._documents_page(shown=self._wanted_document()))
+            return
         self._send(self._render(run=self._wanted_run()))
+
+    def _path(self) -> str:
+        """The path of the request, without the query and without the last slash."""
+        path = urlsplit(self.path).path
+        return path.rstrip("/") or "/"
 
     def _wanted_run(self) -> str:
         """The turn of the history that the page is asked to show.
@@ -175,24 +192,39 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("run", [""])[0]).strip()
 
+    def _wanted_document(self) -> str:
+        """The document that the page of the documents is asked to show."""
+        query = parse_qs(urlsplit(self.path).query)
+        return str(query.get("document", [""])[0]).strip()
+
     def do_POST(self) -> None:
-        """A question is asked, or the models of the page are chosen."""
+        """A question is asked, the models are chosen, or a document is brought."""
         if not self._host_is_local():
             self._refuse()
             return
+        path = self._path()
+        limit = MAX_UPLOAD if path.startswith("/documents") else MAX_BODY
         length = int(self.headers.get("Content-Length", "0") or 0)
-        if length > MAX_BODY:
+        if length > limit:
             """A body that is too big is not a question."""
             self._drain(length)
             self._too_big()
             return
-        form = parse_qs(self.rfile.read(length).decode("utf-8", errors="replace"))
-        given = form.get("token", [""])[0]
+        parts = upload.parts(self.rfile.read(length), str(self.headers.get("Content-Type", "")))
+        given = upload.text_of(parts.get("token"))
         if not secrets.compare_digest(given, self.token):
             """The request does not come from the page of the user."""
             self._refuse()
             return
-        if self.path.split("?")[0] == "/settings":
+        if path == "/documents":
+            source, notice = self._bring(parts)
+            self._send(self._documents_page(notice=notice, shown=source))
+            return
+        if path == "/documents/ingest":
+            self._send(self._documents_page(notice=self._ingest(upload.text_of(parts.get("source")))))
+            return
+        form = {name: [upload.text_of(part)] for name, part in parts.items()}
+        if path == "/settings":
             self._send(self._render(notice=self._save(form)))
             return
         question = form.get("question", [""])[0].strip()
@@ -539,6 +571,216 @@ class Handler(BaseHTTPRequestHandler):
             f"   {words.text('latency', self.language)}: {latency_ms} ms"
         )
 
+    def _money(self, usage: Any) -> str:
+        """What a call of a model cost, said the way it is.
+
+        A model that has no price has an unknown cost: the page says unknown
+        and not a zero.
+        """
+        money = (
+            f"{words.text('cost', self.language)}: {float(usage.cost or 0.0):.6f}"
+            if usage.priced
+            else words.text("cost_unknown", self.language)
+        )
+        return f"{money}   {words.text('tokens', self.language)}: {int(usage.tokens)}"
+
+    # -- the page of the documents ----------------------------------------------
+
+    def _words_of_the_documents_page(self) -> dict[str, str]:
+        """The words of the page of the documents, in the language of the page."""
+        language = self.language
+        said = [
+            "bring_a_document",
+            "choose_a_file",
+            "paste_the_text",
+            "the_path_of_the_file",
+            "the_name_of_the_document",
+            "parse",
+            "the_original",
+            "the_parsed",
+            "the_uploads",
+            "documents",
+            "back_to_the_talk",
+            "tokens",
+            "write_into_the_index",
+            "the_ingest_costs",
+        ]
+        return {name: words.text(name, language) for name in said}
+
+    def _documents_page(self, notice: str = "", shown: str = "") -> str:
+        """The page of the documents: what the user brought, and what it became.
+
+        The document that is shown is shown twice: the words of it, and the
+        pieces it was cut into. The two are the same document, and the page
+        says so.
+        """
+        said = self._words_of_the_documents_page()
+        original, parsed, trouble = ("", "", "")
+        if shown:
+            shown = self._where(shown)
+            original, parsed, trouble = self._parse(shown, said)
+        view = page.Documents(
+            token=self.token,
+            language=self.language,
+            collection=self._collection_chip(),
+            notice=trouble or notice,
+            form=page.upload_form(self.token, said),
+            original=original,
+            parsed=parsed,
+            uploads=page.files(self._uploads(), said["the_uploads"]),
+            sources=page.files(self._recent_documents(), said["documents"]),
+            placeholders=said,
+        )
+        return page.render_documents(view)
+
+    def _where(self, shown: str) -> str:
+        """Where the document that is shown is: a path, or a name in the home.
+
+        The name is what the page carries in its links; the path is where the
+        document really is.
+        """
+        if Path(shown).is_file():
+            return shown
+        candidate = upload.uploads_dir() / upload.clean_name(shown)
+        return str(candidate) if candidate.is_file() else shown
+
+    def _bring(self, parts: dict[str, tuple[str, bytes]]) -> tuple[str, str]:
+        """The document the user brought: a file, a text, or the path of a file.
+
+        The three ways end the same way: the words of the document are on the
+        disk, so that the original can be shown again and the index can read
+        it later.
+        """
+        language = self.language
+        name = upload.text_of(parts.get("name")).strip()
+        given = parts.get("file")
+        if given is not None and given[1]:
+            """A file that was chosen is brought into the home of the agent."""
+            path = upload.save(given[0] or name or upload.DEFAULT_NAME, given[1])
+            return str(path), ""
+        text = upload.text_of(parts.get("text")).strip()
+        if text:
+            """A text that was pasted is a document of its own."""
+            path = upload.save(name or upload.DEFAULT_NAME, text.encode("utf-8"))
+            return str(path), ""
+        where = upload.text_of(parts.get("path")).strip()
+        if where:
+            """A file of this machine is read where it is: it is not copied."""
+            if not Path(where).is_file():
+                return "", page.note(
+                    _escape(words.text("the_file_is_not_there", language).format(name=where)),
+                    "bad",
+                )
+            return where, ""
+        return "", page.note(_escape(words.text("nothing_to_read", language)), "bad")
+
+    def _parse(self, source: str, said: dict[str, str]) -> tuple[str, str, str]:
+        """The document is read and cut into its pieces.
+
+        No model is asked: a parse is a cut and a count of tokens, and it is
+        free. The words of the document and the pieces it was cut into are
+        returned, and a sentence when the document could not be read.
+        """
+        language = self.language
+        path = Path(source)
+        if not path.is_file():
+            return (
+                "",
+                "",
+                page.note(
+                    _escape(words.text("the_file_is_not_there", language).format(name=source)),
+                    "bad",
+                ),
+            )
+        try:
+            text = loader.read(path)
+        except loader.LoaderError as error:
+            return (
+                "",
+                "",
+                page.note(
+                    _escape(words.text("cannot_read", language).format(what=str(error))),
+                    "bad",
+                ),
+            )
+        items = []
+        for piece in chunk_document(text, str(path)):
+            for child in piece.children:
+                items.append(
+                    page.cut(
+                        identifier(str(path), child.ordinal, self.collection),
+                        child.title,
+                        child.token_count,
+                        child.text,
+                        said["tokens"],
+                    )
+                )
+        action = page.ingest_form(self.token, str(path), said["write_into_the_index"])
+        return (
+            page.original(text, said["the_original"]),
+            page.parsed("".join(items), said["the_parsed"], said["the_ingest_costs"], action),
+            "",
+        )
+
+    def _ingest(self, source: str) -> str:
+        """The document goes into the index: the embedding model is asked.
+
+        The money of it is said the way it is: a model that has no price has
+        an unknown cost, and the page says unknown and not a zero.
+        """
+        language = self.language
+        path = Path(source)
+        if not path.is_file():
+            return page.note(
+                _escape(words.text("the_file_is_not_there", language).format(name=source)),
+                "bad",
+            )
+        try:
+            with closing(Store(self.db or config.index_path(), self.collection)) as store:
+                models = models_of(self.db, self.collection)
+                indexer = Indexer(store, models.embedder(), models.spec("embedding").model, CHUNKER)
+                pieces = indexer.add(path)
+        except MissingModelError:
+            return page.note(_escape(words.text("no_model", language).format(role="embedding")), "bad")
+        except StoreMismatchError as error:
+            return page.note(_escape(str(error)), "bad")
+        lines = [
+            words.text("indexed", language).format(pieces=pieces, documents=1),
+            words.text("embedded", language).format(
+                embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
+            ),
+            self._money(indexer.usage),
+        ]
+        return page.note("<br>".join(_escape(line) for line in lines), "good")
+
+    def _uploads(self) -> str:
+        """The documents the user brought, the newest first."""
+        rows = []
+        try:
+            found = sorted(upload.uploads_dir().iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
+        except OSError:
+            found = []
+        for item in found[:DOCUMENTS]:
+            if not item.is_file():
+                continue
+            rows.append(
+                f'<li><a href="/documents?document={_escape(quote(item.name, safe=""))}">{_escape(item.name)}</a></li>'
+            )
+        if not rows:
+            return f'<li class="empty">{_escape(words.text("nothing_uploaded", self.language))}</li>'
+        return "".join(rows)
+
+    def _recent_documents(self) -> str:
+        """The documents of the index that came in last, the newest first."""
+        try:
+            with closing(Store(self.db or config.index_path(), self.collection)) as store:
+                rows = store.recent_documents(DOCUMENTS)
+        except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
+            rows = []
+        if not rows:
+            return f'<li class="empty">{_escape(words.text("nothing_indexed", self.language))}</li>'
+        return "".join(f"<li>{_escape(str(row['source']))} — {int(row['chunks'])}</li>" for row in rows)
+
     # -- the page --------------------------------------------------------------
 
     def _render(
@@ -554,7 +796,7 @@ class Handler(BaseHTTPRequestHandler):
         language = self.language
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
-                rows = store.sources()
+                rows = store.recent_documents(DOCUMENTS)
                 collections = store.collections()
                 history = store.runs(HISTORY)
                 chosen = store.run_of(run) if run else None
@@ -593,6 +835,7 @@ class Handler(BaseHTTPRequestHandler):
                 "the_models_of_the_page": words.text("the_models_of_the_page", language),
                 "the_history": words.text("the_history", language),
                 "documents": words.text("documents", language),
+                "the_documents_page": words.text("the_documents_page", language),
             },
         )
         return page.render(view)

@@ -1,0 +1,248 @@
+"""The page of the documents: what the user brings, and what it becomes.
+
+The documents come in three ways — a file, a text, a path — and the page
+shows the same two things for all of them: the original, and the pieces the
+document was cut into.
+"""
+
+from __future__ import annotations
+
+import threading
+import urllib.error
+import urllib.request
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import urlencode
+
+import pytest
+
+from rag_agent import web
+from rag_agent.store import Store
+
+from .fakes import FakeEmbedder
+
+BOUNDARY = "----rag-agent-boundary"
+
+DOCUMENT = """# The room
+
+The cat sleeps in the room of the context.
+
+## The window
+
+The window is a hole in the wall.
+"""
+
+
+@pytest.fixture
+def served(tmp_path):
+    """The page, served on a port of the machine, and the token of it."""
+    server = web.Server(("127.0.0.1", 0), web.Handler)
+    server.token = "the-token"
+    server.db = str(tmp_path / "index.db")
+    server.language = "en"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server, f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def _get(address: str, path: str = "/") -> str:
+    with urllib.request.urlopen(address + path, timeout=10) as response:
+        return response.read().decode("utf-8")
+
+
+def _body(fields: dict[str, str], files: dict[str, tuple[str, bytes]] | None = None) -> tuple[str, bytes]:
+    """A body of a browser: the fields, and the files that came with them."""
+    body = b""
+    for name, value in fields.items():
+        body += f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+    for name, (filename, data) in (files or {}).items():
+        body += (
+            f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="{name}"; filename="{filename}"\r\n'
+            "Content-Type: text/plain\r\n\r\n"
+        ).encode()
+        body += data + b"\r\n"
+    body += f"--{BOUNDARY}--\r\n".encode()
+    return f"multipart/form-data; boundary={BOUNDARY}", body
+
+
+def _post(
+    address: str,
+    token: str,
+    path: str = "/",
+    fields: dict[str, str] | None = None,
+    files: dict[str, tuple[str, bytes]] | None = None,
+) -> str:
+    """A post of the page: a form, or a form with a file in it."""
+    given = dict(fields or {})
+    given["token"] = token
+    if files:
+        content_type, body = _body(given, files)
+    else:
+        content_type = "application/x-www-form-urlencoded"
+        body = urlencode(given).encode()
+    request = urllib.request.Request(address + path, data=body, method="POST")
+    request.add_header("Content-Type", content_type)
+    with urllib.request.urlopen(request, timeout=10) as response:
+        return response.read().decode("utf-8")
+
+
+class _FakeModels:
+    """The models of a collection, without the layer: one fake embedder."""
+
+    def __init__(self, embedder: FakeEmbedder) -> None:
+        self._embedder = embedder
+
+    def embedder(self) -> FakeEmbedder:
+        """The model that embeds."""
+        return self._embedder
+
+    def spec(self, role: str) -> SimpleNamespace:
+        """What the agent sees of the model of a role."""
+        return SimpleNamespace(model="fake/embed", name="fake", priced=True)
+
+
+def test_the_home_page_links_to_the_documents(served):
+    """The page of the documents is one click away."""
+    _, address = served
+    page = _get(address)
+    assert 'href="/documents"' in page
+    assert "the documents" in page
+
+
+def test_the_documents_page_has_the_three_ways_in(served):
+    """The document comes in as a file, as a text, or as a path."""
+    _, address = served
+    page = _get(address, "/documents")
+    assert 'enctype="multipart/form-data"' in page
+    assert 'type="file"' in page
+    assert 'name="text"' in page
+    assert 'name="path"' in page
+
+
+def test_a_file_that_was_chosen_is_shown_and_cut(served):
+    """The file is shown as it was, and as it was cut."""
+    _, address = served
+    page = _post(address, "the-token", "/documents", files={"file": ("notes.md", DOCUMENT.encode())})
+    assert "The cat sleeps in the room of the context." in page
+    assert "the document after the cut" in page
+    assert "The window" in page
+    assert "tokens" in page
+    assert "write it into the index" in page
+
+
+def test_a_text_that_was_pasted_is_shown_and_cut(served):
+    """A text that was pasted is a document of its own."""
+    _, address = served
+    page = _post(address, "the-token", "/documents", fields={"text": DOCUMENT, "name": "pasted.md"})
+    assert "The cat sleeps in the room of the context." in page
+    assert "the document after the cut" in page
+
+
+def test_a_path_of_this_machine_is_shown_and_cut(served, tmp_path):
+    """A file of this machine is read where it is."""
+    _, address = served
+    path = tmp_path / "notes.md"
+    path.write_text(DOCUMENT, encoding="utf-8")
+    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    assert "The cat sleeps in the room of the context." in page
+    assert "the document after the cut" in page
+
+
+def test_a_path_that_is_not_there_is_not_invented(served, tmp_path):
+    """A file that is not there says so, and shows nothing of its own."""
+    _, address = served
+    page = _post(address, "the-token", "/documents", fields={"path": str(tmp_path / "ghost.md")})
+    assert "is not there" in page
+    assert "The cat sleeps" not in page
+
+
+def test_a_kind_that_is_not_known_says_which_file(served, tmp_path):
+    """A file of a kind the agent does not know is an error with its name in it."""
+    _, address = served
+    path = tmp_path / "notes.unknown"
+    path.write_text(DOCUMENT, encoding="utf-8")
+    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    assert "the document was not read" in page
+    assert "notes.unknown" in page
+
+
+def test_a_document_without_a_body_says_there_is_nothing_to_read(served):
+    """Nothing was brought: the page says so."""
+    _, address = served
+    page = _post(address, "the-token", "/documents")
+    assert "there is nothing to read" in page
+
+
+def test_the_document_is_written_into_the_index(served, monkeypatch):
+    """The button writes the document into the index: the model is asked."""
+    server, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    page = _post(
+        address,
+        "the-token",
+        "/documents",
+        fields={"text": DOCUMENT, "name": "written.md"},
+    )
+    written = _post(address, "the-token", "/documents/ingest", fields={"source": page_source(page)})
+    assert "indexed" in written
+    assert "pieces" in written
+    store = Store(server.db, "default")
+    try:
+        sources = [row["source"] for row in store.sources()]
+    finally:
+        store.close()
+    assert any("written.md" in source for source in sources)
+
+
+def test_the_write_into_the_index_needs_the_token(served, monkeypatch):
+    """A request that does not come from the page is refused."""
+    server, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        _post(address, "the-wrong-token", "/documents/ingest", fields={"source": str(Path.home())})
+    assert caught.value.code == 403
+
+
+def test_a_document_that_was_brought_can_be_opened_again(served):
+    """The original is on the disk: it can be shown again."""
+    _, address = served
+    _post(address, "the-token", "/documents", files={"file": ("again.md", DOCUMENT.encode())})
+    page = _get(address, "/documents")
+    assert "again.md" in page
+    opened = _get(address, "/documents?document=again.md")
+    assert "The cat sleeps in the room of the context." in opened
+
+
+def test_the_page_keeps_the_five_documents_that_came_in_last(served):
+    """The page names the newest documents, and not all of them."""
+    server, address = served
+    store = Store(server.db, "default")
+    try:
+        for number in range(7):
+            store.put_document(f"doc{number}.md", f"hash-{number}")
+        store.commit()
+    finally:
+        store.close()
+    page = _get(address)
+    assert "doc6.md" in page
+    assert "doc2.md" in page
+    assert "doc1.md" not in page
+
+
+def test_the_page_has_a_fixed_size_and_one_scrollbar(served):
+    """The page is 80% wide, one screen tall, and it scrolls."""
+    _, address = served
+    page = _get(address)
+    assert "width: 80%;" in page
+    assert "height: 100vh;" in page
+    assert "overflow-y: auto;" in page
+    assert page.index('class="aurora"') > page.index('class="page"')
+    assert "the aurora is inside the page" not in page
+
+
+def page_source(page: str) -> str:
+    """The path of the document that is shown on the page."""
+    start = page.index('name="source" value="') + len('name="source" value="')
+    return page[start : page.index('"', start)]

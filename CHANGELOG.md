@@ -3,6 +3,34 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.9.0 — the page of a fixed size, and the page of the documents
+
+The page grew until it needed a scrollbar of the browser, and the documents
+could only be read from the command line. Now the page keeps its size, and
+there is a page of its own for the documents.
+
+- **The page has a size.** It is 80% wide and one screen tall, and what does
+  not fit scrolls inside the page — the browser's own scrollbar is not the
+  page's scrollbar.
+- **The wall of colour moved into the page.** The glass has to blur something:
+  a scroll container between the wall and the cards would be a new backdrop
+  root, and the blur would find nothing. The aurora lives inside the page now,
+  and the glass still blurs it — checked with the browser, not with the eye.
+- **The page names the five newest documents.** The index is full of documents;
+  the page says the five that came in last, and the rest wait.
+- **There is a page of the documents.** A file that is chosen, a text that is
+  pasted, or the path of a file of this machine — three ways in, and the page
+  shows the same two things for all of them: the **original**, the words as
+  they were given, and the **parsed document**, the pieces it was cut into,
+  side by side.
+- **A parse costs nothing.** Reading the file and cutting it into pieces asks
+  no model. Only the button that writes the document into the index asks the
+  embedding model, and the page says what that costs — unknown when the model
+  has no price, and never a zero.
+- **A document that was brought can be opened again.** The words are on the
+  disk, under the home of the agent, so the original can be read again and the
+  index can read it later.
+
 ## 0.8.0 — the page in three columns
 
 The page had everything and no shape: one column, and the history nowhere on

@@ -580,6 +580,74 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "cost unknown",
         "zh": "花费未知",
     },
+    "the_documents_page": {
+        "en": "documents",
+        "zh": "文档",
+    },
+    "back_to_the_talk": {
+        "en": "back to the talk",
+        "zh": "回到对话",
+    },
+    "bring_a_document": {
+        "en": "bring a document",
+        "zh": "拿一份文档进来",
+    },
+    "choose_a_file": {
+        "en": "choose a file",
+        "zh": "选一个文件",
+    },
+    "paste_the_text": {
+        "en": "paste the text",
+        "zh": "把文字贴在这里",
+    },
+    "the_path_of_the_file": {
+        "en": "the path of a file on this machine",
+        "zh": "本机文件路径",
+    },
+    "the_name_of_the_document": {
+        "en": "the name of the document",
+        "zh": "文档的名字",
+    },
+    "parse": {
+        "en": "parse",
+        "zh": "解析",
+    },
+    "the_original": {
+        "en": "the original",
+        "zh": "原文",
+    },
+    "the_parsed": {
+        "en": "the document after the cut",
+        "zh": "解析后的文档",
+    },
+    "the_pieces_of_the_document": {
+        "en": "the document was cut into these pieces; each of them is what the search finds",
+        "zh": "文档被切成了这些块；每一块都是检索找得到的东西",
+    },
+    "the_uploads": {
+        "en": "the documents you brought",
+        "zh": "你拿进来的文档",
+    },
+    "nothing_uploaded": {
+        "en": "no document was brought yet",
+        "zh": "还没有拿进来过文档",
+    },
+    "nothing_to_read": {
+        "en": "there is nothing to read: choose a file, paste a text, or write the path of a file",
+        "zh": "没有可读的东西：选一个文件、贴一段文字，或者写一个文件的路径",
+    },
+    "the_file_is_not_there": {
+        "en": "the file '{name}' is not there",
+        "zh": "文件 '{name}' 不在那里",
+    },
+    "write_into_the_index": {
+        "en": "write it into the index",
+        "zh": "写进索引",
+    },
+    "the_ingest_costs": {
+        "en": "writing it into the index asks the embedding model: it costs money, and a model without a price has an unknown cost",
+        "zh": "写进索引要问嵌入模型：要花钱，没有价格的模型花费未知",
+    },
 }
 
 

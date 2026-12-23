@@ -49,11 +49,12 @@ STYLE = """
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; }
+html, body { margin: 0; padding: 0; height: 100%; }
 html { background: #eaf0f7; }
 @media (prefers-color-scheme: dark) { html { background: #09090c; } }
 body {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   font: 16px/1.65 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
         system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   color: var(--ink);
@@ -63,7 +64,7 @@ body {
 .aurora {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 0;
   pointer-events: none;
   background:
     radial-gradient(46% 46% at 12% 16%, rgba(255,176,214,.85), transparent 62%),
@@ -84,13 +85,22 @@ body {
   }
 }
 .page {
-  max-width: 74rem;
+  width: 80%;
+  height: 100vh;
   margin: 0 auto;
-  padding: 2.2rem 1.1rem 4rem;
+  padding: 1.6rem 1.1rem 3rem;
+  overflow-y: auto;
+  overflow-x: hidden;
+  position: relative;
+}
+.sheet {
   display: flex;
   flex-direction: column;
   gap: 1.05rem;
+  position: relative;
+  z-index: 1;
 }
+@media (max-width: 48rem) { .page { width: 96%; } }
 .layout {
   display: grid;
   grid-template-columns: 16rem minmax(0, 1fr) 21rem;
@@ -128,6 +138,16 @@ body {
   font-weight: 650;
   letter-spacing: .01em;
 }
+.head a {
+  color: var(--ink);
+  text-decoration: none;
+  font-size: .86rem;
+  padding: .3rem .8rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-strong);
+}
+.head a:hover { filter: brightness(1.06); }
 .empty { color: var(--muted); font-size: .9rem; }
 h2 {
   margin: 0 0 .85rem;
@@ -307,6 +327,49 @@ button:active { transform: scale(.98); }
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+.docs { display: flex; flex-direction: column; gap: 1.05rem; }
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.05rem;
+  align-items: start;
+}
+@media (max-width: 68rem) { .pair { grid-template-columns: minmax(0, 1fr); } }
+.field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .85rem; }
+.field label { font-size: .82rem; color: var(--muted); }
+input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width: 100%; }
+textarea {
+  font: inherit;
+  color: var(--ink);
+  background: var(--glass-strong);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: .7rem .85rem;
+  width: 100%;
+  min-height: 7rem;
+  resize: vertical;
+  outline: none;
+}
+textarea:focus { box-shadow: 0 0 0 3px rgba(10,132,255,.3); }
+.raw {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .8rem;
+  line-height: 1.55;
+  max-height: 34rem;
+  overflow: auto;
+}
+.cut { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: .75rem; }
+.cut li { border-top: 1px solid var(--line); padding-top: .6rem; font-size: .86rem; }
+.cut li:first-child { border-top: none; padding-top: 0; }
+.cut .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .76rem; }
+.cut .title { color: var(--muted); font-size: .78rem; }
+.cut .body { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--muted); margin-top: .3rem; }
+.files { list-style: none; margin: 0; padding: 0; font-size: .89rem; }
+.files li { padding: .2rem 0; }
+.files a { color: var(--ink); text-decoration: none; }
+.files a:hover { text-decoration: underline; }
 """
 
 TEMPLATE = Template(
@@ -320,11 +383,13 @@ TEMPLATE = Template(
 <style>$style</style>
 </head>
 <body>
-<div class="aurora"></div>
 <main class="page">
+  <div class="aurora"></div>
+  <div class="sheet">
   <header class="glass head">
     <h1>rag-agent</h1>
     $collection
+    <a href="/documents">$the_documents_page</a>
   </header>
 
   <div class="layout">
@@ -368,6 +433,7 @@ $roles
         $notice
       </section>
     </div>
+  </div>
   </div>
 </main>
 </body>
@@ -418,6 +484,7 @@ def render(view: View) -> str:
         the_models=escape(words.get("the_models_of_the_page", "the models of the page")),
         the_history=escape(words.get("the_history", "the history of the answers")),
         documents=escape(words.get("documents", "documents")),
+        the_documents_page=escape(words.get("the_documents_page", "the documents")),
         collection=view.collection,
         cost=view.cost,
         last=view.last,
@@ -533,3 +600,161 @@ def turn(question: str, answer: str, notes: str = "", pieces: str = "") -> str:
     if pieces:
         line += pieces
     return card(line + "</div>")
+
+
+# ---- the page of the documents ----
+
+DOCUMENTS_TEMPLATE = Template(
+    """<!doctype html>
+<html lang="$lang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>rag-agent</title>
+<style>$style</style>
+</head>
+<body>
+<main class="page">
+  <div class="aurora"></div>
+  <div class="sheet">
+  <header class="glass head">
+    <h1>rag-agent</h1>
+    $collection
+    <a href="/">$back_to_the_talk</a>
+  </header>
+
+  <div class="docs">
+    $notice
+    $form
+    $pair
+    $uploads
+    $sources
+  </div>
+  </div>
+</main>
+</body>
+</html>
+"""
+)
+
+
+@dataclass
+class Documents:
+    """What the page of the documents shows. Every field is a string, most of them HTML."""
+
+    token: str = ""
+    language: str = "en"
+    collection: str = ""
+    notice: str = ""
+    form: str = ""
+    original: str = ""
+    parsed: str = ""
+    uploads: str = ""
+    sources: str = ""
+    placeholders: dict[str, str] = field(default_factory=dict)
+    """The words of the page, in the language of the page."""
+
+
+def render_documents(view: Documents) -> str:
+    """The page of the documents: the glass, the same words, and the documents."""
+    words = view.placeholders
+    pair = ""
+    if view.original or view.parsed:
+        pair = f'<div class="pair">{view.original}{view.parsed}</div>'
+    return DOCUMENTS_TEMPLATE.substitute(
+        style=STYLE,
+        lang=escape(view.language),
+        token=escape(view.token),
+        collection=view.collection,
+        notice=view.notice,
+        form=view.form,
+        pair=pair,
+        uploads=view.uploads,
+        sources=view.sources,
+        back_to_the_talk=escape(words.get("back_to_the_talk", "back to the talk")),
+    )
+
+
+def upload_form(token: str, words: dict[str, str]) -> str:
+    """The three ways a document comes in: a file, a text, or a path.
+
+    One form carries all three: the browser sends them the same way, and the
+    server takes the first one that is there.
+    """
+    body = (
+        f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
+        f'<form method="post" action="/documents" enctype="multipart/form-data">'
+        f'<input type="hidden" name="token" value="{escape(token)}">'
+        f'<div class="field"><label for="file">{escape(words.get("choose_a_file", "choose a file"))}</label>'
+        '<input type="file" id="file" name="file"></div>'
+        f'<div class="field"><label for="text">{escape(words.get("paste_the_text", "paste the text"))}</label>'
+        '<textarea id="text" name="text"></textarea></div>'
+        f'<div class="field"><label for="path">{escape(words.get("the_path_of_the_file", "the path of a file"))}</label>'
+        '<input type="text" id="path" name="path" placeholder="docs/DESIGN.md"></div>'
+        f'<div class="field"><label for="name">{escape(words.get("the_name_of_the_document", "the name of the document"))}</label>'
+        '<input type="text" id="name" name="name"></div>'
+        f'<p><button type="submit">{escape(words.get("parse", "parse"))}</button></p>'
+        "</form>"
+    )
+    return card(body)
+
+
+def original(text: str, title: str) -> str:
+    """The document as it was given: its words, one word after the other."""
+    if not text:
+        return ""
+    body = f'<h2>{escape(title)}</h2><div class="raw">{escape(text)}</div>'
+    return card(body)
+
+
+def cut(identifier: str, title: str, tokens: int, body: str, label: str) -> str:
+    """One piece of a parsed document: its name, where it is, and its words."""
+    parts = []
+    if identifier:
+        parts.append(f'<span class="id">{escape(identifier)}</span>')
+    if title:
+        parts.append(f'<span class="title">{escape(title)}</span>')
+    if tokens:
+        parts.append(f'<span class="chip score">{escape(label)} {escape(str(int(tokens)))}</span>')
+    line = " ".join(parts)
+    return f'<li>{line}<div class="body">{escape(body)}</div></li>'
+
+
+def parsed(items: str, title: str, footer: str = "", action: str = "") -> str:
+    """The document after the cut: the pieces it was cut into.
+
+    The action is the way out of the page: the button that writes the
+    document into the index, and the words of what it costs.
+    """
+    if not items:
+        return ""
+    body = f'<h2>{escape(title)}</h2><ul class="cut">{items}</ul>'
+    if footer:
+        body += f'<p class="footnote">{escape(footer)}</p>'
+    if action:
+        body += action
+    return card(body)
+
+
+def files(items: str, title: str) -> str:
+    """The documents that are on the disk: the ones the user brought."""
+    if not items:
+        return ""
+    return card(f'<h2>{escape(title)}</h2><ul class="files">{items}</ul>')
+
+
+def ingest_form(token: str, source: str, label: str) -> str:
+    """The button that writes a parsed document into the index.
+
+    The button says what it costs: the embedding model is asked, and the
+    model may have no price at all.
+    """
+    body = (
+        f'<form method="post" action="/documents/ingest">'
+        f'<input type="hidden" name="token" value="{escape(token)}">'
+        f'<input type="hidden" name="source" value="{escape(source)}">'
+        f'<button type="submit">{escape(label)}</button>'
+        "</form>"
+    )
+    return body

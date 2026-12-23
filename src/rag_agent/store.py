@@ -421,6 +421,21 @@ class Store:
         ).fetchall()
         return [{"source": str(row[0]), "chunks": int(row[1])} for row in rows]
 
+    def recent_documents(self, limit: int = 5) -> list[dict[str, Any]]:
+        """The documents that came in last, the newest first.
+
+        The page names a few documents and not all of them: the ones that
+        came in last are the ones the user is working on.
+        """
+        rows = self.conn.execute(
+            "SELECT d.source, d.ingested_at, COUNT(c.id) FROM document d"
+            " LEFT JOIN chunk c ON c.document_id = d.id AND c.ordinal >= 0"
+            " WHERE d.collection = ? GROUP BY d.source, d.ingested_at"
+            " ORDER BY d.ingested_at DESC LIMIT ?",
+            (self.collection, int(limit)),
+        ).fetchall()
+        return [{"source": str(row[0]), "chunks": int(row[2]), "ingested_at": float(row[1])} for row in rows]
+
     def documents(self) -> list[dict[str, Any]]:
         """The documents of the index, with what is known of where they came from.
 

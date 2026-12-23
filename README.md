@@ -255,6 +255,12 @@ missing rerank model is said out loud in the answer.
 - **says where every piece came from**: the address of the document, the
   relevance the reranker gave it and the confidence the two roads hold
   together — and a score that is not there is not shown as a zero
+- **has a page of its own size**: 80% wide and one screen tall, and what does
+  not fit scrolls inside the page
+- **has a page of the documents**: a file that is chosen, a text that is pasted
+  or the path of a file of this machine — the original and the pieces it was
+  cut into, side by side; and one button writes it into the index, and that
+  button is the one that costs
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
 
