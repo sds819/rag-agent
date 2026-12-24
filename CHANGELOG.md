@@ -9,7 +9,8 @@ The agent answered one question and forgot it. Now a question knows the ones
 before it, and a long talk is not a long prompt: the old turns are folded into
 a state, and the state is short.
 
-- **The talk has turns and a state.** A turn is a question and the answer to
+- **The talk has turns and a state.** The new module `memory.py` holds a talk: a
+  turn is a question and the answer to
   it. The state is what the older turns leave behind: short entries, one per
   line, each with its kind — `goal`, `fact`, `constraint`, `open`, `decision`.
   The kinds are known in English and in Chinese, because the model writes in
@@ -46,7 +47,8 @@ The chart of a spreadsheet is not a picture: it is a small file of the book
 that says where its numbers are. Now it is read with the sheet, and its
 numbers are words of the document.
 
-- **The chart is read with the cells it points at.** A chart says
+- **The chart is read with the cells it points at.** The new module `chart.py`
+  reads the xml of a chart: the chart says
   `'Data'!$B$2:$B$9`, and the cells are already read — a sheet is a table of
   words. The title of the chart, the name of every series, the categories and
   the numbers come back as a table of markdown: the categories across the top,
