@@ -114,6 +114,13 @@ class Turn:
 
     question: str
     answer: str
+    trace: str = ""
+    """The name of the run of this turn.
+
+    The account of the turn is in the history of the answers: the page reads
+    the pieces of a turn back from there, and it needs to know which turn it
+    is that it reads.
+    """
 
 
 @dataclass
@@ -143,9 +150,9 @@ class Memory:
     compressed: int = 0
     """How many turns were folded into the state."""
 
-    def add(self, question: str, answer: str) -> None:
+    def add(self, question: str, answer: str, trace: str = "") -> None:
         """A turn of the talk is added to the memory."""
-        self.turns.append(Turn(str(question or ""), str(answer or "")))
+        self.turns.append(Turn(str(question or ""), str(answer or ""), str(trace or "")))
 
     def kept(self) -> list[Turn]:
         """The turns that stay as they are."""
@@ -248,7 +255,7 @@ def as_json(talk: Memory) -> str:
     """
     data = {
         "state": [{"kind": entry.kind, "words": entry.words} for entry in talk.state],
-        "turns": [{"question": turn.question, "answer": turn.answer} for turn in talk.turns],
+        "turns": [{"question": turn.question, "answer": turn.answer, "trace": turn.trace} for turn in talk.turns],
         "compressed": int(talk.compressed),
     }
     return json.dumps(data, ensure_ascii=False)
@@ -279,7 +286,7 @@ def from_json(text: str) -> Memory:
     for one in data.get("turns") or []:
         if not isinstance(one, dict):
             continue
-        turns.append(Turn(str(one.get("question") or ""), str(one.get("answer") or "")))
+        turns.append(Turn(str(one.get("question") or ""), str(one.get("answer") or ""), str(one.get("trace") or "")))
     return Memory(turns=turns, state=state, compressed=int(data.get("compressed") or 0))
 
 

@@ -464,10 +464,6 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the name points at nothing",
         "zh": "这个名字什么也不指向",
     },
-    "the_last_question": {
-        "en": "the question before",
-        "zh": "上一问",
-    },
     "the_knobs": {
         "en": "the numbers of the search",
         "zh": "检索的数字",

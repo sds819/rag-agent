@@ -170,8 +170,9 @@ def test_the_page_asks_in_the_space_of_its_collection(tmp_path, monkeypatch):
     class _Agent:
         """An agent that only remembers the embedder it was given."""
 
-        def __init__(self, retriever, chatter):
+        def __init__(self, retriever, chatter, talk=None):
             wanted.append(retriever.embedder)
+            self.memory = talk
 
         def ask(self, question, before=""):
             raise RuntimeError("the page stops here: the agent is a fake")

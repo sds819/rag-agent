@@ -9,6 +9,7 @@ from rag_agent.agent import Answer, RagAgent, prompt
 from rag_agent.context import Budget
 from rag_agent.protocols import Usage
 from rag_agent.retrieve import Passage, Retriever
+from rag_agent.store import Store
 from tests.rag_agent.fakes import FakeChatter
 
 
@@ -325,6 +326,19 @@ def test_the_question_before_is_given_to_the_model():
     assert "默认窗口是多少？" in chatter.messages[-1]["content"]
     assert "那它的默认值呢？" in chatter.messages[-1]["content"]
     assert answer.question == "那它的默认值呢？"
+
+
+def test_the_account_of_an_answer_says_the_question_that_was_asked(tmp_path):
+    """The question before is for the model: the account of the run is the user's question."""
+    chatter = FakeChatter(answer="the piece says so [c7f3a2]")
+    store = Store(tmp_path / "index.db")
+    retriever = _Fixed()
+    retriever.store = store
+
+    RagAgent(retriever, chatter).ask("那它的默认值呢？", before="默认窗口是多少？")
+
+    runs = store.runs(5)
+    assert [run.question for run in runs] == ["那它的默认值呢？"]
 
 
 def test_a_question_that_compares_two_things_takes_the_loop():

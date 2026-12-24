@@ -227,11 +227,13 @@ button:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
-.last {
+.state {
   margin-top: .8rem;
   font-size: .85rem;
   color: var(--muted);
 }
+.state .head { font-weight: 600; margin-bottom: .3rem; }
+.state .entry { white-space: pre-wrap; overflow-wrap: anywhere; }
 .answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .notes {
   display: flex;
@@ -487,7 +489,7 @@ TEMPLATE = Template(
           <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
           <button type="submit">$ask</button>
         </form>
-        $last
+        $state
       </section>
 
       <div class="scroll">
@@ -534,13 +536,14 @@ class View:
     collection: str = ""
     conversation: str = ""
     """The turns of the talk: the middle column of the page."""
+    state: str = ""
+    """The state of the talk: what the agent remembers, under the form."""
     cost: str = ""
     roles: str = ""
     notice: str = ""
     sources: str = ""
     history: str = ""
     """The list of the answers that were given: the left column of the page."""
-    last: str = ""
     placeholders: dict[str, str] = field(default_factory=dict)
     """The words of the page, in the language of the page."""
 
@@ -563,7 +566,7 @@ def render(view: View) -> str:
         the_documents_page=escape(words.get("the_documents_page", "the documents")),
         collection=view.collection,
         cost=view.cost,
-        last=view.last,
+        state=view.state,
         conversation=view.conversation,
         history=view.history,
         roles=view.roles,
@@ -591,6 +594,19 @@ def role_row(role: str, options: str, note: str = "") -> str:
 def note(text: str, kind: str = "") -> str:
     """A line of words under a thing: what was written, or what was not."""
     return f'<div class="notice {escape(kind)}">{text}</div>'
+
+
+def state(lines: list[str], title: str = "") -> str:
+    """The state of the talk: the entries of it, one per line.
+
+    The state is data: one line per entry, and the kind of it is written out,
+    so that the user sees what the agent remembers and not a summary of it.
+    """
+    if not lines:
+        return ""
+    head = f'<div class="head">{title}</div>' if title else ""
+    body = "".join(f'<div class="entry">{line}</div>' for line in lines)
+    return f'<div class="state">{head}{body}</div>'
 
 
 def chip(text: str, kind: str = "") -> str:

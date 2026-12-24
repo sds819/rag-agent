@@ -265,6 +265,7 @@ class RagAgent:
         chatter: Any,
         budget: context.Budget | None = None,
         limits: agentloop.Limits | None = None,
+        talk: memory.Memory | None = None,
     ) -> None:
         self.retriever = retriever
         self.chatter = chatter
@@ -272,7 +273,7 @@ class RagAgent:
         """The room of the context: what the pieces may take."""
         self.limits = limits or agentloop.Limits()
         """The caps of the loop: the hops, the tokens and the time."""
-        self.memory = memory.Memory()
+        self.memory = talk if talk is not None else memory.Memory()
         """The talk that came before: the turns of it, and the state they leave."""
         self._spent = Usage()
         """The money of the compression of the talk, when there was one."""
@@ -344,12 +345,12 @@ class RagAgent:
             answer = self._once(asked, road)
         answer.question = question
         """The answer is about the question that was asked, not about the talk before it."""
-        self._remember(answer)
         answer.trace = trace
+        self._remember(answer)
         answer.latency_ms = int((time.perf_counter() - started) * 1000.0)
         answer.timings = self._timings(answer)
         answer.timings["total"] = float(answer.latency_ms)
-        self._record(answer, asked, epoch)
+        self._record(answer, epoch)
         observe.log(
             "run.end",
             trace=trace,
@@ -379,9 +380,10 @@ class RagAgent:
         """The turn goes into the memory of the talk.
 
         The turn is what the talk said, and the talk is what the next
-        question is about.
+        question is about. The name of the run goes with it: the account of
+        the turn is in the history, and the page reads it back from there.
         """
-        self.memory.add(answer.question, answer.text)
+        self.memory.add(answer.question, answer.text, answer.trace)
 
     def _room(self) -> context.Budget:
         """The room for the pieces: the talk takes its part of the window first.
@@ -422,8 +424,12 @@ class RagAgent:
             "gen": float(stages["chat"].ms) if "chat" in stages else 0.0,
         }
 
-    def _record(self, answer: Answer, question: str, epoch: float) -> None:
+    def _record(self, answer: Answer, epoch: float) -> None:
         """The run of this answer is written down, if there is an index to write it in.
+
+        The run says the question that was asked, not the question the model
+        was given: the question before is put in front of it for the model,
+        and the account of the run is the user's own question.
 
         The history is a convenience and not a duty: an index that cannot be
         written is not a reason to fail the answer.
@@ -435,7 +441,7 @@ class RagAgent:
             store.write_run(
                 Run(
                     trace=answer.trace,
-                    question=question,
+                    question=answer.question,
                     started_at=epoch,
                     latency_ms=answer.latency_ms,
                     tokens=answer.tokens,

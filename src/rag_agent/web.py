@@ -22,14 +22,15 @@ import socket
 import threading
 import urllib.error
 import urllib.request
-from contextlib import closing
+from contextlib import closing, suppress
 from datetime import datetime
+from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
-from rag_agent import compat, config, document, fusion, loader, page, upload, words
+from rag_agent import compat, config, document, fusion, loader, memory, page, upload, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
@@ -68,6 +69,17 @@ ROLES = ("chat", "rerank", "embedding", "vision")
 
 HISTORY = 20
 """How many answers the left column shows. The newest first."""
+
+SESSION_COOKIE = "rag-agent-session"
+"""The name of the cookie that says which talk the browser is having.
+
+The cookie is not a secret: it says whose talk this is, and nothing else. The
+token of the page is the secret, and it is a different thing.
+"""
+
+SESSION_AGE = 365 * 24 * 3600
+"""How long the cookie of a session lives: a year, so that the talk of the
+user is still there when the browser comes back."""
 
 DOCUMENTS = 5
 """How many documents the page names. The newest first."""
@@ -174,8 +186,38 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if getattr(self, "_new_session", False):
+            """The browser had no talk of its own: it is given one, and it keeps it."""
+            self.send_header(
+                "Set-Cookie",
+                f"{SESSION_COOKIE}={self._session}; Path=/; Max-Age={SESSION_AGE}; SameSite=Lax",
+            )
         self.end_headers()
         self.wfile.write(body.encode("utf-8"))
+
+    def session(self) -> str:
+        """The talk this browser is having.
+
+        The name of the session comes from the cookie of the browser, and a
+        browser that has none is given one. The name is not a secret: it says
+        whose talk this is, and the talk of another browser is not read.
+        """
+        found = getattr(self, "_session", "")
+        if found:
+            return found
+        headers = getattr(self, "headers", None)
+        jar = SimpleCookie()
+        try:
+            jar.load(str(headers.get("Cookie", "") if headers is not None else ""))
+        except Exception:  # noqa: BLE001 - a cookie that cannot be read is no cookie
+            jar = SimpleCookie()
+        morsel = jar.get(SESSION_COOKIE)
+        found = str(morsel.value).strip() if morsel is not None else ""
+        if not found:
+            found = secrets.token_urlsafe(9)
+            self._new_session = True
+        self._session = found
+        return found
 
     def _host_is_local(self) -> bool:
         """The host of the request is this machine."""
@@ -421,15 +463,35 @@ class Handler(BaseHTTPRequestHandler):
             except MissingModelError:
                 return self._empty(words.text("no_model", self.language).format(role="embedding")), ""
             retriever = Retriever(store, embedder, models.reranker(), **self._tuning())
+            talk = memory.from_json(store.talk(self.session()))
+            """The talk of the session: the turns that came before, and the state they left."""
+            agent = RagAgent(retriever, models.chatter(), talk=talk)
+            before = before or (talk.turns[-1].question if talk.turns else "")
+            """The question before is the last turn of the talk: the page asks after itself."""
             try:
-                answer = RagAgent(retriever, models.chatter()).ask(question, before=before)
+                answer = agent.ask(question, before=before)
             except ModelTimeout:
                 """The model did not answer in time: the page says so, and does not wait."""
+                self._write_talk(store, agent)
                 return self._empty(words.text("model_timeout", self.language)), ""
             except ModelFailure as error:
                 """The model did not answer at all: the page says so in words."""
+                self._write_talk(store, agent)
                 return self._empty(words.text("model_failed", self.language).format(what=str(error))), ""
+            self._write_talk(store, agent)
         return self._body(answer)
+
+    def _write_talk(self, store: Store, agent: Any) -> None:
+        """The talk of the session is written down.
+
+        The talk is written even when the answer failed: the compression that
+        happened before the question still cost money, and what it wrote down
+        is what the agent remembers. A talk that cannot be written is not a
+        lost answer: the answer is the answer.
+        """
+        with suppress(Exception):
+            """A talk that cannot be written is not a lost answer: the answer is the answer."""
+            store.write_talk(self.session(), memory.as_json(agent.memory))
 
     def _empty(self, text: str) -> str:
         """A card that says one thing and nothing else."""
@@ -812,12 +874,26 @@ class Handler(BaseHTTPRequestHandler):
     ) -> str:
         """The page: the history on the left, the talk in the middle, the models on the right."""
         language = self.language
+        conversation = ""
+        state = ""
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
                 rows = store.recent_documents(DOCUMENTS)
                 collections = store.collections()
                 history = store.runs(HISTORY)
                 chosen = store.run_of(run) if run else None
+                talk = memory.from_json(store.talk(self.session()))
+                before = before or (talk.turns[-1].question if talk.turns else "")
+                """The question before is the last turn of the talk: the page asks after itself."""
+                if chosen is not None:
+                    """The turn of the history is shown again, in the middle of the page."""
+                    turn = self._turn_of(chosen)
+                    cost = self._cost(chosen.priced, chosen.cost, chosen.tokens, chosen.latency_ms)
+                elif run:
+                    """The name of the turn is not in the history: the page says so."""
+                    turn = self._empty(words.text("no_such_turn", language))
+                conversation = turn if run else self._conversation(talk, turn, question, store)
+                state = self._state(talk)
         except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
             """The page is still a page: it says that there is nothing in it."""
             rows, collections, history, chosen = [], [], [], None
@@ -825,13 +901,6 @@ class Handler(BaseHTTPRequestHandler):
             items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
         else:
             items = f"<li>{_escape(words.text('nothing_indexed', language))}</li>"
-        if chosen is not None:
-            """The turn of the history is shown again, in the middle of the page."""
-            turn = self._turn_of(chosen)
-            cost = self._cost(chosen.priced, chosen.cost, chosen.tokens, chosen.latency_ms)
-        elif run:
-            """The name of the turn is not in the history: the page says so."""
-            turn = self._empty(words.text("no_such_turn", language))
         catalogue = self._catalogue()
         view = page.View(
             token=self.token,
@@ -839,13 +908,13 @@ class Handler(BaseHTTPRequestHandler):
             before=before,
             language=language,
             collection=self._collection_chip(),
-            conversation=turn,
+            conversation=conversation,
             cost=cost,
             roles=self._roles(catalogue, collections),
             notice=notice,
             sources=items,
             history=self._history(history, run),
-            last=self._last(before, language),
+            state=state,
             placeholders={
                 "question": words.text("question", language),
                 "ask": words.text("ask", language),
@@ -858,20 +927,45 @@ class Handler(BaseHTTPRequestHandler):
         )
         return page.render(view)
 
+    def _conversation(self, talk: memory.Memory, turn: str, question: str, store: Store) -> str:
+        """The talk of the session, as the page shows it: the turns, oldest first.
+
+        The turn that was just given is the one the page knows the most about:
+        its marks and its pieces are shown with it. When the page is opened
+        again, the pieces of the last turn are read back from the account of
+        the answers, and the turn knows the name of its run. A turn that was
+        not given at all — the model did not answer — stands alone.
+        """
+        cards = [page.turn(one.question, one.answer) for one in talk.turns]
+        if turn:
+            if cards and question and talk.turns[-1].question == question:
+                cards[-1] = turn
+            else:
+                cards.append(turn)
+            return "".join(cards)
+        if cards:
+            last = talk.turns[-1]
+            if last.trace:
+                one = store.run_of(last.trace)
+                if one is not None:
+                    cards[-1] = self._turn_of(one)
+        return "".join(cards)
+
+    def _state(self, talk: memory.Memory) -> str:
+        """The state of the talk: what the agent remembers of the older turns.
+
+        The state is data: one line per entry, and the kind of it is written
+        out, so that the user sees what is remembered and not a summary.
+        """
+        if not talk.state:
+            return ""
+        lines = [f"{page.escape(entry.kind)}: {page.escape(entry.words)}" for entry in talk.state]
+        return page.state(lines, page.escape(words.text("the_state_of_the_talk", self.language)))
+
     def _collection_chip(self) -> str:
         """The collection the page reads, shown in its head."""
         said = words.text("the_collection_of_the_page", self.language) + ": " + self.collection
         return page.chip(page.escape(said))
-
-    def _last(self, before: str, language: str) -> str:
-        """The question before, shown above the answer.
-
-        The state of the talk is data: the page carries the question before in
-        the form, and it shows it, so that the user sees what the answer is about.
-        """
-        if not (before or "").strip():
-            return ""
-        return f'<div class="last">{_escape(words.text("the_last_question", language))}: {_escape(before)}</div>'
 
 
 class Server(ThreadingHTTPServer):
