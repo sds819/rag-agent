@@ -86,6 +86,9 @@ class Manifest:
     conflicts: list[dict[str, Any]] = field(default_factory=list)
     """The places where two documents say something about the same section."""
 
+    history: dict[str, Any] = field(default_factory=dict)
+    """The talk that came before: the turns of it, and the state they leave."""
+
     def as_dict(self) -> dict[str, Any]:
         """The manifest as a plain thing: it goes into the run table as it is."""
         return {
@@ -95,6 +98,7 @@ class Manifest:
             "budget": self.budget,
             "cache": self.cache,
             "conflicts": self.conflicts,
+            "history": self.history,
         }
 
 

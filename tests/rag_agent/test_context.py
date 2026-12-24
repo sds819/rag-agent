@@ -137,7 +137,7 @@ def test_the_manifest_is_a_plain_thing():
 
     thing = built.manifest.as_dict()
 
-    assert set(thing) == {"selected", "rejected", "trimmed", "budget", "cache", "conflicts"}
+    assert set(thing) == {"selected", "rejected", "trimmed", "budget", "cache", "conflicts", "history"}
     assert thing["cache"]["prefix_hit"] is False
 
 

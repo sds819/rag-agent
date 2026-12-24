@@ -740,6 +740,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "writing it into the index asks the embedding model: it costs money, and a model without a price has an unknown cost",
         "zh": "写进索引要问嵌入模型：要花钱，没有价格的模型花费未知",
     },
+    "talk": {
+        "en": "ask a question after a question: the talk is remembered",
+        "zh": "一问接一问地提问：这场对话会被记住",
+    },
+    "the_state_of_the_talk": {
+        "en": "the state of the talk",
+        "zh": "这场对话的状态",
+    },
+    "no_compression": {
+        "en": "the talk was not compressed: the model did not answer, and the turns stay as they are",
+        "zh": "这场对话没有被压缩：模型没有回答，各轮还是原样留着",
+    },
+    "no_state": {
+        "en": "the talk was not compressed: the model wrote no state",
+        "zh": "这场对话没有被压缩：模型没有写下状态",
+    },
 }
 
 

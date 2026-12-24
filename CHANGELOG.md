@@ -3,6 +3,36 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.15.0 — the talk that is remembered
+
+The agent answered one question and forgot it. Now a question knows the ones
+before it, and a long talk is not a long prompt: the old turns are folded into
+a state, and the state is short.
+
+- **The talk has turns and a state.** A turn is a question and the answer to
+  it. The state is what the older turns leave behind: short entries, one per
+  line, each with its kind — `goal`, `fact`, `constraint`, `open`, `decision`.
+  The kinds are known in English and in Chinese, because the model writes in
+  the language of the talk.
+- **The state is data, and not a summary.** A line that is not an entry is not
+  an entry: a summary drifts, and data does not. The state holds twelve entries
+  and two hundred tokens at most, so it does not eat the room of the pieces
+  again and again.
+- **The compression happens at a checkpoint.** The last four turns are kept as
+  they are — the question before is often what the question now means — and
+  every four turns the older ones are folded into the state. It is never late:
+  a history that is compressed when the window is nearly full has already cost
+  the room of the pieces.
+- **A compression that fails loses nothing.** A model that does not answer, or
+  that writes no state, leaves the turns as they are and says the reason:
+  `no_compression` or `no_state`. Nothing of the talk is lost because a model
+  did not answer.
+- **The history takes its room of the window.** The pieces get what is left of
+  it, and the manifest says how much of it the talk took.
+- **`rag-agent talk` asks a question after a question.** The questions come
+  from the standard input, one per line, and the state of the talk is printed
+  with every answer: the memory of the agent is visible.
+
 ## 0.14.0 — the charts of a sheet
 
 The chart of a spreadsheet is not a picture: it is a small file of the book

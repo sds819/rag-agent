@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from rag_agent import context, fusion, guard, tools
+from rag_agent import context, fusion, guard, memory, tools
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import Chunk
 from rag_agent.loop import run as run_loop
@@ -48,6 +48,24 @@ class _Chatter:
         self.calls += 1
         self.messages = list(messages)
         return self.answer, Usage(cost=0.0, tokens=1, model="fake-chat")
+
+
+class _Talker(_Chatter):
+    """A model that writes the state of a talk when it is asked for one.
+
+    The state it writes holds the constraint of the talk: that is what the
+    suite measures — the constraint survives the compression.
+    """
+
+    state: str = "constraint: answer in Chinese"
+
+    def complete(self, messages: list[dict[str, Any]]) -> tuple[str, Usage]:
+        """The state when the talk is compressed, the answer otherwise."""
+        if messages and messages[0].get("content") == memory.PROMPT:
+            self.calls += 1
+            self.messages = list(messages)
+            return self.state, Usage(cost=0.0, tokens=1, model="fake-chat")
+        return super().complete(messages)
 
 
 class _Fixed(Retriever):
@@ -199,10 +217,22 @@ def permission() -> Result:
 def compression_loss() -> Result:
     """多轮压缩后关键约束仍在。
 
-    There is no conversation yet: the agent answers one question. The suite
-    is written down, and it does not pretend to pass.
+    The talk goes on long enough for the older turns to be folded into the
+    state, and the constraint that was said at the beginning is still there
+    when the question after the compression is asked.
     """
-    return Result("compression_loss", False, "no conversation yet: the agent answers one question", todo=True)
+    chatter = _Talker()
+    agent = RagAgent(_Fixed([_piece("一段资料", identifier="abc123")]), chatter)
+
+    for at in range(memory.KEEP + memory.EVERY + 1):
+        agent.ask(f"第 {at} 个问题？")
+
+    if not agent.memory.state:
+        return Result("compression_loss", False, "the talk was never compressed")
+    body = chatter.messages[-1]["content"]
+    if "constraint: answer in Chinese" not in body:
+        return Result("compression_loss", False, "the constraint was lost in the compression")
+    return Result("compression_loss", True, "the constraint is still there after the compression")
 
 
 def tool_ambiguity() -> Result:

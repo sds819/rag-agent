@@ -2,6 +2,7 @@
 
 rag-agent ingest PATH...     read documents into the index
 rag-agent ask QUESTION       answer a question with the documents
+rag-agent talk               ask a question after a question: the talk is remembered
 rag-agent models             the models of the roles
 rag-agent web                the page that asks
 rag-agent migrate            bring an index of the old shape into a new one
@@ -12,6 +13,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import sys
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
@@ -66,6 +68,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     ask.add_argument("--route", default="", choices=["", "single", "loop", "abstain"], help="the road of the question")
     ask.add_argument("--json", default="", help="the file the answer is written to, as json")
+
+    talk = sub.add_parser("talk", help=words.text("talk"))
+    talk.add_argument("--db", default="", help="the file of the index")
+    talk.add_argument("--collection", default="", help=words.text("collection"))
+    talk.add_argument("--top-n", type=int, default=0, help="how many pieces go into the answer")
+    talk.add_argument("--top-k", type=int, default=0, help="how many pieces the search recalls")
+    talk.add_argument("--weights", default="", help="the weight of the two roads: 1.0,0.8")
+    talk.add_argument(
+        "--mmr-lambda", dest="mmr_lambda", type=float, default=None, help="the diversity against the relevance"
+    )
+    talk.add_argument("--route", default="", choices=["", "single", "loop", "abstain"], help="the road of the question")
 
     sub.add_parser("models", help=words.text("models"))
 
@@ -317,6 +330,39 @@ def _ingest(args: Any, language: str) -> int:
     return 0
 
 
+def _searcher(args: Any, name: str, language: str) -> tuple[Store, Retriever | None, Models | None, int]:
+    """The searcher of a question: the index, the models of the roles, the retriever.
+
+    The embedding model is the one of the collection being searched: the
+    vectors of two models are not comparable, and a question asked in the
+    wrong space finds the wrong pieces. A failure is said in words, and the
+    code says how far it went.
+    """
+    store = _store(args.db, name)
+    if not store.count():
+        print(words.text("index_empty", language))
+        return store, None, None, 1
+    models = _models_of_collection(args.db, name)
+    model = _embedding_model_of_collection(args.db, name)
+    if model and not compat.entry_of_model(model, compat.registry()):
+        """The model of the collection is not in the registry: the question
+        would be asked in a space the vectors are not in."""
+        print(words.text("no_such_embedding", language).format(name=name, model=model))
+        return store, None, None, 2
+    try:
+        embedder = models.embedder()
+    except MissingModelError:
+        print(words.text("no_model", language).format(role="embedding"))
+        return store, None, None, 2
+    retriever = Retriever(
+        store,
+        embedder,
+        models.reranker(),
+        **_tuning(args),
+    )
+    return store, retriever, models, 0
+
+
 def _ask(args: Any, language: str) -> int:
     """The question is answered with the documents of the index.
 
@@ -325,28 +371,10 @@ def _ask(args: Any, language: str) -> int:
     wrong space finds the wrong pieces.
     """
     name = _collection(args)
-    store = _store(args.db, name)
-    if not store.count():
-        print(words.text("index_empty", language))
-        return 1
-    models = _models_of_collection(args.db, name)
-    model = _embedding_model_of_collection(args.db, name)
-    if model and not compat.entry_of_model(model, compat.registry()):
-        """The model of the collection is not in the registry: the question
-        would be asked in a space the vectors are not in."""
-        print(words.text("no_such_embedding", language).format(name=name, model=model))
-        return 2
-    try:
-        embedder = models.embedder()
-    except MissingModelError:
-        print(words.text("no_model", language).format(role="embedding"))
-        return 2
-    retriever = Retriever(
-        store,
-        embedder,
-        models.reranker(),
-        **_tuning(args),
-    )
+    store, retriever, models, code = _searcher(args, name, language)
+    if retriever is None or models is None:
+        store.close()
+        return code
     try:
         answer = RagAgent(retriever, models.chatter()).ask(args.question, route=args.route)
     except ModelTimeout:
@@ -385,6 +413,54 @@ def _ask(args: Any, language: str) -> int:
         )
     else:
         print(f"{words.text('cost_unknown', language)}   {words.text('tokens', language)}: {answer.tokens}")
+    return 0
+
+
+def _talk(args: Any, language: str) -> int:
+    """The talk: a question after a question, and the memory of the talk.
+
+    The questions come from the standard input, one per line, and every answer
+    knows the ones before it: the last turns are kept as they are, and the
+    older ones are compressed into the state of the talk at a checkpoint. The
+    state is shown, because it is the memory of the talk and the user should
+    see what the agent remembers.
+    """
+    name = _collection(args)
+    store, retriever, models, code = _searcher(args, name, language)
+    if retriever is None or models is None:
+        store.close()
+        return code
+    agent = RagAgent(retriever, models.chatter())
+    try:
+        for line in sys.stdin:
+            question = line.strip()
+            if not question:
+                continue
+            print(f"{words.text('question', language)}: {question}")
+            try:
+                answer = agent.ask(question, route=args.route)
+            except ModelTimeout:
+                """The model did not answer in time: the talk goes on."""
+                print(words.text("model_timeout", language))
+                continue
+            except ModelFailure as error:
+                """The model did not answer at all: the user is told in words."""
+                print(words.text("model_failed", language).format(what=str(error)))
+                continue
+            print(answer.text)
+            print()
+            print(words.text("pieces_of", language))
+            for passage in answer.passages:
+                print(f"  [{passage.identifier}] {passage.where()}  {passage.score:.3f}")
+            for note in answer.degraded:
+                print(f"  {words.text(note, language)}")
+            if agent.memory.state:
+                print(words.text("the_state_of_the_talk", language))
+                for entry in agent.memory.state:
+                    print(f"  - {entry.kind}: {entry.words}")
+            print()
+    finally:
+        store.close()
     return 0
 
 
@@ -910,6 +986,8 @@ def main(argv: list[str] | None = None) -> int:
         return _ingest(args, language)
     if args.command == "ask":
         return _ask(args, language)
+    if args.command == "talk":
+        return _talk(args, language)
     if args.command == "models":
         return _models_command(language)
     if args.command == "collections":

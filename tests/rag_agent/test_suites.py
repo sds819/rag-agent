@@ -34,14 +34,26 @@ def test_the_suites_that_are_built_all_pass():
     assert failed == [], [result.detail for result in failed]
 
 
-def test_a_suite_that_is_not_built_is_not_a_pass():
+def test_a_suite_that_is_not_built_is_not_a_pass(monkeypatch):
     """A suite that always passes measures nothing."""
-    results = {result.name: result for result in suites.run_all()}
 
-    todo = results["compression_loss"]
-    assert todo.todo is True
-    assert todo.ok is False
-    assert todo.detail
+    def todo() -> suites.Result:
+        """A suite that is not built yet says so."""
+        return suites.Result("todo_suite", False, "the suite is not built", todo=True)
+
+    monkeypatch.setattr(suites, "SUITES", (todo,))
+    results = suites.run_all()
+
+    assert results[0].todo is True
+    assert results[0].ok is False
+    assert results[0].detail
+
+
+def test_every_suite_of_the_design_is_built():
+    """The checklist of the design is written down and every row of it is done."""
+    results = suites.run_all()
+
+    assert [result.todo for result in results] == [False] * len(suites.SUITES)
 
 
 def test_a_suite_that_breaks_is_a_suite_that_fails(monkeypatch):

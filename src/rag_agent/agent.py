@@ -22,7 +22,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from rag_agent import citations as cite
-from rag_agent import context, observe, refusal, tools, words
+from rag_agent import context, memory, observe, refusal, tools, words
 from rag_agent import loop as agentloop
 from rag_agent import route as routing
 from rag_agent.protocols import Usage
@@ -132,21 +132,32 @@ def _end(name: str) -> str:
     return f"<<<END {name}>>>"
 
 
-def prompt(question: str, passages: list[Passage]) -> str:
-    """The message of the user: the passages, and the question."""
+def prompt(question: str, passages: list[Passage], state: str = "", turns: str = "") -> str:
+    """The message of the user: the passages, the talk, and the question.
+
+    The state of the talk stands before the pieces: it is short, and it is
+    what steers the answer. The turns of the talk stand after them: they are
+    the context of the question, and the question follows them.
+    """
     if not passages:
-        return (
-            "The library has nothing that answers this question. Say that you have no passage "
-            "about it, and ask for a document to be read.\n\n"
-            f"Question: {question}\nAnswer:"
-        )
+        parts = [
+            part
+            for part in (
+                state,
+                "The library has nothing that answers this question. Say that you have no passage "
+                "about it, and ask for a document to be read.",
+                turns,
+            )
+            if part
+        ]
+        return "\n\n".join(parts) + f"\n\nQuestion: {question}\nAnswer:"
     blocks = []
     for number, passage in enumerate(passages, start=1):
         name = _name(passage, number)
         head = f"[{name}] {passage.where()}"
         blocks.append(f"{head}\n{_marker(passage, name)}\n{passage.text}\n{_end(name)}")
-    body = "\n\n".join(blocks)
-    return f"{body}\n\nQuestion: {question}\nAnswer:"
+    parts = [part for part in (state, "\n\n".join(blocks), turns) if part]
+    return "\n\n".join(parts) + f"\n\nQuestion: {question}\nAnswer:"
 
 
 def _aliases(pieces: list[Passage]) -> dict[str, str]:
@@ -261,6 +272,12 @@ class RagAgent:
         """The room of the context: what the pieces may take."""
         self.limits = limits or agentloop.Limits()
         """The caps of the loop: the hops, the tokens and the time."""
+        self.memory = memory.Memory()
+        """The talk that came before: the turns of it, and the state they leave."""
+        self._spent = Usage()
+        """The money of the compression of the talk, when there was one."""
+        self._reason = ""
+        """Why the talk was not compressed, when the agent knows."""
         self._prefix = ""
         """The frozen part of the last prompt, to know whether the cache is hit."""
 
@@ -289,6 +306,10 @@ class RagAgent:
         "and its default?" is nothing without the question it follows. The
         state of the talk is data, and the data is the question before.
 
+        The talk that came before comes too: its state stands before the
+        pieces, its turns stand after them, and it takes its room of the
+        window of the model — the room of the pieces is smaller for it.
+
         The run is measured and written down: how long each stage took, what
         it cost, and what the answer was made of.
         """
@@ -299,6 +320,11 @@ class RagAgent:
         if callable(reset):
             """The counters of the search belong to the question, not to a search."""
             reset()
+        self._spent = Usage()
+        """The money of the compression of the talk, when there was one."""
+        self._reason = ""
+        """Why the talk was not compressed, when the agent knows."""
+        self._compress()
         asked = self._with_before(question, before)
         road = self._road(asked, route)
         trace = observe.name_of(f"{asked}|{started}")
@@ -318,6 +344,7 @@ class RagAgent:
             answer = self._once(asked, road)
         answer.question = question
         """The answer is about the question that was asked, not about the talk before it."""
+        self._remember(answer)
         answer.trace = trace
         answer.latency_ms = int((time.perf_counter() - started) * 1000.0)
         answer.timings = self._timings(answer)
@@ -333,6 +360,37 @@ class RagAgent:
             pieces=len(answer.passages),
         )
         return answer
+
+    def _compress(self) -> None:
+        """The talk is compressed at a checkpoint: the older turns into the state.
+
+        The compression happens before the question is asked, so the state that
+        comes out of it is in the question that follows. A model that does not
+        answer changes nothing: the turns stay, and the reason is said.
+        """
+        if not self.memory.due():
+            return
+        if self.memory.compress(self.chatter):
+            self._spent = self.memory.last
+            return
+        self._reason = self.memory.reason
+
+    def _remember(self, answer: Answer) -> None:
+        """The turn goes into the memory of the talk.
+
+        The turn is what the talk said, and the talk is what the next
+        question is about.
+        """
+        self.memory.add(answer.question, answer.text)
+
+    def _room(self) -> context.Budget:
+        """The room for the pieces: the talk takes its part of the window first.
+
+        The history of the talk is a part of the window (a fifth of it, in
+        the design), and the pieces are what is left of it.
+        """
+        knowledge = max(0, self.budget.room - self.memory.tokens())
+        return context.Budget(window=self.budget.window, knowledge=knowledge, reserve=self.budget.reserve)
 
     def _with_before(self, question: str, before: str) -> str:
         """The question, with the question before it.
@@ -403,8 +461,9 @@ class RagAgent:
         if not passages:
             """There is nothing to answer from, and saying so costs no generation."""
             return self._nothing(question, road)
-        built = context.build(passages, self.budget, parent_of=_parent_of(self.retriever))
+        built = context.build(passages, self._room(), parent_of=_parent_of(self.retriever))
         built.manifest.cache["prefix_hit"] = self._prefix_hit()
+        built.manifest.history = self._history()
         pieces = [replace(piece.passage, text=piece.text) for piece in built.pieces]
         text, usage = self._talk(question, pieces)
         text, cut = refusal.refusal_only(text, _marked(pieces))
@@ -426,8 +485,9 @@ class RagAgent:
             answer = self._nothing(question, road)
             answer.degraded.append("no_evidence")
             return answer
-        built = context.build(found.pieces, self.budget, parent_of=_parent_of(self.retriever))
+        built = context.build(found.pieces, self._room(), parent_of=_parent_of(self.retriever))
         built.manifest.cache["prefix_hit"] = self._prefix_hit()
+        built.manifest.history = self._history()
         pieces = [replace(piece.passage, text=piece.text) for piece in built.pieces]
         text, usage = self._talk(question, pieces)
         citations = cite.check(text, retrieved={p.identifier for p in pieces}, known=self._known())
@@ -451,11 +511,27 @@ class RagAgent:
         """The answer of the model, and what it cost."""
         messages = [
             {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": prompt(question, pieces)},
+            {
+                "role": "user",
+                "content": prompt(question, pieces, self.memory.state_text(), self.memory.turns_text()),
+            },
         ]
         text, usage = self.chatter.complete(messages)
         """A title in a bracket is turned back into the name of the piece."""
         return cite.normalize(str(text or ""), _aliases(pieces)), usage
+
+    def _history(self) -> dict[str, Any]:
+        """The talk that came before, as the manifest says it.
+
+        The manifest is the account of what went into the answer: the talk
+        went into it too, and it took room of the window.
+        """
+        return {
+            "turns": len(self.memory.turns),
+            "state": len(self.memory.state),
+            "tokens": self.memory.tokens(),
+            "compressed": self.memory.compressed,
+        }
 
     def _answer(
         self,
@@ -476,10 +552,15 @@ class RagAgent:
         rerank = getattr(self.retriever, "rerank_usage", None)
         if rerank is not None:
             stages["rerank"] = rerank
+        if self._spent.tokens or self._spent.cost is not None:
+            stages["memory"] = self._spent
         stages["chat"] = usage
         cost, tokens, priced = _total(stages)
         notes = list(getattr(self.retriever, "degraded", []) or [])
         notes.extend(degraded or [])
+        if self._reason:
+            """The talk was not compressed: the reason is said, not hidden."""
+            notes.append(self._reason)
         found = cite.check(
             text,
             retrieved={passage.identifier for passage in pieces},

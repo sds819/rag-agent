@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from rag_agent import cli, config, evaluate
+from rag_agent import cli, config, evaluate, memory
+from rag_agent.protocols import Usage
 from rag_agent.store import Store
 from tests.rag_agent.documents import pdf_bytes, pdf_placed, word_bytes
 from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker, FakeVision
@@ -759,3 +761,72 @@ def test_when_every_document_fails_the_command_says_so(tmp_path, monkeypatch, ca
     out = capsys.readouterr().out
     assert code == 4
     assert "b.pdf" in out
+
+
+class _TalkModels(FakeModels):
+    """The models of the command, with a model that is kept: the talk is watched."""
+
+    def __init__(self, embedding: str = "") -> None:
+        super().__init__(embedding=embedding)
+        self.talker = _Talker()
+
+    def chatter(self) -> FakeChatter:
+        """The one model of the talk: every question goes to it."""
+        return self.talker
+
+
+class _Talker(FakeChatter):
+    """A model that writes the state of a talk when it is asked for one."""
+
+    state: str = "constraint: answer in Chinese"
+
+    def complete(self, messages):
+        """The state when the talk is compressed, the answer otherwise."""
+        if messages and messages[0].get("content") == memory.PROMPT:
+            self.calls += 1
+            usage = Usage(cost=self.cost, tokens=len(str(messages)), priced=self.priced, model="fake-chat")
+            return self.state, usage
+        return super().complete(messages)
+
+
+def _talk_index(tmp_path, monkeypatch) -> tuple[Path, _TalkModels]:
+    """An index with one document in it, and the models of the talk."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    models = _TalkModels()
+    monkeypatch.setattr(cli, "_models", lambda embedding="": models)
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    db = tmp_path / "index.db"
+    assert cli.main(["ingest", str(document), "--db", str(db)]) == 0
+    monkeypatch.setattr(cli, "_models_of_collection", lambda db, name, fallback="": models)
+    monkeypatch.setattr(cli, "_embedding_model_of_collection", lambda db, name: "")
+    return db, models
+
+
+def test_the_talk_answers_a_question_after_a_question(tmp_path, monkeypatch, capsys):
+    """The talk is a command: the question before is given to the model."""
+    db, models = _talk_index(tmp_path, monkeypatch)
+    monkeypatch.setattr("sys.stdin", io.StringIO("第一个问题？\n第二个问题？\n"))
+
+    code = cli.main(["--lang", "zh", "talk", "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "第一个问题？" in out
+    assert "第二个问题？" in out
+    assert "第一个问题？" in models.talker.messages[-1]["content"]
+
+
+def test_the_state_of_the_talk_is_shown(tmp_path, monkeypatch, capsys):
+    """The state is the memory of the talk, and the user sees it."""
+    db, _ = _talk_index(tmp_path, monkeypatch)
+    questions = "\n".join(f"第{at}个问题？" for at in range(memory.KEEP + memory.EVERY + 1))
+    monkeypatch.setattr("sys.stdin", io.StringIO(f"{questions}\n"))
+
+    code = cli.main(["--lang", "zh", "talk", "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "这场对话的状态" in out
+    assert "constraint: answer in Chinese" in out

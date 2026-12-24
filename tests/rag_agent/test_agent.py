@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from rag_agent import memory
 from rag_agent.agent import Answer, RagAgent, prompt
 from rag_agent.context import Budget
 from rag_agent.protocols import Usage
@@ -101,6 +102,30 @@ class _Marked(_Fixed):
                 flagged=True,
             )
         ]
+
+
+class _Writer(FakeChatter):
+    """A model that writes the state of a talk when it is asked for one."""
+
+    state: str = "goal: know the schema of the storage\nconstraint: answer in Chinese"
+
+    def complete(self, messages):
+        """The state when the talk is compressed, the answer otherwise."""
+        if messages and messages[0].get("content") == memory.PROMPT:
+            self.calls += 1
+            usage = Usage(cost=self.cost, tokens=len(str(messages)), priced=self.priced, model="fake-chat")
+            return self.state, usage
+        return super().complete(messages)
+
+
+class _Silent(FakeChatter):
+    """A model that does not answer the compression of a talk."""
+
+    def complete(self, messages):
+        """The model says no when the talk is compressed, and answers otherwise."""
+        if messages and messages[0].get("content") == memory.PROMPT:
+            raise RuntimeError("the model did not answer")
+        return super().complete(messages)
 
 
 def test_the_prompt_carries_the_numbers_of_the_pieces():
@@ -446,3 +471,68 @@ def test_the_log_says_that_the_run_began_and_ended(monkeypatch, capsys):
     events = [json.loads(line)["event"] for line in lines]
     assert "run.start" in events
     assert "run.end" in events
+
+
+def test_the_question_before_is_given_to_the_model_by_the_talk():
+    """A question like "and its default?" is nothing without the question it follows."""
+    chatter = FakeChatter()
+    agent = RagAgent(_Fixed(), chatter)
+
+    agent.ask("默认窗口是多少？")
+    agent.ask("那它的默认值呢？")
+
+    body = chatter.messages[-1]["content"]
+    assert "[the turns of the talk]" in body
+    assert "默认窗口是多少？" in body
+
+
+def test_the_talk_takes_the_room_of_the_pieces():
+    """The history of the talk is a part of the window: the pieces are what is left."""
+    chatter = FakeChatter()
+    agent = RagAgent(_Fixed(), chatter)
+
+    first = agent.ask("a question")
+    second = agent.ask("another question")
+
+    assert second.manifest.budget["knowledge"] < first.manifest.budget["knowledge"]
+    assert second.manifest.history["turns"] == 1
+    assert second.manifest.history["tokens"] > 0
+
+
+def test_the_state_of_the_talk_survives_the_compression():
+    """The key constraint of a long talk is still there after the turns are folded in."""
+    chatter = _Writer()
+    agent = RagAgent(_Fixed(), chatter)
+
+    for at in range(memory.KEEP + memory.EVERY + 1):
+        agent.ask(f"question {at}")
+
+    body = chatter.messages[-1]["content"]
+    assert "[the state of the talk]" in body
+    assert "constraint: answer in Chinese" in body
+    assert agent.memory.compressed == memory.EVERY
+
+
+def test_the_money_of_the_compression_is_kept():
+    """The compression is a stage of the answer: it costs, and it is said."""
+    chatter = _Writer()
+    agent = RagAgent(_Fixed(), chatter)
+
+    for at in range(memory.KEEP + memory.EVERY + 1):
+        answer = agent.ask(f"question {at}")
+
+    assert "memory" in answer.stages
+    assert answer.stages["memory"].cost == pytest.approx(chatter.cost)
+
+
+def test_a_compression_that_fails_keeps_the_turns():
+    """Nothing of the talk is lost because a model did not answer."""
+    chatter = _Silent()
+    agent = RagAgent(_Fixed(), chatter)
+
+    for at in range(memory.KEEP + memory.EVERY + 1):
+        answer = agent.ask(f"question {at}")
+
+    assert "no_compression" in answer.degraded
+    assert len(agent.memory.turns) == memory.KEEP + memory.EVERY + 1
+    assert agent.memory.state == []
