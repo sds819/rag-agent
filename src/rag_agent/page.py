@@ -361,6 +361,10 @@ button:active { transform: scale(.98); }
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* The columns of the documents are three and they are always three: the way
+   in, the original, and the pieces. A document that is not chosen yet leaves
+   its two columns waiting — the page does not change its shape under the
+   user. */
 .docs {
   display: grid;
   grid-template-columns: minmax(0, 22rem) minmax(0, 1fr) minmax(0, 1fr);
@@ -369,9 +373,6 @@ button:active { transform: scale(.98); }
   flex: 1 1 auto;
   min-height: 0;
 }
-.docs.two { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); }
-.docs.one { grid-template-columns: minmax(0, 1fr); }
-.docs.one .col.left { max-width: 42rem; margin: 0 auto; }
 .docs .col.center > .card,
 .docs .col.right > .card {
   display: flex;
@@ -396,16 +397,13 @@ button:active { transform: scale(.98); }
   overflow-x: hidden;
 }
 @media (max-width: 68rem) {
-  .docs,
-  .docs.two,
-  .docs.one {
+  .docs {
     display: flex;
     flex-direction: column;
     gap: 1.05rem;
     overflow-y: auto;
     overflow-x: hidden;
   }
-  .docs.one .col.left { max-width: none; }
   .docs > * { flex: 0 0 auto; }
   .docs .col.center > .card,
   .docs .col.right > .card { height: auto; }
@@ -704,7 +702,7 @@ DOCUMENTS_TEMPLATE = Template(
 
   $notice
 
-  <div class="docs $docs_class">
+  <div class="docs">
     <div class="col left">
       $form
       $uploads
@@ -740,22 +738,21 @@ class Documents:
 def render_documents(view: Documents) -> str:
     """The page of the documents: the glass, the same words, and the documents.
 
-    The columns of the page are three: the way in, the original, and the pieces.
-    A column that is alone takes the whole width, and a column that has no
-    partner does not leave an empty one beside it.
+    The columns of the page are three and they are three from the first
+    moment: the way in, the original, and the pieces. A document that is not
+    chosen yet leaves its two columns waiting, so that the page does not
+    change its shape under the user.
     """
     words = view.placeholders
-    panes = ""
-    if view.original:
-        panes += f'<div class="col center">{view.original}</div>'
-    if view.parsed:
-        panes += f'<div class="col right">{view.parsed}</div>'
-    if view.original and view.parsed:
-        shape = "three"
-    elif panes:
-        shape = "two"
-    else:
-        shape = "one"
+    center = view.original or waiting(
+        words.get("the_original", "the original"),
+        words.get("the_original_waits", "the words of the document will be here"),
+    )
+    right = view.parsed or waiting(
+        words.get("the_parsed", "the document after the cut"),
+        words.get("the_parsed_waits", "the pieces of the document will be here"),
+    )
+    panes = f'<div class="col center">{center}</div><div class="col right">{right}</div>'
     return DOCUMENTS_TEMPLATE.substitute(
         style=STYLE,
         lang=escape(view.language),
@@ -763,7 +760,6 @@ def render_documents(view: Documents) -> str:
         collection=view.collection,
         notice=view.notice,
         form=view.form,
-        docs_class=shape,
         panes=panes,
         uploads=view.uploads,
         sources=view.sources,
@@ -801,6 +797,11 @@ def original(text: str, title: str) -> str:
         return ""
     body = f'<h2>{escape(title)}</h2><div class="raw">{escape(text)}</div>'
     return card(body)
+
+
+def waiting(title: str, note: str) -> str:
+    """A column that waits for its document: the heading stays, the body says so."""
+    return card(f'<h2>{escape(title)}</h2><div class="empty">{escape(note)}</div>')
 
 
 def cut(identifier: str, title: str, tokens: int, body: str, label: str) -> str:

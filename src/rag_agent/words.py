@@ -616,9 +616,17 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the original",
         "zh": "原文",
     },
+    "the_original_waits": {
+        "en": "bring a document: its words will be here",
+        "zh": "拿一个文档进来：它的原文会在这里",
+    },
     "the_parsed": {
         "en": "the document after the cut",
         "zh": "解析后的文档",
+    },
+    "the_parsed_waits": {
+        "en": "bring a document: the pieces it is cut into will be here",
+        "zh": "拿一个文档进来：它切成的块会在这里",
     },
     "the_pieces_of_the_document": {
         "en": "the document was cut into these pieces; each of them is what the search finds",

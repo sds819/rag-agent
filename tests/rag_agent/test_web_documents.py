@@ -267,17 +267,20 @@ def test_the_original_and_the_parsed_are_columns_of_their_own(served):
     page = _post(address, "the-token", "/documents", files={"file": ("notes.md", DOCUMENT.encode())})
     assert 'class="col center"' in page
     assert 'class="col right"' in page
-    assert 'class="docs three"' in page
+    assert '<div class="docs">' in page
     assert 'class="pair"' not in page
 
 
-def test_a_page_without_a_document_has_no_empty_column(served):
-    """Nothing is shown: the page is one column, not three with two empty."""
+def test_the_page_of_the_documents_is_three_columns_from_the_start(served):
+    """No document yet, and the three columns are already there, waiting."""
     _, address = served
     page = _get(address, "/documents")
-    assert 'class="docs one"' in page
-    assert 'class="col center"' not in page
-    assert 'class="col right"' not in page
+    assert '<div class="docs">' in page
+    assert 'class="col left"' in page
+    assert 'class="col center"' in page
+    assert 'class="col right"' in page
+    assert "bring a document: its words will be here" in page
+    assert "bring a document: the pieces it is cut into will be here" in page
 
 
 def page_source(page: str) -> str:
