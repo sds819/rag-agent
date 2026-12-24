@@ -31,6 +31,14 @@ class Notice:
     his own language; the tools that are missing are named with it.
     """
 
+    count: int = 0
+    """How many things the notice is about, when they are not pages.
+
+    The pages of a pdf are named by their number; the pictures of an office
+    document are only counted — the office has no pages to name, and the
+    picture stands where it stands in the text of the document.
+    """
+
 
 @dataclass
 class Document:
@@ -67,7 +75,12 @@ def notice_words(notice: Notice, language: str = "en") -> str:
     elif road.kind == scan.READ:
         text = words.text("ocr_notice", language).format(pages=pages, program=road.program)
     elif road.kind == scan.SEEN:
-        text = words.text("seen_notice", language).format(pages=pages, role=road.role)
+        if notice.count:
+            text = words.text("pictures_seen", language).format(count=notice.count, role=road.role)
+        else:
+            text = words.text("seen_notice", language).format(pages=pages, role=road.role)
+    elif notice.count:
+        text = words.text("pictures_not_read", language).format(count=notice.count, role=road.role)
     else:
         text = words.text("picture_notice", language).format(pages=pages, role=road.role)
     if notice.reason:

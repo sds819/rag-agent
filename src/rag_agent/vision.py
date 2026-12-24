@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import re
+from io import BytesIO
 from typing import Any
 
 from rag_agent import scan
@@ -36,6 +37,34 @@ it.
 LIMIT = 600
 """How many characters of the answer are kept: a description is not a chapter."""
 
+SIZE = 1024
+"""How many dots the long side of a picture may have when it is sent.
+
+A model does not need a picture of a page at a thousand dots an inch: the
+words of the picture are the same, and the request is much lighter.
+"""
+
+TINY = 16
+"""How many dots a picture must have on a side to be worth a call.
+
+A picture of one dot is a picture of nothing: the model that is asked about
+it says no, and the call was money for nothing.
+"""
+
+READABLE = {
+    "image/png",
+    "image/jpeg",
+    "image/gif",
+    "image/webp",
+    "image/bmp",
+}
+"""The kinds of picture a model can look at.
+
+The office documents keep pictures of kinds that no model looks at — a drawing
+of the old office, a vector of a chart. Such a picture is not asked about:
+the answer would be a refusal, and the refusal costs money.
+"""
+
 SPACE = re.compile(r"\s+")
 """The spaces of the answer: a description comes in lines, and the lines are
 one line in the text of the document."""
@@ -54,6 +83,42 @@ class VisionError(RuntimeError):
     def __init__(self, reason: str, detail: str = "") -> None:
         super().__init__(detail or reason)
         self.reason = reason
+
+
+def prepare(picture: bytes, mime: str = "image/png") -> tuple[bytes, str, str]:
+    """The picture as it goes to the model: smaller, and of a kind it can see.
+
+    The picture of a document is not always a picture a model can look at: the
+    office documents keep drawings and vectors of the old office, and a model
+    that is asked about one says no. Such a picture is not sent, and the
+    reason comes back with it.
+
+    A picture with too few dots is not sent either: it has nothing to say, and
+    the call would be money for nothing. The picture that is sent is made
+    smaller first — a model does not need a picture at a thousand dots an inch.
+    Both of these need the reader of the pictures (Pillow), which comes with
+    the extras that can read pictures at all; without it the picture is sent
+    as it is.
+    """
+    if not picture:
+        return b"", "", scan.NO_PICTURE
+    kind = (mime or "").lower()
+    if kind and kind not in READABLE:
+        return b"", "", scan.NO_PICTURE
+    try:
+        from PIL import Image
+    except ImportError:
+        return picture, kind or "image/png", ""
+    try:
+        with Image.open(BytesIO(picture)) as image:
+            if min(int(image.width), int(image.height)) < TINY:
+                return b"", "", scan.NO_TINY
+            image.thumbnail((SIZE, SIZE))
+            room = BytesIO()
+            image.convert("RGB").save(room, format="PNG")
+            return room.getvalue(), "image/png", ""
+    except Exception:  # noqa: BLE001 - a picture that cannot be opened is no picture
+        return b"", "", scan.NO_PICTURE
 
 
 def ask(model: Any, picture: bytes, mime: str = "image/png") -> tuple[str, Usage]:

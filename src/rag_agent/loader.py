@@ -17,7 +17,8 @@ the OCR program of the machine (`ocr.py`): it needs the extra
 `rag-agent-lite[scan]` and the program `tesseract`, and the notice says which
 of the two is missing. The figures of a pdf are read by the model that sees
 (`vision.py`): it is a model of the registry, and a document without one keeps
-the mark of its pictures.
+the mark of its pictures. The pictures of the office documents are read by the
+same model, in the same way.
 """
 
 from __future__ import annotations
@@ -188,8 +189,9 @@ def read(path: Path | str, model: Any = None) -> document.Document:
     The notices are the other half: a page of a pdf that is a scan, and a
     figure that no reader of words can read, are named there.
 
-    The model is the one that sees: the figures of a pdf are read by it, when
-    there is one, and what the calls cost travels with the document.
+    The model is the one that sees: the figures of a pdf and the pictures of
+    the office documents are read by it, when there is one, and what the
+    calls cost travels with the document.
     """
     path = Path(path)
     kind = kind_of(path)
@@ -203,7 +205,7 @@ def read(path: Path | str, model: Any = None) -> document.Document:
         return document.Document(_plain(path))
     if kind in (WORD, EXCEL, POWERPOINT):
         try:
-            return document.Document(office.read(path.suffix.lower(), path))
+            return office.read(path.suffix.lower(), path, model)
         except office.OfficeError as error:
             raise LoaderError(str(error)) from error
     raise LoaderError(f"the agent cannot read '{path.name}': the kind '{path.suffix or 'none'}' is not known")

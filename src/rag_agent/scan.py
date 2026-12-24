@@ -78,7 +78,7 @@ NO_VISION = "no_vision"
 """The model that sees did not answer."""
 
 NO_PICTURE = "no_picture"
-"""The picture could not be taken out of the page."""
+"""The picture could not be taken out of the document."""
 
 NO_TINY = "no_tiny"
 """The picture has too few dots to be read."""

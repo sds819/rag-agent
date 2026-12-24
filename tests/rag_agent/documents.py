@@ -134,6 +134,30 @@ def picture_bytes() -> bytes:
     )
 
 
+def picture_of(side: int = PICTURE_SIDE) -> bytes:
+    """A picture of a few dots: the smallest picture a model can look at.
+
+    The picture is written here, byte by byte: a test that wants a picture
+    knows exactly what is in it, and a model that is asked about it gets a
+    picture and not a name of one.
+    """
+    import struct
+    import zlib
+
+    raw = b"".join(b"\x00" + b"\x80" * side for _ in range(side))
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        """One piece of a png: its length, its kind, its body and its mark."""
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", side, side, 8, 0, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
 def word_bytes(title: str, words: str) -> bytes:
     """A word document: a heading, a paragraph, and nothing else."""
     import docx

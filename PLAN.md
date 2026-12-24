@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.12.0（692 个测试通过）——M4–M32 全部落地
+- 现在：0.13.0（703 个测试通过）——M4–M33 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -50,6 +50,7 @@ uv run mypy src          # M6 起加入
 | **M30** | 判断与路由：先判每一页，再走一条路 | §7.2 | M29 | ✅ 扫描件与图各自认出来；读不动的页说出来，并点名读它要靠什么 |
 | **M31** | OCR 的读法：tesseract 认字，pymupdf 画页 | §7.2 | M30 | ✅ 扫描件读得出来；猜出来的字会说是猜出来的 |
 | **M32** | 看图：`vision` 角色把图读成词 | §7.2 | M31 | ✅ pdf 的大图能被看图的模型读出来；读到的话是文档的词，也会说是猜出来的 |
+| **M33** | office 的图也读出来 | §7.2 | M32 | ✅ word/pptx 的图走同一条路；图里的字能被搜到 |
 
 **顺序上的硬约束**：
 
@@ -1480,8 +1481,8 @@ tesseract**——话是真的。
 柱状图）读出来的话是："一张简单的柱状图，标题 Revenue by quarter，左边深蓝的柱子
 比右边红色的柱子高……"——图里的字（标题）真的进了文档。
 
-**下一步（还没做）**：word/pptx 里的图还是记号；它们不是 pdf，取图的路不一样。
-矢量图（用曲线画出来的图）也认不出来——那是已知的缺口。
+**下一步（还没做）**：~~word/pptx 里的图还是记号；它们不是 pdf，取图的路不一样。~~
+→ M33 做了。矢量图（用曲线画出来的图）也认不出来——那是已知的缺口。
 
 **状态：已完成**（2026-12-24，692 个测试通过）。落地产物：`src/rag_agent/vision.py`
 （新）、`src/rag_agent/pdf.py`（取图、问模型、读到的词进文档）、`src/rag_agent/scan.py`
@@ -1494,6 +1495,59 @@ tesseract**——话是真的。
 （+2 个测试）、`tests/rag_agent/test_config.py`（+2 个测试）、
 `tests/rag_agent/test_cli.py`（+1 个测试）、`tests/rag_agent/documents.py`（测试的图片
 有 64 点宽）、`DESIGN.md` §6、§7.2 与 §16。
+
+---
+
+## M33 · office 的图也读出来
+
+**要什么**：M32 让 pdf 的图能被看图的模型读出来。**word 和 pptx 的图还是记号**——
+它们也是图，图里也没有词，走的却是另一条路（office 的文档是一个 zip，图住在
+`word/media/…`、`ppt/media/…` 里）。**同一条路要能走两种文件**。
+
+**怎么做**：
+
+1. **`office.py` 返回文档，不只是词**：它以前给的是一串 markdown，通知和钱都没地方
+   放。现在它给 `document.Document`：词、通知、钱跟 pdf 一样。
+2. **图是 zip 里的另一份文件**：段落（或幻灯片上的形状）说的是**哪一份**——
+   关系的 id。docx 顺着 id 找 `document.part.related_parts[id].blob`（老的画法
+   `v:imagedata` 也认），pptx 直接拿形状自己的 `shape.image.blob` 和它的 kind。
+3. **值得问的图才问**：**一边不到 16 点**的图不问（一个图标不值得一次调用的钱）；
+   **模型看不了的图也不问**（老 office 的矢量画 emf、wmf——问了是白问）。
+4. **读到的话是文档的词**：图所在的地方多出一块 `[image]: 那是……`（pptx 上是
+   `- [image]: 那是……`），跟 pdf 一样**自己成块**，图里的字能被搜到。
+5. **说是猜出来的**：通知说**几张**图读了、几张没读、为什么没读——office 没有页
+   可点，图只能数。
+6. **老格式也一样**：`.doc`、`.ppt` 先由 office 转成新的，新的图再读。
+7. **钱跟着文档走**：跟 pdf 一样，`Document` 带着 `usage` 回去。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 33.1 `office.py` | 取图、问模型、读到的词进文档 | docx/pptx 的图能被读出来；读到的话是文档的词 |
+| 33.2 `loader.py` | 把模型交给 office | office 的文档也带着通知和钱回来 |
+| 33.3 通知的词 | 图的张数（office 没有页） | 通知说"几张图读了"，中英两套话都在 |
+| 33.4 门 | 离线测试 | 703 个测试通过，ruff、mypy 过 |
+
+**验收**：测试自己写一个假的看图模型（`FakeVision`）；测试自己写 word 和 pptx
+（`documents.py` 里有一张真的 png，64 点宽），所以测试离线、免费。没有模型时通知
+说"没有能看图的模型"；模型没回答时通知说"看图的模型没有回答"；图太小不花钱。
+
+**真机上**：一张真的柱状图（四个柱子，标题 Revenue by quarter）放进 word 和 pptx，
+读出来的话是："This image is a simple vertical bar chart titled **"Revenue by
+quarter"** … **Q4**: Tallest bar (highest revenue)"——图里的字（标题、四个季度）
+真的进了文档，也真的能被搜到。ingest 之后命令说："由看图的模型读出：1 张图片。
+它们的字来自图片，图片是靠猜读的，所以可能认错了"。
+
+**下一步（还没做）**：xlsx 里的图还是记号；矢量图（用曲线画出来的图）认不出来——
+那是已知的缺口。
+
+**状态：已完成**（2026-12-24，703 个测试通过）。落地产物：`src/rag_agent/office.py`
+（取图、问模型、读到的词进文档、文档带着通知和钱）、`src/rag_agent/vision.py`
+（`prepare()`：缩图、太小的不问、模型看不了的不问）、`src/rag_agent/loader.py`
+（把模型交给 office）、`src/rag_agent/document.py`（通知多了张数）、
+`src/rag_agent/words.py`（office 的两套话、图取不出来的说法改成"文档"）、
+`src/rag_agent/pdf.py`（大小与"太小"的规矩住在 `vision.py`）、
+`tests/rag_agent/test_vision.py`（+9 个测试）、`tests/rag_agent/documents.py`
+（测试自己写的 png）、`DESIGN.md` §7.2 与 §16。
 
 ---
 

@@ -69,19 +69,14 @@ CJK = (
 EXTRA = "pip install 'rag-agent-lite[pdf]'"
 """The words that say how to get the reader of a pdf."""
 
-SIZE = 1024
+SIZE = vision.SIZE
 """How many dots the long side of a picture may have when it is sent.
 
-A model does not need a picture of a page at a thousand dots an inch: the
-words of the picture are the same, and the request is much lighter.
+The rule is the rule of the model that sees, and it lives with the model.
 """
 
-TINY = 16
-"""How many dots a picture must have on a side to be worth a call.
-
-A picture of one dot, drawn over a quarter of a page, is a picture of nothing:
-the model that is asked about it says no, and the call was money for nothing.
-"""
+TINY = vision.TINY
+"""How many dots a picture must have on a side to be worth a call."""
 
 MIME = {
     "png": "image/png",

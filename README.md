@@ -435,6 +435,13 @@ is read by a model is read by guessing, and the document says so. The pages
 that could not be read are said too: which pages they are, and which tool
 would read them.
 
+The pictures of the office documents are read the same way: the picture is
+taken out of the file (an office document is a zip, and the picture is a part
+of its own), given to the model that sees, and what that model says becomes a
+block of the document — `[image]: a bar chart of the revenue…`. The old `.doc`
+and `.ppt` are read the same way: the office turns them into the new ones
+first, and then their pictures are read.
+
 ## The knobs
 
 The numbers of the search are worth turning, and worth remembering.

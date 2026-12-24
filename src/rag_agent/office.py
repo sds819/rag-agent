@@ -5,6 +5,11 @@ the `.pptx`. What they have in common is that they are a zip of xml, and what
 the agent wants from them is what it wants from a markdown file: the words,
 marked the way the chunker understands them — a heading, a list, a table.
 
+The pictures of these documents are read too, by the model that sees
+(`vision.py`): what it says about a picture becomes words of the document,
+the same way it does in a pdf. A picture that cannot be read keeps its mark,
+and the notice of the document says why.
+
 The old binary formats (`.doc`, `.ppt`) are read by the office itself: it
 opens the file and writes the new one, and the reader of the new one reads
 the result. What the office does to the tables of an old document is the
@@ -18,11 +23,13 @@ import importlib
 import re
 import tempfile
 import zipfile
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from rag_agent import convert, table
+from rag_agent import convert, document, scan, table, vision
+from rag_agent.protocols import Usage
 
 OFFICE_EXTRA = "pip install 'rag-agent-lite[office]'"
 """The words that say how to get the readers of the office."""
@@ -56,6 +63,9 @@ SHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 """The namespace of the id of a relationship."""
+
+VML_NS = "{urn:schemas-microsoft-com:vml}"
+"""The namespace of the old drawing of the office."""
 
 IMAGE = "[image]"
 """The mark of a picture: it has no words, and the reader says where it is."""
@@ -97,26 +107,123 @@ def _listed(paragraph: Any) -> bool:
     return style_id.startswith("List")
 
 
-def _marks_of(paragraph: Any) -> list[str]:
-    """The marks of the things of a paragraph that have no words.
+@dataclass
+class _Thing:
+    """A thing of a paragraph that has no words: a chart, or a picture."""
+
+    mark: str
+    """The mark of it: the reader says where it stands."""
+
+    picture: bytes = b""
+    """The bytes of it, when it is a picture."""
+
+    mime: str = ""
+    """The kind of the picture it is."""
+
+
+@dataclass
+class _Figures:
+    """The pictures of a document, and what the model that sees said of them.
+
+    The model is asked once for each picture, and what it says becomes words
+    of the document. A picture that could not be read keeps its mark, and the
+    reason is said: the model that was missing, or the model that refused.
+    """
+
+    model: Any = None
+    """The model that sees: the one that is asked about the pictures."""
+
+    usage: Usage = field(default_factory=Usage)
+    """What the reading of the pictures cost."""
+
+    reason: str = ""
+    """Why a picture was not read, when the reader knows: a code of the house."""
+
+    asked: int = 0
+    """How many pictures the document has."""
+
+    seen: int = 0
+    """How many of them the model that sees read."""
+
+    def say(self, thing: _Thing) -> str:
+        """The words of a thing, or its mark when there are no words."""
+        if thing.mark != IMAGE:
+            return thing.mark
+        self.asked += 1
+        if self.model is None:
+            self.reason = self.reason or scan.NO_MODEL
+            return thing.mark
+        picture, mime, why = vision.prepare(thing.picture, thing.mime)
+        if not picture:
+            self.reason = self.reason or why
+            return thing.mark
+        try:
+            words, spent = vision.ask(self.model, picture, mime)
+        except vision.VisionError as error:
+            self.reason = self.reason or error.reason
+            return thing.mark
+        if not words:
+            self.reason = self.reason or scan.NO_VISION
+            return thing.mark
+        self.usage = self.usage + spent
+        self.seen += 1
+        return f"{thing.mark}: {words}"
+
+
+def _id_of(element: Any) -> str:
+    """The id of the relationship of a picture: the way to its bytes.
+
+    The picture of a paragraph is a part of the file of its own — `word/media/…`,
+    `ppt/media/…` — and the paragraph says which one it is by the id of a
+    relationship. The old drawing of the office says it in another way, and
+    both are read here.
+    """
+    for blip in element.findall(f".//{DRAWING_NS}blip"):
+        found = str(blip.get(f"{{{REL_NS}}}embed", "") or "")
+        if found:
+            return found
+    for image in element.findall(f".//{VML_NS}imagedata"):
+        found = str(image.get(f"{{{REL_NS}}}id", "") or "")
+        if found:
+            return found
+    return ""
+
+
+def _blob_of(part: Any, identifier: str) -> tuple[bytes, str]:
+    """The bytes of a picture of a part of the document, and the kind of it."""
+    if not identifier or part is None:
+        return b"", ""
+    try:
+        related = part.related_parts[identifier]
+    except Exception:  # noqa: BLE001 - a picture that cannot be found has no bytes
+        return b"", ""
+    try:
+        return bytes(related.blob), str(related.content_type or "")
+    except Exception:  # noqa: BLE001 - a picture that cannot be read has no bytes
+        return b"", ""
+
+
+def _things_of(element: Any, part: Any) -> list[_Thing]:
+    """The things of a paragraph that have no words.
 
     A picture and a chart are not words: the reader says that they are there,
     because a document that leaves them out looks as if they had never been
     in it. The mark of a chart is the mark of a picture — what is inside it
     is not read.
     """
-    found: list[str] = []
-    element = getattr(paragraph, "_p", None)
+    found: list[_Thing] = []
     if element is None:
         return found
     for drawing in element.findall(f".//{DRAWING_NS}graphicData"):
         uri = drawing.get("uri", "")
         if uri == CHART_URI:
-            found.append(CHART)
+            found.append(_Thing(CHART))
         elif uri == PICTURE_URI:
-            found.append(IMAGE)
-    if element.findall(f".//{WORD_NS}pict"):
-        found.append(IMAGE)
+            picture, mime = _blob_of(part, _id_of(drawing))
+            found.append(_Thing(IMAGE, picture, mime))
+    for pict in element.findall(f".//{WORD_NS}pict"):
+        picture, mime = _blob_of(part, _id_of(pict))
+        found.append(_Thing(IMAGE, picture, mime))
     return found
 
 
@@ -147,12 +254,24 @@ def _fold(parts: list[str]) -> list[str]:
     return folded
 
 
-def _paragraph(paragraph: Any) -> str:
-    """One paragraph of a word document, as the words of a markdown file."""
+def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
+    """One paragraph of a word document, as the words of a markdown file.
+
+    A picture that the model that sees read becomes a block of its own: what
+    the model said about it is words of the document, and a paragraph of the
+    document is not a place for a picture of it.
+    """
     text = str(paragraph.text or "").strip()
-    marks = _marks_of(paragraph)
-    if not text and not marks:
-        return ""
+    marks: list[str] = []
+    said: list[str] = []
+    for thing in _things_of(getattr(paragraph, "_p", None), part):
+        words = figures.say(thing)
+        if words == thing.mark:
+            marks.append(words)
+        else:
+            said.append(words)
+    if not text and not marks and not said:
+        return []
     level = _level(paragraph.style)
     if text and level:
         text = f"{'#' * min(level, 6)} {text}"
@@ -160,7 +279,9 @@ def _paragraph(paragraph: Any) -> str:
         text = f"- {text}"
     if marks:
         text = f"{text} {' '.join(marks)}".strip()
-    return text
+    parts = [text] if text else []
+    parts.extend(said)
+    return parts
 
 
 def _rows_of_table(table_object: Any) -> list[list[str]]:
@@ -184,7 +305,7 @@ def _value(value: Any) -> str:
     return str(value)
 
 
-def _docx(path: Path) -> str:
+def _docx(path: Path, figures: _Figures) -> str:
     """The words of a word document: the paragraphs, the lists and the tables.
 
     The paragraphs and the tables keep the order they have in the document: the
@@ -198,16 +319,16 @@ def _docx(path: Path) -> str:
     except ImportError as error:
         raise OfficeError(f"a docx needs the extra: {OFFICE_EXTRA}") from error
     try:
-        document = Document(str(path))
+        word = Document(str(path))
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
     parts: list[str] = []
     try:
-        for child in document.element.body.iterchildren():
+        for child in word.element.body.iterchildren():
             if child.tag == WORD_NS + "p":
-                parts.append(_paragraph(Paragraph(child, document)))
+                parts.extend(_paragraph(Paragraph(child, word), word.part, figures))
             elif child.tag == WORD_NS + "tbl":
-                parts.append(table.grid(_rows_of_table(Table(child, document))))
+                parts.append(table.grid(_rows_of_table(Table(child, word))))
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
     return "\n\n".join(part for part in _fold(parts) if part)
@@ -329,7 +450,7 @@ def _xls(path: Path) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def _pptx(path: Path) -> str:
+def _pptx(path: Path, figures: _Figures) -> str:
     """The words of a slide show: every slide is a heading, and its words a list.
 
     The title of the slide is the heading of its words; the words of the slide
@@ -361,7 +482,8 @@ def _pptx(path: Path) -> str:
                 parts.append(f"- {CHART}")
                 continue
             if _is_picture(shape):
-                parts.append(f"- {IMAGE}")
+                picture, mime = _picture_of(shape)
+                parts.append(f"- {figures.say(_Thing(IMAGE, picture, mime))}")
                 continue
             if not getattr(shape, "has_text_frame", False):
                 continue
@@ -373,6 +495,15 @@ def _pptx(path: Path) -> str:
         if notes:
             parts.append(f"### notes\n\n{notes}")
     return "\n\n".join(part for part in parts if part)
+
+
+def _picture_of(shape: Any) -> tuple[bytes, str]:
+    """The bytes of the picture of a shape of a slide, and the kind of it."""
+    try:
+        image = shape.image
+        return bytes(image.blob), str(image.content_type or "")
+    except Exception:  # noqa: BLE001 - a shape without a picture has no bytes
+        return b"", ""
 
 
 def _is_picture(shape: Any) -> bool:
@@ -398,7 +529,7 @@ def _notes(slide: Any) -> str:
     return str(frame.text or "").strip()
 
 
-def _legacy(path: Path) -> str:
+def _legacy(path: Path, figures: _Figures) -> str:
     """The words of an old document: the office opens it, the reader reads it.
 
     The office turns the `.doc` into a `.docx` and the `.ppt` into a `.pptx`,
@@ -416,22 +547,46 @@ def _legacy(path: Path) -> str:
         except convert.ConversionError as error:
             raise OfficeError(str(error)) from error
         if target == "docx":
-            return _docx(found)
-        return _pptx(found)
+            return _docx(found, figures)
+        return _pptx(found, figures)
 
 
-def read(suffix: str, path: Path) -> str:
-    """The words of an office document of the given suffix."""
+def _notices_of(figures: _Figures) -> list[document.Notice]:
+    """What was not read of the pictures, and what was read by guessing.
+
+    A picture that the model that sees read is named too: it was read, but the
+    words of it come from a picture, and a picture is read by guessing.
+    """
+    notices: list[document.Notice] = []
+    if figures.seen:
+        notices.append(document.Notice(scan.SEEN, [], "", figures.seen))
+    missing = figures.asked - figures.seen
+    if missing:
+        notices.append(document.Notice(scan.PICTURE, [], figures.reason, missing))
+    return notices
+
+
+def read(suffix: str, path: Path, model: Any = None) -> document.Document:
+    """The words of an office document of the given suffix.
+
+    The pictures of the document are read by the model that sees, when there
+    is one: what it says about them becomes words of the document. A picture
+    that could not be read keeps its mark, and the notice of the document
+    says why — and what the reading cost.
+    """
+    figures = _Figures(model)
     if suffix in (".docx", ".docm"):
-        return _docx(path)
-    if suffix == ".doc":
-        return _legacy(path)
-    if suffix in (".xlsx", ".xlsm"):
-        return _xlsx(path)
-    if suffix == ".xls":
-        return _xls(path)
-    if suffix == ".pptx":
-        return _pptx(path)
-    if suffix == ".ppt":
-        return _legacy(path)
-    raise OfficeError(f"the suffix '{suffix}' is not an office document")
+        text = _docx(path, figures)
+    elif suffix == ".doc":
+        text = _legacy(path, figures)
+    elif suffix in (".xlsx", ".xlsm"):
+        text = _xlsx(path)
+    elif suffix == ".xls":
+        text = _xls(path)
+    elif suffix == ".pptx":
+        text = _pptx(path, figures)
+    elif suffix == ".ppt":
+        text = _legacy(path, figures)
+    else:
+        raise OfficeError(f"the suffix '{suffix}' is not an office document")
+    return document.Document(text, _notices_of(figures), figures.usage)

@@ -3,6 +3,35 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.13.0 — the pictures of the office
+
+The figures of a word document and of a slide show are read the way the
+figures of a pdf are read: the model of the role `vision` looks at them, and
+what it says becomes words of the document.
+
+- **The pictures of the office are read too.** An office document is a zip of
+  xml, and the pictures live in it as parts of their own — `word/media/…`,
+  `ppt/media/…`. The paragraph (or the shape of the slide) says which one it
+  is, by the id of a relationship: the reader follows it and gets the bytes of
+  the picture.
+- **The words of the model are words of the document.** The picture gets a
+  block of its own — `[image]: a bar chart of the revenue…` — so what is
+  inside the picture can be found by a search.
+- **A picture that is not worth a call is not asked.** A picture with fewer
+  than sixteen dots on a side is a picture of nothing, and a picture of a kind
+  that no model can look at (the vector drawings of the old office) is a
+  refusal that costs money: both are left alone.
+- **The old formats are read the same way.** The `.doc` and the `.ppt` are
+  turned into the new ones by the office itself, and then their pictures are
+  read.
+- **A picture that was read by guessing says so.** The notice of an office
+  document says how many pictures the model that sees read, and how many it
+  did not, and why. The office has no pages to name, so the pictures are
+  counted.
+- **The money of the reading travels with the document.** The office reader
+  gives back a document and not only words: the notices and the cost go with
+  the words, as they do for a pdf.
+
 ## 0.12.0 — the model that sees
 
 The road of the picture, which 0.11.0 only named, now has a reader: the model

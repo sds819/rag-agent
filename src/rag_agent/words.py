@@ -371,6 +371,17 @@ WORDS: dict[str, dict[str, str]] = {
         "en": ("pictures not read: pages {pages}. the model of the role {role} of the registry would read them"),
         "zh": ("没有读出来的图片：第 {pages} 页。读它们要靠注册表里角色 {role} 的模型"),
     },
+    "pictures_not_read": {
+        "en": ("pictures not read: {count} of them. the model of the role {role} of the registry would read them"),
+        "zh": ("没有读出来的图片：{count} 张。读它们要靠注册表里角色 {role} 的模型"),
+    },
+    "pictures_seen": {
+        "en": (
+            "read by the model that sees: {count} of the pictures. the words of them come from a picture, "
+            "and a picture is read by guessing, so they may be wrong"
+        ),
+        "zh": ("由看图的模型读出：{count} 张图片。它们的字来自图片，图片是靠猜读的，所以可能认错了"),
+    },
     "ocr_notice": {
         "en": (
             "read by the OCR program {program}: pages {pages}. the words of them come from a picture, "
@@ -410,8 +421,8 @@ WORDS: dict[str, dict[str, str]] = {
         "zh": "原因：看图的模型没有回答",
     },
     "reason_no_picture": {
-        "en": "the reason: the picture could not be taken out of the page",
-        "zh": "原因：图片从页面里取不出来",
+        "en": "the reason: the picture could not be taken out of the document",
+        "zh": "原因：图片从文档里取不出来",
     },
     "reason_no_tiny": {
         "en": "the reason: the picture is too small to be read",
