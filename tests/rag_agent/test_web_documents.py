@@ -242,6 +242,15 @@ def test_the_page_has_a_fixed_size_and_does_not_scroll_itself(served):
     assert "the aurora is inside the page" not in page
 
 
+def test_the_page_of_the_documents_takes_the_whole_screen(served):
+    """The documents page is wide: the whole screen, and no scrollbar of its own."""
+    _, address = served
+    page = _get(address, "/documents")
+    assert 'class="page wide"' in page
+    assert ".page.wide { width: 100%;" in page
+    assert "overflow-x: hidden;" in page
+
+
 def test_every_column_of_the_documents_page_scrolls_on_its_own(served):
     """A column that is too long scrolls itself: the screen does not move."""
     _, address = served

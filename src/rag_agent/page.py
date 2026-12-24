@@ -49,8 +49,8 @@ STYLE = """
   }
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; padding: 0; height: 100%; }
-html { background: #eaf0f7; }
+html, body { margin: 0; padding: 0; height: 100%; width: 100%; }
+html { background: #eaf0f7; overflow: hidden; }
 @media (prefers-color-scheme: dark) { html { background: #09090c; } }
 body {
   height: 100vh;
@@ -92,6 +92,9 @@ body {
   overflow: hidden;
   position: relative;
 }
+/* The page of the documents takes the whole screen: the document is long,
+   and the screen is wide. */
+.page.wide { width: 100%; padding: 1rem .8rem 1rem; }
 .sheet {
   display: flex;
   flex-direction: column;
@@ -119,6 +122,7 @@ body {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 .col > * { flex: 0 0 auto; }
 .col.center { overflow: hidden; }
@@ -126,6 +130,7 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 .scroll { display: flex; flex-direction: column; gap: 1.05rem; }
 .scroll > * { flex: 0 0 auto; }
@@ -135,6 +140,7 @@ body {
     flex-direction: column;
     gap: 1.05rem;
     overflow-y: auto;
+    overflow-x: hidden;
   }
   .col { overflow: visible; }
   .col.center { overflow: visible; }
@@ -380,12 +386,14 @@ button:active { transform: scale(.98); }
   flex: 1 1 auto;
   min-height: 0;
   max-height: none;
-  overflow: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .docs .cut {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
 }
 @media (max-width: 68rem) {
   .docs,
@@ -395,6 +403,7 @@ button:active { transform: scale(.98); }
     flex-direction: column;
     gap: 1.05rem;
     overflow-y: auto;
+    overflow-x: hidden;
   }
   .docs.one .col.left { max-width: none; }
   .docs > * { flex: 0 0 auto; }
@@ -684,7 +693,7 @@ DOCUMENTS_TEMPLATE = Template(
 <style>$style</style>
 </head>
 <body>
-<main class="page">
+<main class="page wide">
   <div class="aurora"></div>
   <div class="sheet">
   <header class="glass head">
