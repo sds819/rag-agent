@@ -9,7 +9,8 @@ import pytest
 
 from rag_agent import convert, loader
 
-from .documents import pdf_bytes, picture_bytes
+from .documents import pdf_bytes, picture_bytes, picture_of
+from .fakes import FakeVision
 
 
 def picture_path(tmp_path):
@@ -319,6 +320,62 @@ def test_a_chart_of_a_sheet_is_marked(tmp_path):
 
     assert "[chart]" in text
     assert "| a | b |" in text
+
+
+@office_readers
+def test_the_chart_of_a_sheet_is_read_with_the_sheet(tmp_path):
+    """The numbers of a chart are words of the document, and a search finds them."""
+    import openpyxl
+    from openpyxl.chart import BarChart, Reference
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["quarter", "revenue"])
+    sheet.append(["Q1", 10])
+    sheet.append(["Q2", 20])
+    chart = BarChart()
+    chart.title = "Revenue by quarter"
+    chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=3), titles_from_data=True)
+    chart.set_categories(Reference(sheet, min_col=1, min_row=2, max_row=3))
+    sheet.add_chart(chart, "D2")
+    path = tmp_path / "a.xlsx"
+    book.save(str(path))
+
+    text = loader.read(path).text
+
+    assert "[chart] Revenue by quarter" in text
+    assert "|  | Q1 | Q2 |" in text
+    assert "| revenue | 10 | 20 |" in text
+
+
+@office_readers
+def test_a_picture_of_a_sheet_is_read_by_the_model_that_sees(tmp_path):
+    """The picture of a sheet is read by the model that sees, as every picture is."""
+    pytest.importorskip("PIL")
+    import io
+
+    import openpyxl
+    from openpyxl.drawing.image import Image as SheetPicture
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["a"])
+    picture = SheetPicture(io.BytesIO(picture_of()))
+    picture.width = 64
+    picture.height = 64
+    sheet.add_image(picture, "D2")
+    path = tmp_path / "a.xlsx"
+    book.save(str(path))
+    model = FakeVision(answer="a picture of a chart")
+
+    document = loader.read(path, model)
+
+    assert "[image]: a picture of a chart" in document.text
+    assert model.calls == 1
+    assert document.notices[0].kind == "seen"
+    assert document.notices[0].count == 1
 
 
 @office_readers

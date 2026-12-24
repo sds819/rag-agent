@@ -10,6 +10,10 @@ The pictures of these documents are read too, by the model that sees
 the same way it does in a pdf. A picture that cannot be read keeps its mark,
 and the notice of the document says why.
 
+The chart of a sheet is read with the sheet (`chart.py`): a chart points at the
+cells that hold its numbers, and those cells are the words of the sheet. The
+numbers of a chart are words of the document, and a search finds them.
+
 The old binary formats (`.doc`, `.ppt`) are read by the office itself: it
 opens the file and writes the new one, and the reader of the new one reads
 the result. What the office does to the tables of an old document is the
@@ -28,7 +32,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from rag_agent import convert, document, scan, table, vision
+from rag_agent import chart, convert, document, scan, table, vision
 from rag_agent.protocols import Usage
 
 OFFICE_EXTRA = "pip install 'rag-agent-lite[office]'"
@@ -334,16 +338,50 @@ def _docx(path: Path, figures: _Figures) -> str:
     return "\n\n".join(part for part in _fold(parts) if part)
 
 
-def _charts_of(path: Path) -> dict[str, int]:
-    """The charts of every sheet of a book, by the name of the sheet.
+def _resolve(target: str, base: str) -> str:
+    """The name of a part of the file, from the target of a relationship.
 
-    A chart of a sheet is a part of the file of its own, and the sheet says
-    which drawing it has. The sheets are read the way they are read — in
-    pieces, so that a sheet of a million rows does not take all the memory —
-    and the charts are looked for in the small parts of the file that say
-    what is drawn where.
+    A target says where a part of the file is: sometimes from the root of the
+    file (`/xl/charts/chart1.xml`), sometimes from the part that holds the
+    relationship (`../charts/chart1.xml`). Both are the same part.
     """
-    sheets: dict[str, int] = {}
+    text = str(target or "").strip()
+    if text.startswith("/"):
+        return text.lstrip("/")
+    folder = base.rpartition("/")[0]
+    parts: list[str] = []
+    for piece in [*folder.split("/"), *text.split("/")]:
+        if piece in ("", "."):
+            continue
+        if piece == "..":
+            if parts:
+                parts.pop()
+            continue
+        parts.append(piece)
+    return "/".join(parts)
+
+
+@dataclass
+class _Drawings:
+    """What is drawn on a sheet of a book: the charts and the pictures."""
+
+    charts: list[bytes] = field(default_factory=list)
+    """The charts of the sheet: a chart is a part of the file of its own."""
+
+    pictures: list[tuple[bytes, str]] = field(default_factory=list)
+    """The pictures of the sheet, with the kind of each."""
+
+
+def _drawings_of(path: Path) -> dict[str, _Drawings]:
+    """What is drawn on every sheet of a book, by the name of the sheet.
+
+    A sheet says which drawing it has, and a drawing says which parts of the
+    file it uses: a chart (`xl/charts/…`) or a picture (`xl/media/…`). The
+    sheets are read the way they are read — in pieces, so that a sheet of a
+    million rows does not take all the memory — and the drawings are looked
+    for in the small parts of the file that say what is drawn where.
+    """
+    sheets: dict[str, _Drawings] = {}
     try:
         with zipfile.ZipFile(path) as room:
             names = set(room.namelist())
@@ -352,8 +390,8 @@ def _charts_of(path: Path) -> dict[str, int]:
             for sheet in book.iter(f"{{{SHEET_NS}}}sheet"):
                 name = sheet.get("name", "")
                 target = rels.get(sheet.get(f"{{{REL_NS}}}id", ""), "")
-                part = "xl/" + target.lstrip("/").removeprefix("xl/")
-                sheets[name] = _charts_of_sheet(room, names, part)
+                part = _resolve(target, "xl/workbook.xml")
+                sheets[name] = _drawings_of_sheet(room, names, part)
     except Exception:
         return {}
     return sheets
@@ -367,30 +405,51 @@ def _relationships(room: zipfile.ZipFile, part: str) -> dict[str, str]:
     return {relation.get("Id", ""): relation.get("Target", "") for relation in root if relation.get("Id")}
 
 
-def _charts_of_sheet(room: zipfile.ZipFile, names: set[str], part: str) -> int:
-    """How many charts are drawn on a sheet of the book."""
+def _drawings_of_sheet(room: zipfile.ZipFile, names: set[str], part: str) -> _Drawings:
+    """What is drawn on a sheet of the book: the charts and the pictures."""
+    found = _Drawings()
     folder, _, name = part.rpartition("/")
     relations = _relationships(room, f"{folder}/_rels/{name}.rels")
-    found = 0
     for target in relations.values():
-        if "/drawings/" not in target:
+        drawing = _resolve(target, part)
+        if "/drawings/" not in drawing:
             continue
-        drawing = "xl/" + target.lstrip("/").removeprefix("xl/")
         drawing_folder, _, drawing_name = drawing.rpartition("/")
         for image in _relationships(room, f"{drawing_folder}/_rels/{drawing_name}.rels").values():
+            target_part = _resolve(image, drawing)
+            if target_part not in names:
+                continue
             if "/charts/" in image:
-                part = "xl/" + image.lstrip("/").removeprefix("xl/")
-                if part in names:
-                    found += 1
+                found.charts.append(room.read(target_part))
+            elif "/media/" in image:
+                found.pictures.append((room.read(target_part), _kind_of(target_part)))
     return found
 
 
-def _xlsx(path: Path) -> str:
+def _kind_of(name: str) -> str:
+    """The kind of a picture of the office, from the name of its file."""
+    suffix = Path(str(name)).suffix.lower()
+    return {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".gif": "image/gif",
+        ".bmp": "image/bmp",
+        ".webp": "image/webp",
+    }.get(suffix, f"image{suffix}")
+
+
+def _xlsx(path: Path, figures: _Figures) -> str:
     """The words of a sheet: every sheet is a heading, and its rows a table.
 
     The formulas are read as they are written: the value of a formula is the
     value of the last time somebody opened the file, and a document that says
     `=SUM(A1:A9)` says more than a number without its meaning.
+
+    The chart of a sheet is read with the sheet: a chart points at the cells
+    that hold its numbers, and those cells are the words of the sheet. The
+    picture of a sheet is read by the model that sees, the same way the
+    picture of a word document is.
     """
     try:
         from openpyxl import load_workbook
@@ -400,26 +459,40 @@ def _xlsx(path: Path) -> str:
         book = load_workbook(str(path), read_only=True, data_only=False)
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable xlsx: {error}") from error
-    charts = _charts_of(path)
+    drawings = _drawings_of(path)
     parts: list[str] = []
+    cells: chart.Cells = {}
+    sheets: list[tuple[str, list[list[str]]]] = []
     try:
         for sheet in book.worksheets:
-            parts.append(f"## {sheet.title}")
             rows: list[list[str]] = []
-            for row in sheet.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS, values_only=True):
-                cells = [table.cell(_value(value)) for value in row]
-                while cells and not cells[-1]:
-                    cells.pop()
-                if any(cells):
-                    rows.append(cells)
-            if rows:
-                parts.append(table.grid(rows))
-            for _ in range(charts.get(sheet.title, 0)):
-                parts.append(CHART)
+            place: dict[tuple[int, int], str] = {}
+            for row in sheet.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS):
+                values = [_value(cell.value) for cell in row]
+                for cell in row:
+                    if cell.value is None:
+                        continue
+                    place[(cell.row, cell.column)] = _value(cell.value)
+                line = [table.cell(value) for value in values]
+                while line and not line[-1]:
+                    line.pop()
+                if any(line):
+                    rows.append(line)
+            cells[sheet.title] = place
+            sheets.append((sheet.title, rows))
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable xlsx: {error}") from error
     finally:
         book.close()
+    for title, rows in sheets:
+        parts.append(f"## {title}")
+        if rows:
+            parts.append(table.grid(rows))
+        for part in drawings.get(title, _Drawings()).charts:
+            words = chart.read(part, cells, title)
+            parts.append(f"{CHART} {words}" if words else CHART)
+        for picture, mime in drawings.get(title, _Drawings()).pictures:
+            parts.append(figures.say(_Thing(IMAGE, picture, mime)))
     return "\n\n".join(part for part in parts if part)
 
 
@@ -580,7 +653,7 @@ def read(suffix: str, path: Path, model: Any = None) -> document.Document:
     elif suffix == ".doc":
         text = _legacy(path, figures)
     elif suffix in (".xlsx", ".xlsm"):
-        text = _xlsx(path)
+        text = _xlsx(path, figures)
     elif suffix == ".xls":
         text = _xls(path)
     elif suffix == ".pptx":

@@ -3,6 +3,31 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.14.0 — the charts of a sheet
+
+The chart of a spreadsheet is not a picture: it is a small file of the book
+that says where its numbers are. Now it is read with the sheet, and its
+numbers are words of the document.
+
+- **The chart is read with the cells it points at.** A chart says
+  `'Data'!$B$2:$B$9`, and the cells are already read — a sheet is a table of
+  words. The title of the chart, the name of every series, the categories and
+  the numbers come back as a table of markdown: the categories across the top,
+  a series on every row. The words of a chart can be found by a search.
+- **The copy of the numbers is read first.** A file that Excel wrote keeps a
+  copy of the numbers in the chart itself; that copy is what the chart shows,
+  so it is read first. A file that a library wrote has only the reference,
+  and the cells of the sheet are read after it.
+- **A chart that points at nothing keeps its mark.** A chart that points
+  outside the sheet has no numbers, and `[chart]` stands where it stood.
+- **The picture of a sheet goes the same road as every other picture.** The
+  model of the role `vision` looks at it, and what it says becomes words of
+  the document; the notice of the document counts the pictures, as it counts
+  them for a word document and for a slide show.
+- **A chart is not a picture of a chart.** What a chart *draws* — how high a
+  bar is, how a line goes — is not read: that would need a renderer. The
+  numbers it draws are read, and those are the words of the document.
+
 ## 0.13.0 — the pictures of the office
 
 The figures of a word document and of a slide show are read the way the
