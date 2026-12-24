@@ -3,6 +3,40 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.16.0 — the page has a talk
+
+The page asked a question and forgot it. Now the questions of a browser are a
+conversation: the second one knows the first, and the conversation is written
+down, so that it outlives the process that had it.
+
+- **The talk is written down.** The index holds a table of its own for it: a
+  talk is a collection and a session, and its body is data — the turns and the
+  state, as the module of the talk writes them. A body that cannot be read is
+  no talk: the memory starts empty rather than with something broken. The
+  table is an addition and not a change, so an index of the old shape opens
+  as it did.
+- **The browser says which talk it is having.** A cookie names the session,
+  and a browser that has none is given one. It is not a secret: the secret of
+  the page is its token. Two browsers are two talks — each one sees the
+  account of the other in the left column, and not the conversation of the
+  other in the middle.
+- **The middle column is the whole talk.** The state stands above it: one
+  line per entry, and the kind of it written out, because the state is data
+  and not a summary. The turns follow, the newest last. The turn that was
+  just answered shows its marks and its pieces; the older ones show the
+  question and the answer, and their account is in the left column.
+- **The page comes back to the talk it had.** The last turn is read back from
+  the account of the answers, because a turn knows the name of its run.
+- **The account of an answer says the question that was asked.** The question
+  before is put in front of it for the model, and the history of the answers is
+  the user's own question.
+- **A compression that costs money is not lost.** The talk is written even
+  when the model did not answer: what the compression wrote down is what the
+  agent remembers.
+
+**0.16.0 is not published yet.** The version is numbered and the work is
+committed; the wheel goes to PyPI when it is asked for.
+
 ## 0.15.0 — the talk that is remembered
 
 The agent answered one question and forgot it. Now a question knows the ones

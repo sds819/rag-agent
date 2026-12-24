@@ -53,6 +53,7 @@ uv run mypy src          # M6 起加入
 | **M33** | office 的图也读出来 | §7.2 | M32 | ✅ word/pptx 的图走同一条路；图里的字能被搜到 |
 | **M34** | 表里的图也是图 | §7.2 | M33 | ✅ xlsx 的图表跟工作表一起读，数字是文档的词；表里的图片走同一条路 |
 | **M35** | 多轮对话与压缩 | §4.4 | M8 | ✅ 对话有记忆；旧的轮次压成状态；关键约束压完还在 |
+| **M36** | 页面上的多轮：对话有记忆，记忆落盘 | §4.4 `DESIGN_PAGE.md` §10 | M35 | ✅ 页面上的对话接着说；对话落盘，进程关了还在 |
 
 **顺序上的硬约束**：
 
@@ -1640,8 +1641,7 @@ quarter"** … **Q4**: Tallest bar (highest revenue)"——图里的字（标题
 **套件**：设计 §13.2 的"压缩丢失"这一行不再是"还没做"——它真的跑：
 一场对话长到旧的轮次被折进状态，开头说过的约束压完还在下一问的提示词里。
 
-**下一步（还没做）**：页面上的对话还是一问一答（`DESIGN_PAGE.md` §10 的最小版）；
-状态没有存盘，进程一关就没了；压缩的模型和写答案的模型是同一个。
+**下一步（还没做）**：压缩的模型和写答案的模型是同一个（`compress` 角色）。
 
 **状态：已完成**（2026-12-24，737 个测试通过）。落地产物：`src/rag_agent/memory.py`
 （新模块）、`src/rag_agent/agent.py`（`_compress()`、`_remember()`、`_room()`、
@@ -1650,6 +1650,56 @@ quarter"** … **Q4**: Tallest bar (highest revenue)"——图里的字（标题
 `src/rag_agent/suites.py`（压缩丢失套件）、`tests/rag_agent/test_memory.py`（新）、
 `tests/rag_agent/test_agent.py`、`tests/rag_agent/test_cli.py`、
 `tests/rag_agent/test_suites.py`、`DESIGN.md` §4.4 与 §13.2。
+
+---
+
+## M36 · 页面上的多轮：对话有记忆，记忆落盘
+
+**要什么**：M35 把多轮做在了**命令行**上，页面这一侧还是一问一答
+（`DESIGN_PAGE.md` §10 的最小版）：每次请求都新建一个代理，代理的记忆用完就丢，
+状态没有存盘，进程一关就没了。页面上那个 `before` 隐藏字段其实一直是死的——
+它原样回填，从来没有变成刚问过的那一问。
+
+**怎么做**：
+
+1. **对话落盘**：索引里多一张 `talk` 表（`collection`、`session`、`body`），
+   写的是数据（`memory.as_json()`），读不动的正文就是没有对话，不把记忆读坏。
+   表是**加法**不是改法：老索引照样开。
+2. **会话是浏览器的**：cookie（`rag-agent-session`）说的是哪个会话，
+   没有的浏览器给一个。两个浏览器是两场对话：一个看得见另一个的账，
+   看不见另一个的对话。cookie 不是密钥——密钥是页面的 token。
+3. **代理拿着旧的对话**：页面把 `talk` 表里的对话交给代理，答完写回去；
+   模型没答也写——压缩已经花了钱，写下的状态是代理记着的东西。
+4. **中栏是整场对话**：状态在上（一条一行，种类写出来），轮次在下，
+   最新的在下面。刚答完的那一轮带标记与资料块；更早的轮次只剩问题和回答，
+   它们的账在左栏。页面重新打开时，最后一轮的块从 `run` 表读回来
+   （轮次记着自己是哪一条 run）。
+5. **账说的是用户问的话**：run 表里的 `question` 是被问的那一问，
+   不是给模型看的那一句（模型看的那一句前面还带着上一问）。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 36.1 `store.py` `memory.py` | 对话落盘与读回 | 写进去再读出来是同一场对话；读不动就是没有对话 |
+| 36.2 `web.py` `page.py` | 会话、整场对话、状态 | 第二问看得见第一问；进程关了对话还在 |
+
+**验收**：`tests/rag_agent/test_talk.py`（新）：落盘与读回、会话之间不串、
+集合之间不串、坏正文读成空对话。`tests/rag_agent/test_web_talk.py`（新）：
+cookie 是会话、第二问看得见第一问、中栏是整场对话、状态在对话之上、
+进程关了对话还在、两个浏览器两场对话。
+`tests/rag_agent/test_agent.py`：账里说的是被问的那一问。
+
+**下一步（还没做）**：压缩的模型和写答案的模型是同一个（`compress` 角色）；
+命令行的 `talk` 还是一场对话，不是一场会话（它没有会话 id）。
+
+**状态：已完成**（2026-12-25，752 个测试通过）。落地产物：`src/rag_agent/store.py`
+（`talk` 表与 `talk()` / `write_talk()`）、`src/rag_agent/memory.py`
+（`as_json()` / `from_json()`、`Turn.trace`）、`src/rag_agent/agent.py`
+（`RagAgent(talk=...)`、`_record()` 说被问的那一问）、`src/rag_agent/web.py`
+（cookie 会话、整场对话、状态）、`src/rag_agent/page.py`（`page.state()`）、
+`src/rag_agent/words.py`、`tests/rag_agent/test_talk.py`（新）、
+`tests/rag_agent/test_web_talk.py`（新）、`tests/rag_agent/test_web.py`、
+`tests/rag_agent/test_agent.py`、`DESIGN.md` §4.4 与 §4、
+`DESIGN_PAGE.md` §10.3 与 §10.4。
 
 ---
 
