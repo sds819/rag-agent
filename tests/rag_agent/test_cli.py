@@ -11,7 +11,7 @@ import pytest
 from rag_agent import cli, config, evaluate
 from rag_agent.store import Store
 from tests.rag_agent.documents import pdf_bytes, pdf_placed, word_bytes
-from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker
+from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker, FakeVision
 from tests.rag_agent.programs import on_the_path, program, table
 
 GOLDEN = Path(__file__).resolve().parents[2] / "eval" / "golden.yaml"
@@ -46,10 +46,11 @@ class FakeModels:
     behind it, so that a collection remembers the model that made it.
     """
 
-    def __init__(self, embedding: str = "", rerank: str = "", chat: str = "") -> None:
+    def __init__(self, embedding: str = "", rerank: str = "", chat: str = "", vision: str = "") -> None:
         self.embedding = embedding
         self.rerank = rerank
         self.chat = chat
+        self.vision = vision
 
     def embedder(self) -> FakeEmbedder:
         return FakeEmbedder()
@@ -59,6 +60,10 @@ class FakeModels:
 
     def chatter(self) -> FakeChatter:
         return FakeChatter()
+
+    def vision_model(self) -> None:
+        """The model that sees a picture: the fake of the command has none."""
+        return
 
     def spec(self, role: str) -> SimpleNamespace:
         name = {"embedding": self.embedding, "rerank": self.rerank, "chat": self.chat}.get(role, "")
@@ -715,6 +720,29 @@ def test_the_pages_that_the_ocr_program_read_are_said(tmp_path, monkeypatch, cap
     assert code == 0
     assert "read by the OCR program" in out
     assert "not read: 0 pages" not in out
+
+
+def test_the_figures_that_the_model_that_sees_read_are_said(tmp_path, monkeypatch, capsys):
+    """A figure that the model read is a page: it is said that it may be wrong."""
+    pytest.importorskip("pypdf")
+    pytest.importorskip("PIL")
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    models = FakeModels(embedding="B_EMBED")
+    models.vision_model = lambda: FakeVision()  # type: ignore[method-assign]
+    monkeypatch.setattr(cli, "_models", lambda embedding="": models)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.pdf").write_bytes(
+        pdf_placed([[(70, 600, 20, "The words of the page.")]], pictures=[(0, 50, 100, 300, 300)])
+    )
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "read by the model that sees" in out
 
 
 def test_when_every_document_fails_the_command_says_so(tmp_path, monkeypatch, capsys):

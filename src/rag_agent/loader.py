@@ -15,7 +15,9 @@ What a reader cannot read is said too: a document comes back with its words
 and with the notices of what was not read of it. The scan of a pdf is read by
 the OCR program of the machine (`ocr.py`): it needs the extra
 `rag-agent-lite[scan]` and the program `tesseract`, and the notice says which
-of the two is missing.
+of the two is missing. The figures of a pdf are read by the model that sees
+(`vision.py`): it is a model of the registry, and a document without one keeps
+the mark of its pictures.
 """
 
 from __future__ import annotations
@@ -24,6 +26,7 @@ import csv
 import html.parser
 import io
 from pathlib import Path
+from typing import Any
 
 from rag_agent import document, office, pdf, table
 
@@ -110,16 +113,19 @@ def _html(text: str) -> str:
     return "".join(parser.parts)
 
 
-def _pdf(path: Path) -> document.Document:
+def _pdf(path: Path, model: Any = None) -> document.Document:
     """The words of a pdf: its titles and its paragraphs.
 
     A pdf is a picture of a page, so the reader puts the lines back into the
     paragraphs the page meant. The reader of a pdf is not always installed:
     the extra `rag-agent-lite[pdf]` brings it, and the error says so instead
     of failing quietly.
+
+    The model is the one that sees: the figures of the document are read by
+    it, when there is one.
     """
     try:
-        return pdf.read(path)
+        return pdf.read(path, model)
     except pdf.PdfError as error:
         raise LoaderError(str(error)) from error
 
@@ -171,7 +177,7 @@ def _csv(path: Path) -> str:
     return table.grid([[table.cell(value) for value in row] for row in rows if any(value.strip() for value in row)])
 
 
-def read(path: Path | str) -> document.Document:
+def read(path: Path | str, model: Any = None) -> document.Document:
     """A document of the disk: its words, and what could not be read of it.
 
     The words of a text file are its text. The words of an html file are its
@@ -181,11 +187,14 @@ def read(path: Path | str) -> document.Document:
 
     The notices are the other half: a page of a pdf that is a scan, and a
     figure that no reader of words can read, are named there.
+
+    The model is the one that sees: the figures of a pdf are read by it, when
+    there is one, and what the calls cost travels with the document.
     """
     path = Path(path)
     kind = kind_of(path)
     if kind == PDF:
-        return _pdf(path)
+        return _pdf(path, model)
     if kind == HTML:
         return document.Document(_html(_plain(path)))
     if kind == CSV:

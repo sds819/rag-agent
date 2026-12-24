@@ -1,4 +1,5 @@
-"""The roles of the models: the one that embeds, the one that reranks, the one that chats.
+"""The roles of the models: the one that embeds, the one that reranks, the one
+that chats, the one that sees.
 
 The agent does not keep a list of models of its own. It asks the registry of the
 layer for a model of a role: an entry that says `mode: embedding` is the entry
@@ -9,6 +10,7 @@ that embeds. The user may pin one with a file of their own, and then the user wi
     embedding: QIANWEN_TEXT_EMBEDDING
     rerank: QIANWEN_TEXT_RERANKER
     chat: MiniMax-M2.5
+    vision: QWEN_VL_MAX
 
 This module knows nothing of the layer: the registry is given to it. The one
 that reads the layer is `compat`, and it is the only one.
@@ -23,7 +25,7 @@ from typing import Any
 
 import yaml
 
-ROLES = ("embedding", "rerank", "chat")
+ROLES = ("embedding", "rerank", "chat", "vision")
 """The roles of the models. A model of the registry has one of them."""
 
 COLLECTION = "collection"
@@ -67,11 +69,12 @@ def settings_path() -> Path:
 
 @dataclass
 class Roles:
-    """The names of the registry entries of the three roles."""
+    """The names of the registry entries of the four roles."""
 
     embedding: str = ""
     rerank: str = ""
     chat: str = ""
+    vision: str = ""
     candidates: dict[str, list[str]] = field(default_factory=dict)
     """Every entry that could do a role, the best one first.
 
@@ -143,6 +146,7 @@ def roles(registry: dict[str, Any]) -> Roles:
         embedding=pick("embedding"),
         rerank=pick("rerank"),
         chat=pick("chat"),
+        vision=pick("vision"),
         candidates=candidates_by_role(registry),
     )
 

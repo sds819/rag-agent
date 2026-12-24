@@ -98,7 +98,13 @@ The embedding is asked in the OpenAI protocol and the rerank on the face of the
 vendor, so the two names of the same key are both wanted.
 
 The mode of an entry is what makes it a role: `mode: embedding`, `mode: rerank`,
-and everything else chats. An entry without a mode chats.
+`mode: vision`, and everything else chats. An entry without a mode chats.
+
+The role `vision` is the one the layer does not know: the layer reads three
+modes and drops the others, so the agent reads the file of the layer once more,
+for that one field only. An entry with `mode: vision` is a model that looks at
+a picture — the agent asks it with a picture in the message, and what it says
+becomes words of the document.
 
 The agent's own file, `~/.rag-agent/settings.yaml`, pins the roles when the
 registry holds more than one of them:
@@ -107,6 +113,7 @@ registry holds more than one of them:
 embedding: embed
 rerank: rerank
 chat: chat
+vision: vision
 ```
 
 Check what the agent sees:
@@ -419,9 +426,14 @@ The scan is read: the page is drawn (the extra `rag-agent-lite[scan]` brings
 the rasterizer), and the program `tesseract` of the machine reads the drawing
 and says where every word stands — so the words of a scan go through the same
 reader as the words of a page, and the paragraphs and the titles come out as
-they do. A picture is read by the model that sees, and that model is not in
-the registry yet: the pages that could not be read are said, which pages they
-are, and which tool would read them.
+they do.
+
+The figure of a pdf is read too: the picture is taken out of the page and given
+to the model that sees, and what that model says becomes a block of the
+document — so what is inside a picture can be found by a search. A picture that
+is read by a model is read by guessing, and the document says so. The pages
+that could not be read are said too: which pages they are, and which tool
+would read them.
 
 ## The knobs
 

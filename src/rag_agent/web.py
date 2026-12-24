@@ -63,7 +63,7 @@ A body that is dropped without being read leaves the client with a broken
 connection instead of an answer, and the answer is what the client wants.
 """
 
-ROLES = ("chat", "rerank", "embedding")
+ROLES = ("chat", "rerank", "embedding", "vision")
 """The roles the page lets the user choose a model for."""
 
 HISTORY = 20

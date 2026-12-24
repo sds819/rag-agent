@@ -26,8 +26,10 @@ import threading
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
+import yaml
 from models_access.backends import LiteLLMBackend, has_price
 from models_access.config import settings as layer_settings
 from models_access.config import settings_path as layer_settings_path
@@ -40,8 +42,17 @@ from models_access.settings import effective_for
 
 from rag_agent.protocols import Ranked, Usage
 
-ROLES = ("embedding", "rerank", "chat")
+ROLES = ("embedding", "rerank", "chat", "vision")
 """The roles of the models. A model of the registry has one of them."""
+
+VISION = "vision"
+"""The role of the model that sees a picture.
+
+The layer does not know this role: the layer knows a model that chats, one
+that embeds and one that reranks. An entry that says `mode: vision` is a
+model that chats and is also asked to look at a picture — the agent asks it
+with a picture in the message, and the layer sends it as it is.
+"""
 
 DEFAULT_BATCH = 32
 """How many texts are sent to the model at once."""
@@ -106,8 +117,43 @@ class ModelSpec:
 
 
 def registry() -> dict[str, dict[str, Any]]:
-    """The registry of the layer: the entries of the models, read only."""
-    return dict(layer_settings().models or {})
+    """The registry of the layer: the entries of the models, read only.
+
+    The layer reads three modes and drops the others: an entry that says
+    `mode: vision` is a chat model for the layer, and the agent would not see
+    that it is the one that sees. The file of the layer is read again here,
+    only for that one field: the agent is the one who knows the role.
+    """
+    entries = dict(layer_settings().models or {})
+    for name, mode in _declared_modes().items():
+        entry = entries.get(name)
+        if entry is not None and not entry.get("mode"):
+            entry["mode"] = mode
+    return entries
+
+
+def _declared_modes() -> dict[str, str]:
+    """The modes that the file of the layer says, one entry at a time.
+
+    The file is read as it is written: the layer drops a mode it does not
+    know, and the agent needs to know that an entry is the one that sees.
+    """
+    try:
+        raw = yaml.safe_load(Path(settings_path()).read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        """A file that cannot be read says nothing: the modes stay the ones of the layer."""
+        return {}
+    models = raw.get("models") if isinstance(raw, dict) else None
+    if not isinstance(models, dict):
+        return {}
+    found: dict[str, str] = {}
+    for name, entry in models.items():
+        if not isinstance(entry, dict):
+            continue
+        mode = str(entry.get("mode") or "").strip()
+        if mode:
+            found[str(name)] = mode
+    return found
 
 
 def catalogue() -> dict[str, list[dict[str, Any]]]:
@@ -198,6 +244,10 @@ def _supports(mode: str, family: str, protocol: str, api_base: str) -> tuple[str
     The Anthropic protocol has no embeddings and no rerank — unless the layer
     can move the model to a face of its gateway that has them. A gateway of
     the DashScope family has both, and the layer knows the way to them.
+
+    A model that sees is a model that chats with a picture in the message:
+    every protocol of the layer can carry one, so the role is the only thing
+    that says what the entry is for.
     """
     if mode == "embedding":
         allowed = protocol != "anthropic" or (family == VENDOR and bool(embed_face(api_base)))
@@ -205,6 +255,8 @@ def _supports(mode: str, family: str, protocol: str, api_base: str) -> tuple[str
     if mode == "rerank":
         allowed = protocol != "anthropic" or (family == VENDOR and bool(rerank_face(api_base)))
         return ("rerank",) if allowed else ()
+    if mode == VISION:
+        return (VISION,)
     return ("chat",)
 
 
@@ -388,17 +440,20 @@ class Models:
         batch: int = DEFAULT_BATCH,
         saved: Any = None,
         judge: str = "",
+        vision: str = "",
     ) -> None:
         self.embedding = embedding
         self.rerank = rerank
         self.chat = chat
+        self.vision = vision
+        """The entry of the model that sees a picture. Empty when nobody pinned one."""
         self.judge = judge
         """The entry the user pinned to judge the answers. Empty when nobody did."""
         self.timeout = timeout
         self.batch = batch
         self.saved = saved if saved is not None else layer_settings()
         """The settings of the layer: the registry of the models, and the session."""
-        self.registry: dict[str, dict[str, Any]] = dict(self.saved.models or {})
+        self.registry: dict[str, dict[str, Any]] = registry() if saved is None else dict(saved.models or {})
 
     def entry(self, name: str) -> dict[str, Any]:
         """The entry of the registry of a model."""
@@ -406,7 +461,12 @@ class Models:
 
     def of(self, role: str) -> str:
         """The name of the entry of a role."""
-        return {"embedding": self.embedding, "rerank": self.rerank, "chat": self.chat}.get(role, "")
+        return {
+            "embedding": self.embedding,
+            "rerank": self.rerank,
+            "chat": self.chat,
+            "vision": self.vision,
+        }.get(role, "")
 
     def spec(self, role: str) -> ModelSpec:
         """What the agent sees of the model of a role."""
@@ -428,7 +488,7 @@ class Models:
         family = family_of(model)
         protocol = provider_of(model, api_base)
         declared = str(resolved.get("mode") or "")
-        mode = mode_of(model, declared)
+        mode = declared if declared == VISION else mode_of(model, declared)
         return ModelSpec(
             role=role,
             name=name,
@@ -485,6 +545,19 @@ class Models:
     def chatter(self) -> Model:
         """The model that writes the answer."""
         return self.model("chat")
+
+    def vision_model(self) -> Model | None:
+        """The model that sees a picture, if there is one.
+
+        There may be none: the agent then reads the words of a document and
+        leaves the mark of its figures where they stand.
+        """
+        if not self.vision:
+            return None
+        try:
+            return self.model(VISION)
+        except MissingModelError:
+            return None
 
     def judge_model(self, generator: str = "") -> tuple[Model | None, str]:
         """The model that judges the answers, and what to say of it.

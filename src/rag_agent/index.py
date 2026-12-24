@@ -37,26 +37,28 @@ def _hidden(path: Path) -> bool:
     return any(part.startswith(".") and part not in (".", "..") for part in path.parts)
 
 
-def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int, list[Any]]:
+def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int, list[Any], Usage]:
     """A text to be indexed: a source, the text, and what is known of the file."""
+    if len(item) >= 6:
+        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), list(item[4]), item[5] or Usage()
     if len(item) >= 5:
-        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), list(item[4])
+        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), list(item[4]), Usage()
     if len(item) == 4:
-        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), []
-    return str(item[0]), str(item[1]), 0.0, 0, []
+        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), [], Usage()
+    return str(item[0]), str(item[1]), 0.0, 0, [], Usage()
 
 
-def _read(path: Path) -> tuple[str, str, float, int, list[Any]]:
+def _read(path: Path, model: Any = None) -> tuple[str, str, float, int, list[Any], Usage]:
     """A document of the disk: its text, and when it was last touched.
 
     The text comes from the loader: every kind of file has its own reader, and
     a kind the agent does not know is an error with the name of the file in it.
     The notices of the document come with it: what the reader could not read
-    is said at the end of the ingest.
+    is said at the end of the ingest. What the reading cost comes with it too.
     """
-    read = read_file(path)
+    read = read_file(path, model)
     stat = path.stat()
-    return str(path), read.text, float(stat.st_mtime), int(stat.st_size), list(read.notices)
+    return str(path), read.text, float(stat.st_mtime), int(stat.st_size), list(read.notices), read.usage
 
 
 def documents(paths: list[str]) -> list[Path]:
@@ -150,6 +152,7 @@ class Indexer:
         batch: int = BATCH,
         rebuild: bool = False,
         owners: dict[str, str] | None = None,
+        vision: Any = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -166,6 +169,13 @@ class Indexer:
         """
         self.owners = dict(owners or {})
         """The root that owns every document: the directory it was found in."""
+        self.vision = vision
+        """The model that sees a picture, when there is one.
+
+        The figures of a document are read by it, and a document without such
+        a model keeps the mark of its pictures: the picture is still said,
+        but nobody said what is in it.
+        """
         self.usage = Usage()
         """What the embedding of the documents cost. Unknown is not zero."""
         self.embedded = 0
@@ -206,9 +216,10 @@ class Indexer:
         pending = 0
         count = 0
         for item in items:
-            source, text, mtime, size, notices = _item(item)
+            source, text, mtime, size, notices, spent = _item(item)
             for notice in notices:
                 self.notices.append((source, notice))
+            self.usage = self.usage + spent
             fingerprint = digest(text)
             known = self.store.document(source)
             if not self.rebuild and known is not None and str(known["content_hash"]) == fingerprint:
@@ -228,7 +239,7 @@ class Indexer:
 
     def add(self, path: Path) -> int:
         """A document of the disk goes into the index."""
-        return self.add_batch([_read(path)])
+        return self.add_batch([_read(path, self.vision)])
 
     def add_paths(self, paths: list[Path]) -> int:
         """Many documents of the disk go into the index, and the model is asked once.
@@ -239,7 +250,7 @@ class Indexer:
         items: list[tuple[Any, ...]] = []
         for path in paths:
             try:
-                items.append(_read(path))
+                items.append(_read(path, self.vision))
             except LoaderError as error:
                 self.failures.append((str(path), str(error)))
         return self.add_batch(items)

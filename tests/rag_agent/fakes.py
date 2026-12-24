@@ -91,6 +91,34 @@ class FakeChatter:
 
 
 @dataclass
+class FakeVision:
+    """A model that sees: it writes what it was told to write about a picture."""
+
+    answer: str = "a picture of a chart"
+    priced: bool = True
+    cost: float = 0.1
+    messages: list[dict] = field(default_factory=list)
+    calls: int = 0
+    """How many pictures the model was asked about."""
+    fails: bool = False
+    """When the model does not answer, the picture is not read."""
+
+    def complete(self, messages: list[dict]) -> tuple[str, Usage]:
+        """The words of the picture, and the money they cost."""
+        self.messages = list(messages)
+        self.calls += 1
+        if self.fails:
+            raise RuntimeError("the model did not answer")
+        usage = Usage(
+            cost=self.cost if self.priced else None,
+            tokens=len(str(messages)),
+            priced=self.priced,
+            model="fake-vision",
+        )
+        return self.answer, usage
+
+
+@dataclass
 class FakeJudge:
     """A model that judges: it writes the verdicts it was told to write."""
 

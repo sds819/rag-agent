@@ -34,10 +34,12 @@ its mark, and the page is named in the notices of the document instead.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from rag_agent import document, ocr, scan
+from rag_agent import document, ocr, scan, vision
+from rag_agent.protocols import Usage
 
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
@@ -67,6 +69,33 @@ CJK = (
 EXTRA = "pip install 'rag-agent-lite[pdf]'"
 """The words that say how to get the reader of a pdf."""
 
+SIZE = 1024
+"""How many dots the long side of a picture may have when it is sent.
+
+A model does not need a picture of a page at a thousand dots an inch: the
+words of the picture are the same, and the request is much lighter.
+"""
+
+TINY = 16
+"""How many dots a picture must have on a side to be worth a call.
+
+A picture of one dot, drawn over a quarter of a page, is a picture of nothing:
+the model that is asked about it says no, and the call was money for nothing.
+"""
+
+MIME = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "jpx": "image/jp2",
+    "jp2": "image/jp2",
+    "tif": "image/tiff",
+    "tiff": "image/tiff",
+    "bmp": "image/bmp",
+    "gif": "image/gif",
+}
+"""The kind of every picture the reader may find: the name says which."""
+
 
 class PdfError(RuntimeError):
     """The pdf cannot be read."""
@@ -83,6 +112,22 @@ class _Fragment:
 
 
 @dataclass
+class _Figure:
+    """A picture of a page: where it stands, and the object of it."""
+
+    x0: float
+    y0: float
+    x1: float
+    y1: float
+    reference: Any = None
+    """The object of the picture in the file: the way to its bytes."""
+
+    def area(self) -> float:
+        """How much of the page the picture covers."""
+        return max(0.0, self.x1 - self.x0) * max(0.0, self.y1 - self.y0)
+
+
+@dataclass
 class _Line:
     """A line of the page: the words that stand on one height."""
 
@@ -94,6 +139,10 @@ class _Line:
     """The same words without the spaces: to know whether two lines are one."""
     mark: bool = False
     """Whether the line is the mark of a picture, and not words."""
+    figure: _Figure | None = None
+    """The picture the mark stands for, when there is one."""
+    words: str = ""
+    """The words the model that sees gave of the picture."""
 
 
 @dataclass
@@ -107,6 +156,8 @@ class _Page:
     """The road the page takes: the words, the OCR program, or the model that sees."""
     reason: str = ""
     """Why the page was not read, when the reader knows."""
+    source: Any = None
+    """The page itself: the pictures of it are taken out of it."""
 
 
 def _is_cjk(character: str) -> bool:
@@ -171,7 +222,7 @@ def _resources_of(page: Any) -> Any:
     return resources
 
 
-def _pictures(page: Any, reader: Any) -> list[tuple[float, float, float, float]]:
+def _pictures(page: Any, reader: Any) -> list[_Figure]:
     """The pictures of a page: where each one stands on the page.
 
     A picture is a thing of the page, and a reader that says nothing about it
@@ -184,6 +235,9 @@ def _pictures(page: Any, reader: Any) -> list[tuple[float, float, float, float]]
     of them — the letters themselves are often drawn as curves — so a drawing
     is not a picture, and a chart drawn as curves cannot be told apart from
     the page around it.
+
+    The object of the picture goes with it: the bytes of the picture are in
+    it, and the model that sees wants the picture and not the place of it.
     """
     resources = _resources_of(page)
     xobjects = resources.get("/XObject", {}) if resources else {}
@@ -198,7 +252,7 @@ def _pictures(page: Any, reader: Any) -> list[tuple[float, float, float, float]]
     except Exception:
         return []
 
-    found: list[tuple[float, float, float, float]] = []
+    found: list[_Figure] = []
     matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     stack: list[list[float]] = []
     for operands, operator in stream.operations:
@@ -212,7 +266,8 @@ def _pictures(page: Any, reader: Any) -> list[tuple[float, float, float, float]]
         elif operator == b"Do" and operands and operands[0] in names:
             x, y = matrix[4], matrix[5]
             width, height = abs(matrix[0]), abs(matrix[3])
-            found.append((x, y, x + width, y + height))
+            reference = (xobjects or {}).get(operands[0])
+            found.append(_Figure(x, y, x + width, y + height, reference))
     return found
 
 
@@ -225,13 +280,13 @@ def _area_of(page: Any) -> float:
         return 0.0
 
 
-def _covered_of(pictures: list[tuple[float, float, float, float]], area: float) -> float:
+def _covered_of(pictures: list[_Figure], area: float) -> float:
     """How much of the page the pictures cover: a part of the page, from 0 to 1."""
     if not area:
         return 0.0
     covered = 0.0
-    for x0, y0, x1, y1 in pictures:
-        covered += max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    for figure in pictures:
+        covered += figure.area()
     return min(1.0, covered / area)
 
 
@@ -282,21 +337,22 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     if kind == scan.SCAN:
         # The page is a picture of a page: the words of it are in the picture,
         # and the reader says that the page is a scan and not words.
-        top = max((picture[3] for picture in pictures), default=0.0)
+        top = max((figure.y1 for figure in pictures), default=0.0)
         lines.append(_Line(x=0.0, y=top, size=0.0, text=f"[scan (page {number})]", mark=True))
     else:
-        for _, _, _, top in pictures:
+        for figure in pictures:
             lines.append(
                 _Line(
                     x=0.0,
-                    y=top,
+                    y=figure.y1,
                     size=0.0,
                     text=f"[image (page {number})]",
                     mark=True,
+                    figure=figure,
                 )
             )
     lines.sort(key=lambda line: line.y, reverse=True)
-    return _Page(lines, number, kind)
+    return _Page(lines, number, kind, source=page)
 
 
 def _line_of(line: ocr.Line) -> _Line:
@@ -339,6 +395,91 @@ def _scans_of(pages: list[_Page], path: Path) -> None:
             continue
         page.lines = [_line_of(line) for line in found]
         page.kind = scan.READ
+
+
+def _picture_of(page: Any, figure: _Figure) -> tuple[bytes, str, str]:
+    """The bytes of a picture of the page, and the kind of picture they are.
+
+    The picture is taken out of the page by the reader of the pdf: pypdf
+    knows the pictures of a page and how to write them down again. The picture
+    that goes to the model is made smaller first — a model does not need a
+    picture of a page at a thousand dots an inch.
+
+    A picture with too few dots is not given to the model: it has nothing to
+    say, and a model that is asked about it says no. The reason comes back
+    with the picture.
+    """
+    if page is None:
+        return b"", "", scan.NO_PICTURE
+    try:
+        images = list(page.images)
+    except Exception:  # noqa: BLE001 - a page whose pictures cannot be read has no pictures
+        return b"", "", scan.NO_PICTURE
+    for image in images:
+        if image.indirect_reference != figure.reference:
+            continue
+        picture = image.image
+        if picture is not None:
+            try:
+                if min(int(picture.width), int(picture.height)) < TINY:
+                    return b"", "", scan.NO_TINY
+                picture.thumbnail((SIZE, SIZE))
+                room = BytesIO()
+                picture.save(room, format="PNG")
+                return room.getvalue(), "image/png", ""
+            except Exception:  # noqa: BLE001 - the picture is sent as it is
+                pass
+        data = image.data or b""
+        name = str(image.name or "").rsplit(".", 1)[-1].lower()
+        return data, MIME.get(name, "image/png"), ""
+    return b"", "", scan.NO_PICTURE
+
+
+def _figures_of(pages: list[_Page], model: Any) -> Usage:
+    """The figures are read by the model that sees, when there is one.
+
+    A figure has no words: the model that sees is asked what is in it, and
+    what it says becomes words of the document. A figure too small to be a
+    figure is a mark and not a question — a letter of the address of the
+    publisher is not worth the money of a call.
+
+    A figure that the model could not read keeps its mark, and the reason is
+    said: the tools that are missing, or what the model said.
+    """
+    usage = Usage()
+    for page in pages:
+        if page.kind != scan.PICTURE:
+            continue
+        area = _area_of(page.source)
+        reason = ""
+        seen = False
+        for line in page.lines:
+            figure = line.figure
+            if figure is None:
+                continue
+            if area and figure.area() < area * scan.FIGURE:
+                """A picture too small to be a figure is a mark, not a question."""
+                continue
+            picture, mime, why = _picture_of(page.source, figure)
+            if not picture:
+                reason = reason or why
+                continue
+            try:
+                words, spent = vision.ask(model, picture, mime)
+            except vision.VisionError as error:
+                reason = reason or error.reason
+                continue
+            if not words:
+                reason = reason or scan.NO_VISION
+                continue
+            line.words = words
+            seen = True
+            usage = usage + spent
+        if seen:
+            page.kind = scan.SEEN
+        elif reason:
+            page.reason = reason
+    return usage
 
 
 def _normalize(pages: list[_Page], body: float) -> None:
@@ -479,6 +620,13 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
             if line.mark:
                 # A picture has no words: the reader says where it is, and the
                 # mark rides with the words the picture belongs to.
+                if line.words:
+                    # The model that sees read the picture: what it said is a
+                    # block of its own, and the words of it are found.
+                    close()
+                    blocks.append(f"{line.text}: {line.words}")
+                    previous = None
+                    continue
                 if paragraph:
                     paragraph = _join(paragraph, line.text)
                 else:
@@ -559,13 +707,14 @@ def _notices_of(pages: list[_Page]) -> list[document.Notice]:
     return [document.Notice(kind, pages, reasons.get(kind, "")) for kind, pages in found.items()]
 
 
-def read(path: Path | str) -> document.Document:
+def read(path: Path | str, model: Any = None) -> document.Document:
     """The words of a pdf, as markdown: its titles and its paragraphs.
 
     The reader of a pdf is not always installed: the extra
     `rag-agent-lite[pdf]` brings it, and the error says so. The scans of the
-    document are read by the OCR program when it is there, and the notices of
-    the document say what could not be read of it.
+    document are read by the OCR program when it is there, and the figures of
+    it are read by the model that sees when there is one; the notices of the
+    document say what could not be read of it.
     """
     try:
         from pypdf import PdfReader
@@ -580,7 +729,15 @@ def read(path: Path | str) -> document.Document:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 
     _scans_of(pages, path)
+    usage = Usage()
+    if model is not None:
+        usage = _figures_of(pages, model)
+    else:
+        for page in pages:
+            if page.kind == scan.PICTURE:
+                """Nobody was asked: the page says who would read it."""
+                page.reason = scan.NO_MODEL
     body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _body_size(pages)
     _normalize(pages, body)
     text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
-    return document.Document(text, _notices_of(pages))
+    return document.Document(text, _notices_of(pages), usage)

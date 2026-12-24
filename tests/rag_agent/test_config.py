@@ -9,6 +9,7 @@ REGISTRY = {
     "B_EMBED": {"model_name": "openai/b", "mode": "embedding"},
     "C_RERANK": {"model_name": "openai/c", "mode": "rerank"},
     "D_PLAIN": {"model_name": "openai/d"},
+    "E_VISION": {"model_name": "openai/e", "mode": "vision"},
 }
 
 
@@ -18,6 +19,15 @@ def test_the_roles_are_found_by_the_mode_of_the_entries():
     assert roles.embedding == "B_EMBED"
     assert roles.rerank == "C_RERANK"
     assert roles.chat == "A_CHAT"
+    assert roles.vision == "E_VISION"
+
+
+def test_a_model_that_sees_is_a_role_of_its_own():
+    """The model that sees a picture is not the model that writes the answer."""
+    roles = config.roles(REGISTRY)
+
+    assert "E_VISION" in roles.options("vision")
+    assert "E_VISION" not in roles.options("chat")
 
 
 def test_an_entry_without_a_mode_chats():

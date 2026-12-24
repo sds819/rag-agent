@@ -368,11 +368,8 @@ WORDS: dict[str, dict[str, str]] = {
         "zh": "扫描件：第 {pages} 页。它们的字在图片里，读它们要靠 OCR 程序 {program} 和 extra {extra}",
     },
     "picture_notice": {
-        "en": (
-            "pictures not read: pages {pages}. the agent has no model that sees. "
-            "the model of the role {role} of the registry would read them"
-        ),
-        "zh": ("没有读出来的图片：第 {pages} 页。代理没有能看图的模型。读它们要靠注册表里角色 {role} 的模型"),
+        "en": ("pictures not read: pages {pages}. the model of the role {role} of the registry would read them"),
+        "zh": ("没有读出来的图片：第 {pages} 页。读它们要靠注册表里角色 {role} 的模型"),
     },
     "ocr_notice": {
         "en": (
@@ -380,6 +377,13 @@ WORDS: dict[str, dict[str, str]] = {
             "and a picture is read by guessing, so they may be wrong"
         ),
         "zh": "由 OCR 程序 {program} 读出：第 {pages} 页。它们的字来自图片，图片是靠猜读的，所以可能认错了",
+    },
+    "seen_notice": {
+        "en": (
+            "read by the model that sees: pages {pages}. the words of them come from a picture, "
+            "and a picture is read by guessing, so they may be wrong"
+        ),
+        "zh": "由看图的模型读出：第 {pages} 页。它们的字来自图片，图片是靠猜读的，所以可能认错了",
     },
     "reason_no_program": {
         "en": "the reason: the OCR program is not on the path of the machine",
@@ -396,6 +400,22 @@ WORDS: dict[str, dict[str, str]] = {
     "reason_no_words": {
         "en": "the reason: the OCR program found no words in it",
         "zh": "原因：OCR 程序没认出字",
+    },
+    "reason_no_model": {
+        "en": "the reason: there is no model that sees",
+        "zh": "原因：没有能看图的模型",
+    },
+    "reason_no_vision": {
+        "en": "the reason: the model that sees did not answer",
+        "zh": "原因：看图的模型没有回答",
+    },
+    "reason_no_picture": {
+        "en": "the reason: the picture could not be taken out of the page",
+        "zh": "原因：图片从页面里取不出来",
+    },
+    "reason_no_tiny": {
+        "en": "the reason: the picture is too small to be read",
+        "zh": "原因：图片太小，读不出来",
     },
     "can_do": {
         "en": "can do",
@@ -500,6 +520,10 @@ WORDS: dict[str, dict[str, str]] = {
     "embedding_model": {
         "en": "embedding",
         "zh": "嵌入",
+    },
+    "vision_model": {
+        "en": "vision",
+        "zh": "看图",
     },
     "save": {
         "en": "save",

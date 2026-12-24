@@ -3546,6 +3546,12 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/22/9e/d1dfa9f3fe72390050fff365c34137aab93f9d46771046fdd33ba0281ada/pypdf-7.4.2-py3-none-any.whl", hash = "sha256:50c057d2928b337757944aff50d9da4f72666381f9f94f3684f490f1380bd3f7", size = 441183, upload-time = "2026-12-19T09:25:08.781Z" },
 ]
 
+[package.optional-dependencies]
+image = [
+    { name = "pillow", version = "12.3.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
+
 [[package]]
 name = "pytest"
 version = "9.2.0"
@@ -3752,7 +3758,7 @@ office = [
     { name = "xlrd" },
 ]
 pdf = [
-    { name = "pypdf" },
+    { name = "pypdf", extra = ["image"] },
 ]
 scan = [
     { name = "pymupdf", version = "1.28.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
@@ -3774,7 +3780,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "openpyxl", marker = "extra == 'office'" },
     { name = "pymupdf", marker = "extra == 'scan'" },
-    { name = "pypdf", marker = "extra == 'pdf'" },
+    { name = "pypdf", extras = ["image"], marker = "extra == 'pdf'" },
     { name = "python-docx", marker = "extra == 'office'" },
     { name = "python-pptx", marker = "extra == 'office'" },
     { name = "pyyaml" },

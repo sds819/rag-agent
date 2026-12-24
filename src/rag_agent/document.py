@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from rag_agent import scan, words
+from rag_agent.protocols import Usage
 
 
 @dataclass
@@ -41,6 +42,14 @@ class Document:
     notices: list[Notice] = field(default_factory=list)
     """What could not be read: each notice says what, and where."""
 
+    usage: Usage = field(default_factory=Usage)
+    """What the reading of the document cost.
+
+    A reader that asks a model — the one that sees a picture — spends money,
+    and the money travels with the document: an empty field is not a value,
+    and the cost of a model without a price is unknown, not zero.
+    """
+
 
 def notice_words(notice: Notice, language: str = "en") -> str:
     """The words of a notice: what was not read, and what would read it.
@@ -57,6 +66,8 @@ def notice_words(notice: Notice, language: str = "en") -> str:
         text = words.text("scan_notice", language).format(pages=pages, program=road.program, extra=road.extra)
     elif road.kind == scan.READ:
         text = words.text("ocr_notice", language).format(pages=pages, program=road.program)
+    elif road.kind == scan.SEEN:
+        text = words.text("seen_notice", language).format(pages=pages, role=road.role)
     else:
         text = words.text("picture_notice", language).format(pages=pages, role=road.role)
     if notice.reason:

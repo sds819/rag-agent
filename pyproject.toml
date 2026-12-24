@@ -40,7 +40,9 @@ dependencies = [
 [project.optional-dependencies]
 pdf = [
     # The reader of a pdf: the one kind of file that is not always there.
-    "pypdf",
+    # The extra of pypdf brings the reader of the pictures: the model that
+    # sees needs them, and a figure without them is only a mark.
+    "pypdf[image]",
 ]
 scan = [
     # The rasterizer of a page: the drawing of a page that the OCR program

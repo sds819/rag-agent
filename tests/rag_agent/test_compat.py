@@ -97,6 +97,26 @@ def test_a_model_without_a_price_says_the_money_is_unknown():
     assert spec.priced is False
 
 
+def test_a_model_that_sees_is_a_model_of_the_role_of_the_one_that_sees():
+    """The layer does not know this role: the registry says what the entry is for."""
+    registry = {"V": {"model_name": "openai/qwen-vl-max", "mode": "vision"}}
+
+    spec = _models(registry, vision="V").spec("vision")
+
+    assert spec.supports == ("vision",)
+    assert spec.model == "openai/qwen-vl-max"
+
+
+def test_a_model_that_sees_is_not_a_model_that_answers():
+    """The figure is read by the model that sees, not by the one that writes."""
+    registry = {"V": {"model_name": "openai/qwen-vl-max", "mode": "vision"}}
+
+    models = _models(registry, vision="V")
+
+    assert models.of("vision") == "V"
+    assert models.of("chat") == ""
+
+
 def test_the_money_of_two_calls_is_added():
     one = Usage(cost=0.25, tokens=10)
     other = Usage(cost=0.75, tokens=5)
@@ -212,6 +232,23 @@ def test_an_error_that_is_not_about_the_batch_is_given_back():
         model.embed(["a", "b"])
     assert "the layer says no" in str(caught.value)
     assert isinstance(caught.value.__cause__, ValueError)
+
+
+def test_the_mode_that_the_layer_drops_is_read_from_its_file(tmp_path, monkeypatch):
+    """The layer knows three modes: the fourth is the agent's own, and it is read."""
+    file = tmp_path / "settings.yaml"
+    file.write_text(
+        "models:\n  V:\n    model_name: qwen3-vl-plus\n    mode: vision\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(compat, "settings_path", lambda: file)
+    monkeypatch.setattr(
+        compat, "layer_settings", lambda: SimpleNamespace(models={"V": {"model_name": "qwen3-vl-plus"}})
+    )
+
+    registry = compat.registry()
+
+    assert registry["V"]["mode"] == "vision"
 
 
 def test_the_entry_of_a_model_is_found_by_the_model_behind_it():

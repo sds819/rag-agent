@@ -149,7 +149,13 @@ def _models(embedding: str = "") -> Models:
     made by the new model, and the old one keeps the model it has.
     """
     roles = config.roles(compat.registry())
-    return Models(embedding or roles.embedding, roles.rerank, roles.chat, judge=config.judge())
+    return Models(
+        embedding or roles.embedding,
+        roles.rerank,
+        roles.chat,
+        judge=config.judge(),
+        vision=roles.vision,
+    )
 
 
 def _embedding_model_of_collection(db: str, name: str) -> str:
@@ -251,6 +257,7 @@ def _ingest(args: Any, language: str) -> int:
             CHUNKER,
             rebuild=bool(getattr(args, "rebuild", False)),
             owners=owners,
+            vision=models.vision_model(),
         )
         try:
             pieces = indexer.add_paths(files)
@@ -294,8 +301,9 @@ def _ingest(args: Any, language: str) -> int:
             return 4
     if notices:
         """The pages that were not read are said: a page of a scan has no words."""
-        unread = [(path, notice) for path, notice in notices if notice.kind != scan.READ]
-        guessed = [(path, notice) for path, notice in notices if notice.kind == scan.READ]
+        guessed_kinds = (scan.READ, scan.SEEN)
+        unread = [(path, notice) for path, notice in notices if notice.kind not in guessed_kinds]
+        guessed = [(path, notice) for path, notice in notices if notice.kind in guessed_kinds]
         if unread:
             pages = 0
             for path, notice in unread:
@@ -425,7 +433,7 @@ def _models_command(language: str) -> int:
     roles = config.roles(compat.registry())
     models = _models()
     print(words.text("roles_of", language))
-    for role in ("embedding", "rerank", "chat"):
+    for role in ("embedding", "rerank", "chat", "vision"):
         name = roles.of(role)
         if not name:
             print(f"  {role:<10} {words.text('none', language)}")
@@ -483,7 +491,7 @@ def _config_command(args: Any, language: str) -> int:
         """A path of the layer that cannot be read is not a reason to fail the command."""
         print(f"  {words.text('registry', language)}: {compat.settings_path()}")
     print(words.text("the_roles", language))
-    for role in ("embedding", "rerank", "chat"):
+    for role in ("embedding", "rerank", "chat", "vision"):
         entry = shown["roles"][role]
         name = entry["name"] or words.text("none", language)
         print(f"  {role:<10} {name}  ({entry['source']})")

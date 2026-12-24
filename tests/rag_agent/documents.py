@@ -13,6 +13,14 @@ from __future__ import annotations
 
 import io
 
+PICTURE_SIDE = 64
+"""How many dots a side of the picture of a test has.
+
+A picture of one dot is not a picture a model can look at: the agent does not
+ask about a picture that has too few dots, so the pictures of the tests have
+as many as a real one has.
+"""
+
 
 def pdf_bytes(pages: list[str]) -> bytes:
     """A pdf of a few pages, each with one line of words on it.
@@ -52,6 +60,7 @@ def pdf_bytes(pages: list[str]) -> bytes:
 def pdf_placed(
     pages: list[list[tuple[float, float, float, str]]],
     pictures: list[tuple[int, float, float, float, float]] = (),
+    side: int = PICTURE_SIDE,
 ) -> bytes:
     """A pdf whose lines stand where the test puts them.
 
@@ -61,6 +70,8 @@ def pdf_placed(
 
     A picture is a page, a place (x, y) and a size (width, height): it is a
     thing of the page without words, and the reader has to say where it is.
+    The `side` is how many dots a side of the picture has: a picture of one
+    dot is a picture that no model can look at.
     """
     objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
     kids = " ".join(f"{3 + number * 2} 0 R" for number in range(len(pages)))
@@ -89,8 +100,15 @@ def pdf_placed(
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     for _ in pictures:
         objects.append(
-            b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray "
-            b"/BitsPerComponent 8 /Length 1 >>\nstream\n\x00\nendstream"
+            b"<< /Type /XObject /Subtype /Image /Width "
+            + str(side).encode()
+            + b" /Height "
+            + str(side).encode()
+            + b" /ColorSpace /DeviceGray /BitsPerComponent 8 /Length "
+            + str(side * side).encode()
+            + b" >>\nstream\n"
+            + b"\x80" * (side * side)
+            + b"\nendstream"
         )
 
     out = b"%PDF-1.4\n"

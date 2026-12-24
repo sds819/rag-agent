@@ -3,6 +3,41 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.12.0 — the model that sees
+
+The road of the picture, which 0.11.0 only named, now has a reader: the model
+of the role `vision` looks at the figure, and what it says becomes words of the
+document.
+
+- **The model of the role `vision` reads the figure.** `vision.py` asks it with
+  a message that carries the picture itself — the picture is taken out of the
+  page by the reader of the pdf, not drawn out of the page, so the model sees
+  the figure and not the words around it. The picture is made smaller first
+  (1024 dots on the long side): the words of a picture are the same, and the
+  request is much lighter.
+- **The layer does not know this role, so the agent reads it itself.** The
+  layer knows a model that chats, one that embeds and one that reranks; an
+  entry of the registry that says `mode: vision` is a chat model for the
+  layer, and the field is dropped when the layer reads the file. The agent
+  reads the file of the layer once more, for that one field only — the layer
+  stays read-only.
+- **The words of the model are words of the document.** The figure gets a
+  block of its own — `[image (page 12)]: a bar chart of the revenue…` — so
+  what is inside the picture can be found by a search.
+- **A figure that is not worth a call is not asked.** A figure that covers
+  less than a tenth of the page is a mark, and a figure with fewer than
+  sixteen dots on a side is a picture of nothing: both are left alone, and no
+  money is spent on them.
+- **A picture that was read by guessing says so.** The model sees a picture
+  and describes it, so the words of it may be wrong: such a page has a notice
+  of its own, read by the model that sees. A picture that could not be read at
+  all (there is no model that sees, the model did not answer, the picture
+  could not be taken out of the page, the picture is too small) keeps its mark,
+  and the notice says the reason.
+- **The money of the reading travels with the document.** Looking at a picture
+  costs money, and the document says what it cost: unknown when the model has
+  no price, never zero.
+
 ## 0.11.1 — the words of a picture
 
 A scan is a picture of a page, and the OCR program reads pictures — so the page

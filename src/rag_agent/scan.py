@@ -18,7 +18,8 @@ named, and never dropped without a word.
 
 A scan that the program did read is a page of the document like any other,
 and it is named as one that may be wrong: the words of a scan come from a
-picture, and a picture is read by guessing.
+picture, and a picture is read by guessing. A figure that the model that sees
+read is words of the document too, and it is named in the same way.
 """
 
 from __future__ import annotations
@@ -36,6 +37,9 @@ PICTURE = "picture"
 
 READ = "read"
 """The road of a scan that was read: the words came from the OCR program."""
+
+SEEN = "seen"
+"""The road of a figure that was read: the words came from the model that sees."""
 
 WORDS = 40
 """How few words a page may have and still be a page of words."""
@@ -67,6 +71,18 @@ NO_ANSWER = "no_answer"
 NO_WORDS = "no_words"
 """The OCR program found no words in the page."""
 
+NO_MODEL = "no_model"
+"""There is no model of the role of the one that sees."""
+
+NO_VISION = "no_vision"
+"""The model that sees did not answer."""
+
+NO_PICTURE = "no_picture"
+"""The picture could not be taken out of the page."""
+
+NO_TINY = "no_tiny"
+"""The picture has too few dots to be read."""
+
 
 @dataclass(frozen=True)
 class Road:
@@ -93,6 +109,7 @@ ROADS: dict[str, Road] = {
     SCAN: Road(SCAN, "ocr", program=PROGRAM, extra=EXTRA),
     READ: Road(READ, "ocr", program=PROGRAM, extra=EXTRA),
     PICTURE: Road(PICTURE, "vision", role=VISION),
+    SEEN: Road(SEEN, "vision", role=VISION),
 }
 """The road of every kind of page."""
 
