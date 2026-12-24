@@ -382,8 +382,10 @@ rag-agent config set collection blue      # the switch: a setting, and the old o
 The switch is a setting in `~/.rag-agent/settings.yaml`, so the way back is
 `rag-agent config set collection default`.
 
-The documents that are read are markdown, text, rst and html; a pdf needs the
-extra `pip install 'rag-agent-lite[pdf]'`, and a file of a kind the agent does not
+The documents that are read are markdown, text, rst, html, csv, and the office
+documents — word, excel and powerpoint. A pdf needs the extra
+`pip install 'rag-agent-lite[pdf]'`, the office needs
+`pip install 'rag-agent-lite[office]'`, and a file of a kind the agent does not
 know is an error with its name in it — never a silence.
 
 ## The knobs

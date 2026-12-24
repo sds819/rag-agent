@@ -22,13 +22,15 @@ The agent is a library first: it is written to be taken away, and to be read.
 ## The commands
 
 ```bash
-uv sync --locked
+uv sync --locked --all-extras
 uv run pytest tests/rag_agent -q
 uv run ruff check src tests
 uv run ruff format --check src tests
 ```
 
 The tests do not touch the network. The fakes live in `tests/rag_agent/fakes.py`.
+The extras are part of the gates: the readers of the pdf and of the office
+documents are code of the agent, and the gates hold them.
 
 ## The shape of the code
 

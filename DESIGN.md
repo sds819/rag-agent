@@ -5,8 +5,8 @@
 > 无评测无观测）**一律作废**，只在本章 §2 留一张废弃清单说明为什么。
 > 开发步骤在 `PLAN.md`。
 
-- 版本：设计 0.9.3（代码 0.9.3：M4–M25 已落地，改造步骤见 `PLAN.md`）
-- 实现进度：**M4—M24 已落地**（`compat.py` 兼容层、角色映射、六个 P0 修复；
+- 版本：设计 0.10.0（代码 0.10.0：M4–M26 已落地，改造步骤见 `PLAN.md`）
+- 实现进度：**M4—M26 已落地**（`compat.py` 兼容层、角色映射、六个 P0 修复；
   schema v3 的存储、集合、增量索引、嵌入缓存、迁移；
   token 级的父子切块、结构感知、面包屑、contextual header、mypy 严格模式；
   BM25 ∥ 稠密 的混合召回、RRF 融合、MMR 去冗余、条件重排、过滤下推；
@@ -22,8 +22,10 @@
   忠实度：裁判读答案与资料（§13.3）；失败说人话（§5、§14）；
   分发：发行包 `rag-agent-lite`、部署三件套、可信发布（§17）
   页面：模型可选、磨玻璃、三栏、固定尺寸与文档页（`DESIGN_PAGE.md`）
+  文档的种类：office、pdf、csv 都读得动，抽出来是 markdown（§7.2）
 - 语言：Python 3.10+
-- 依赖：`model-access>=0.10,<0.11`（模型层）、`numpy`、`pyyaml`；可选 `pypdf`（extra `pdf`）
+- 依赖：`model-access>=0.10,<0.11`（模型层）、`numpy`、`pyyaml`；可选 `pypdf`（extra `pdf`）、
+  `openpyxl` / `python-docx` / `python-pptx` / `xlrd`（extra `office`）
 - 存储：SQLite + FTS5（标准库），不引入向量数据库
 - 硬约束：**模型层的参数一个字节都不改**（§5）
 - 密钥：**代理一个字节都不读**（§5、§17.1）
@@ -330,7 +332,7 @@ roles:
 
 | 阶段 | 2026 的做法 | 细节 |
 | --- | --- | --- |
-| **loader** | 可插拔 | md/markdown/txt/rst/html 内置；pdf 走可选 extra `[pdf]`；未知类型明确报错，不静默跳过 |
+| **loader** | 可插拔 | md/markdown/txt/rst/html/csv 内置；pdf 走可选 extra `[pdf]`；office 走可选 extra `[office]`（见 §7.2）；未知类型明确报错，不静默跳过 |
 | **结构** | 结构感知 | 标题层级树（ATX/Setext/HTML）、段落、列表、代码块、表格；**代码块与表格整块不切** |
 | **切块** | token 级 + small-to-big | 子块 ~160 token（召回用），父块 ~800 token（入上下文），overlap ~40；块的 `title` 是全路径面包屑（`设计 > 存储 > 向量`） |
 | **contextual header** | 块前置来源 | `[《设计文档》 > 存储 > 向量]`，**单独嵌入**（头 + 正文），让向量带上全局语境 |
@@ -338,8 +340,8 @@ roles:
 | **增量** | 内容哈希 | 文档 sha256 + mtime；未变则跳过；变则**先删后写**（不留副本） |
 | **失败** | 单文档失败不中断整批 | 记错误、继续、最后汇总 |
 
-> 实现的偏差：loader 还没有做成可插拔的（md/markdown/txt/rst 按后缀读，其余不读），
-> pdf 与 html 是 M13 的事。切块的父子关系存在**同一张 chunk 表**里：
+> 实现的偏差：loader 还没有做成可插拔的（按后缀分派，每个家族一个读取器，
+> 见 §7.2）。切块的父子关系存在**同一张 chunk 表**里：
 > 子块 `ordinal ≥ 0`，父块 `ordinal < 0` 且没有向量，父块不被检索，只在上下文里展开（M8）。
 > 块的 `content_hash` 是"头 + 正文"的指纹 —— 同样的正文在不同的标题下是两块，
 > 也是两个向量；这是 contextual header 的意思，代价是跨文档的同文去重没有了。
@@ -360,6 +362,58 @@ roles:
 
 > 旧的索引没有 `metadata`，也就是没有 `root`：那些文档**没人拥有**，不会被取走。
 > 不知道就是不知道——不能因为不知道就删东西。
+
+### 7.2 文档的种类：loader 读什么（已实现）
+
+**一个入口，一个读取器一个家族。** `loader.read(path)` 是唯一的入口，后面的流程
+（切块 → 索引 → 存储）一个字都不用改。office 的读取器住在 `office.py`，它们抛自己的
+`OfficeError`，`loader` 把它翻译成 `LoaderError`——`loader` 不认识 `office`，`office`
+也不认识 `loader`。
+
+| 后缀 | 种类 | 怎么读 | 依赖 |
+| --- | --- | --- | --- |
+| `.md` `.markdown` | markdown | 原样 | — |
+| `.txt` | text | 原样 | — |
+| `.rst` | rst | 原样 | — |
+| `.html` `.htm` | html | 去掉标签 | — |
+| `.csv` `.tsv` | csv | 变成 markdown 表格 | — |
+| `.pdf` | pdf | 逐页取文字 | `[pdf]` |
+| `.docx` `.docm` | word | python-docx | `[office]` |
+| `.xlsx` `.xlsm` | excel | openpyxl | `[office]` |
+| `.xls` | excel | xlrd | `[office]` |
+| `.pptx` | powerpoint | python-pptx | `[office]` |
+| `.doc` `.ppt` | 老二进制 | **不读**，指路新文件 | — |
+
+**依赖是 extra，不是硬依赖。** 基础包只带 numpy、pyyaml 和层；多读一种文档，
+就多装一个 extra（`pip install 'rag-agent-lite[office]'`）。少装了就报错，
+报错里写清楚装什么，和 pdf 一样。
+
+**抽出来的形状是 markdown。** 这是整件事的关键：切块器只认 markdown 的结构
+（ATX 标题、列表、表格、代码块），所以抽取器不产出散文，产出 markdown——
+
+- **word**：标题样式 → `#` 到 `######`；段落 → 原样；列表 → `- `；表格 → markdown 表格。
+  段落与表格**保持文档里的先后**（按 body 的次序走一遍），因为结构就是次序。
+  标题的层级不看样式的**名字**（中文 Word 里叫"标题 1"），看样式的 **id**（`Heading1`，
+  不随界面语言变），名字只当第二条路。
+- **excel**：每个工作表 → `## 表名`；用到的区域 → markdown 表格，第一行是表头。
+  公式按写的样子读（`=SUM(A1:A9)` 比一个没了来由的数字诚实）。
+- **powerpoint**：每页 → `## 页标题`（没有标题就是 `slide N`）；页上的文字 → `- `；
+  备注 → `### notes`。
+- **csv**：第一行是表头的 markdown 表格。
+
+**上限是有的**：一个工作表最多读 2000 行、100 列。一张一百万行的表是数据文件，
+不是文档，读完它只会把内存和索引都撑坏。
+
+**坏文件说的是人话**：库的异常一律变成 `LoaderError`，里面带着文件名——
+`a.docx is not a readable docx: ...`。用户拿到的不是 `KeyError`。
+
+**老二进制格式不装样子。** `.doc` 和 `.ppt` 没有可靠的纯 Python 读取器：与其读出
+半截垃圾，不如明说"这是老格式，另存为 `.docx` / `.pptx` 就行"。`.xls` 例外——
+xlrd 读得了，就读。
+
+> 已知的不对称：**目录**里的老格式（`.doc` / `.ppt`）会被跳过，不报错；**点名**给
+> 代理的老文件会报错并指路。目录是"这一堆都是我的文档"，跳过读不了的是对的；
+> 点名是"我要这一份"，回一句"读不了，怎么办"才是对的。
 
 ---
 
@@ -1293,6 +1347,7 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 | 0.6.5 | `f48cba0` | 已删 | workflow（OIDC） |
 | 0.9.2 | `fffc19b` | 已删 | workflow（OIDC） |
 | 0.9.3 | `fbf374b` | 已删 | workflow（OIDC） |
+| 0.10.0 | 未发布 | — | — |
 
 **为什么记这个**：PyPI 上的文件取不回来，PyPI 也不收同一个名字的第二个文件——
 所以**来源提交就是记录**。tag 说一个版本；tag 删了之后，提交还在。

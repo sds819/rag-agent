@@ -3,6 +3,36 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.10.0 — the documents that people really have
+
+The agent read markdown, text, rst and html, and a pdf if the extra was
+installed. Most of the documents of a desk are not markdown: they are word
+documents, sheets and slide shows. Now they are read too, and they are read
+into the same shape, so that the chunker, the index and the answer do not
+change.
+
+- **The office documents are read.** A `.docx`, a `.xlsx`, a `.xlsm`, a `.xls`
+  and a `.pptx`: the words of the document, its tables, its slides. The extra
+  `pip install 'rag-agent-lite[office]'` brings the readers; the pdf extra
+  stays where it was.
+- **What is read is markdown.** The chunker only knows the structure of
+  markdown, so that is what the readers give it: the heading of a word
+  document becomes `#`, a list becomes `- `, a table becomes a table of
+  markdown, the name of a sheet becomes `## `, the title of a slide becomes
+  `## `. Nothing downstream had to change.
+- **A file of comma-separated values is a table.** The first row is the head of
+  the table, and the rows are the rows.
+- **The old binary formats say what to do.** A `.doc` or a `.ppt` is not read —
+  there is no reader of them that can be trusted — and the error says: save it
+  as `.docx` or `.pptx` and the agent will read it. An `.xls` is read, because
+  xlrd reads it.
+- **A broken file says its name.** The errors of the libraries become the
+  errors of the agent: `a.docx is not a readable docx: ...`, and the command
+  says it in the language of the user.
+- **The gates read the office too.** The CI installs the extras, so the
+  readers of the office are covered by the tests instead of being code nobody
+  runs.
+
 ## 0.9.3 — the page of the documents is three columns from the start
 
 The page of the documents was one column until a document was chosen, and three

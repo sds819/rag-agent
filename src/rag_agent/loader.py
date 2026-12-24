@@ -1,23 +1,33 @@
 """The loader: how a file of the disk becomes the text of a document.
 
-Every kind of file has its own reader here. A kind the agent does not know is
-not a silence: it is an error that says which file and which kind, because a
-file the user asked for is a file the user meant.
+Every kind of file has its own reader: the ones of the office live in
+`office.py`, the rest live here. A kind the agent does not know is not a
+silence: it is an error that says which file and which kind, because a file
+the user asked for is a file the user meant.
 
-A pdf is the one kind that is not always there: it needs the extra
-`rag-agent-lite[pdf]`, and the error says so.
+A pdf is not always there: it needs the extra `rag-agent-lite[pdf]`, and the
+error says so. The office documents need the extra `rag-agent-lite[office]`,
+and the error says that too.
 """
 
 from __future__ import annotations
 
+import csv
 import html.parser
+import io
 from pathlib import Path
+
+from rag_agent import office, table
 
 MARKDOWN = "markdown"
 TEXT = "text"
 RST = "rst"
 HTML = "html"
+CSV = "csv"
 PDF = "pdf"
+WORD = "word"
+EXCEL = "excel"
+POWERPOINT = "powerpoint"
 
 SUFFIXES: dict[str, str] = {
     ".md": MARKDOWN,
@@ -26,9 +36,23 @@ SUFFIXES: dict[str, str] = {
     ".rst": RST,
     ".html": HTML,
     ".htm": HTML,
+    ".csv": CSV,
+    ".tsv": CSV,
     ".pdf": PDF,
+    ".docx": WORD,
+    ".docm": WORD,
+    ".xlsx": EXCEL,
+    ".xlsm": EXCEL,
+    ".xls": EXCEL,
+    ".pptx": POWERPOINT,
 }
 """The kind of every suffix the agent reads."""
+
+LEGACY: dict[str, str] = {
+    ".doc": ".docx",
+    ".ppt": ".pptx",
+}
+"""The old binary formats of the office, and the new file that holds them."""
 
 PDF_EXTRA = "pip install 'rag-agent-lite[pdf]'"
 """The words that say how to get the reader of a pdf."""
@@ -92,8 +116,11 @@ def _pdf(path: Path) -> str:
         from pypdf import PdfReader
     except ImportError as error:
         raise LoaderError(f"a pdf needs the extra: {PDF_EXTRA}") from error
-    reader = PdfReader(str(path))
-    return "\n\n".join(page.extract_text() or "" for page in reader.pages)
+    try:
+        reader = PdfReader(str(path))
+        return "\n\n".join(page.extract_text() or "" for page in reader.pages)
+    except Exception as error:
+        raise LoaderError(f"'{path.name}' is not a readable pdf: {error}") from error
 
 
 def kind_of(path: Path | str) -> str:
@@ -121,12 +148,25 @@ def _plain(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace").removeprefix("\ufeff")
 
 
+def _csv(path: Path) -> str:
+    """The words of a file of comma-separated values: a table of markdown.
+
+    The rows of the file are the rows of a table, and the chunker reads a table
+    as a table: the first row is the head that says what the columns are.
+    """
+    text = _plain(path)
+    delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+    rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
+    return table.grid([[table.cell(value) for value in row] for row in rows if any(value.strip() for value in row)])
+
+
 def read(path: Path | str) -> str:
     """The text of a file of the disk.
 
     The text of a text file is its text. The text of an html file is its
-    words. A file of a kind the agent does not know is an error with the name
-    of the file in it.
+    words. The text of an office document is its words, marked the way the
+    chunker understands them. A file of a kind the agent does not know is an
+    error with the name of the file in it.
     """
     path = Path(path)
     kind = kind_of(path)
@@ -135,6 +175,16 @@ def read(path: Path | str) -> str:
     if kind == HTML:
         raw = _plain(path)
         return _html(raw)
+    if kind == CSV:
+        return _csv(path)
     if kind in (MARKDOWN, TEXT, RST):
         return _plain(path)
+    if kind in (WORD, EXCEL, POWERPOINT):
+        try:
+            return office.read(path.suffix.lower(), path)
+        except office.OfficeError as error:
+            raise LoaderError(str(error)) from error
+    newer = LEGACY.get(path.suffix.lower())
+    if newer:
+        raise LoaderError(f"'{path.name}' is the old binary format: save it as '{newer}' and the agent will read it")
     raise LoaderError(f"the agent cannot read '{path.name}': the kind '{path.suffix or 'none'}' is not known")

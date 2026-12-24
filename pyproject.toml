@@ -42,6 +42,16 @@ pdf = [
     # The reader of a pdf: the one kind of file that is not always there.
     "pypdf",
 ]
+office = [
+    # The readers of the office documents: a word, a sheet and a slide.
+    # The old binary formats of the office (the .doc and the .ppt) are not
+    # here: no reader of them can be trusted, and the agent asks for the
+    # newer file instead.
+    "openpyxl",
+    "python-docx",
+    "python-pptx",
+    "xlrd",
+]
 
 [dependency-groups]
 dev = [
@@ -49,6 +59,9 @@ dev = [
     "ruff",
     "mypy>=1.10",
     "pytest-cov>=7.1.0",
+    # The writer of the old format of a sheet: it writes the .xls that the
+    # tests read back with xlrd. It is a tool of the tests, not of the agent.
+    "xlwt",
 ]
 
 [project.scripts]

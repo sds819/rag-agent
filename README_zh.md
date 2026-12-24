@@ -315,8 +315,9 @@ rag-agent config set collection blue      # 切换：一个设置，旧集合一
 切换是 `~/.rag-agent/settings.yaml` 里的一个键，所以退路一直在：
 `rag-agent config set collection default`。
 
-读进来的文档有 markdown、文本、rst 和 html；pdf 要额外的
-`pip install 'rag-agent-lite[pdf]'`；不认识的文件类型会报错并说出文件名，
+读进来的文档有 markdown、文本、rst、html、csv，还有 office 的文档（word、
+excel、ppt）；pdf 要额外的 `pip install 'rag-agent-lite[pdf]'`，office 要额外的
+`pip install 'rag-agent-lite[office]'`；不认识的文件类型会报错并说出文件名，
 绝不会一声不响地跳过。
 
 ## 旋钮

@@ -2,9 +2,23 @@
 
 from __future__ import annotations
 
+import importlib.util
+import sys
+
 import pytest
 
 from rag_agent import loader
+
+
+def _has(name: str) -> bool:
+    """Whether the reader of an office document is installed."""
+    return importlib.util.find_spec(name) is not None
+
+
+office_readers = pytest.mark.skipif(
+    not all(_has(name) for name in ("docx", "openpyxl", "pptx")),
+    reason="the readers of the office are not installed",
+)
 
 
 def test_a_text_file_is_its_own_text(tmp_path):
@@ -39,13 +53,13 @@ def test_an_html_file_is_read_as_its_words(tmp_path):
 
 def test_a_file_of_a_kind_the_agent_does_not_know_is_an_error(tmp_path):
     """A file the user asked for is a file the user meant: it is not skipped in silence."""
-    path = tmp_path / "a.docx"
+    path = tmp_path / "a.xyz"
     path.write_text("words", encoding="utf-8")
 
     with pytest.raises(loader.LoaderError) as error:
         loader.read(path)
 
-    assert "a.docx" in str(error.value)
+    assert "a.xyz" in str(error.value)
 
 
 def test_a_pdf_without_the_extra_says_what_to_install(tmp_path):
@@ -59,7 +73,9 @@ def test_a_pdf_without_the_extra_says_what_to_install(tmp_path):
             loader.read(path)
         assert "rag-agent-lite[pdf]" in str(error.value)
     else:
-        assert loader.read(path) == ""
+        with pytest.raises(loader.LoaderError) as error:
+            loader.read(path)
+        assert "a.pdf" in str(error.value)
 
 
 def test_the_kinds_the_agent_reads_are_told():
@@ -70,9 +86,142 @@ def test_the_kinds_the_agent_reads_are_told():
     assert kinds[".rst"] == loader.RST
     assert kinds[".html"] == loader.HTML
     assert kinds[".pdf"] == loader.PDF
+    assert kinds[".csv"] == loader.CSV
+    assert kinds[".docx"] == loader.WORD
+    assert kinds[".xlsx"] == loader.EXCEL
+    assert kinds[".xls"] == loader.EXCEL
+    assert kinds[".pptx"] == loader.POWERPOINT
 
 
 def test_a_file_of_an_unknown_kind_is_not_supported():
     assert loader.supports("a.md") is True
-    assert loader.supports("a.docx") is False
-    assert loader.kind_of("a.docx") == ""
+    assert loader.supports("a.docx") is True
+    assert loader.supports("a.xyz") is False
+    assert loader.kind_of("a.xyz") == ""
+
+
+def test_a_file_of_commas_is_a_table(tmp_path):
+    path = tmp_path / "a.csv"
+    path.write_text("name,age\nAda,36\n", encoding="utf-8")
+
+    text = loader.read(path)
+
+    assert "| name | age |" in text
+    assert "| Ada | 36 |" in text
+
+
+@office_readers
+def test_a_word_document_is_read_as_the_markdown_of_its_words(tmp_path):
+    import docx
+
+    document = docx.Document()
+    document.add_heading("The title", level=1)
+    document.add_paragraph("The words.")
+    document.add_paragraph("one", style="List Bullet")
+    table = document.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "a"
+    table.cell(0, 1).text = "b"
+    table.cell(1, 0).text = "1"
+    table.cell(1, 1).text = "2"
+    path = tmp_path / "a.docx"
+    document.save(str(path))
+
+    text = loader.read(path)
+
+    assert "# The title" in text
+    assert "The words." in text
+    assert "- one" in text
+    assert "| a | b |" in text
+    assert "| 1 | 2 |" in text
+
+
+@office_readers
+def test_a_sheet_is_read_as_the_markdown_of_its_rows(tmp_path):
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["a", "b"])
+    sheet.append([1, 2])
+    path = tmp_path / "a.xlsx"
+    book.save(str(path))
+
+    text = loader.read(path)
+
+    assert "## Data" in text
+    assert "| a | b |" in text
+    assert "| 1 | 2 |" in text
+
+
+@office_readers
+def test_a_slide_show_is_read_as_the_markdown_of_its_slides(tmp_path):
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[1])
+    slide.shapes.title.text = "The slide"
+    slide.placeholders[1].text = "one"
+    box = slide.shapes.add_textbox(Inches(1), Inches(3), Inches(3), Inches(1))
+    box.text_frame.text = "two"
+    path = tmp_path / "a.pptx"
+    show.save(str(path))
+
+    text = loader.read(path)
+
+    assert "## The slide" in text
+    assert "- one" in text
+    assert "- two" in text
+
+
+@office_readers
+def test_a_sheet_of_the_old_format_is_read_the_same_way(tmp_path):
+    xlwt = pytest.importorskip("xlwt")
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Data")
+    sheet.write(0, 0, "a")
+    sheet.write(0, 1, "b")
+    sheet.write(1, 0, "1")
+    sheet.write(1, 1, "2")
+    path = tmp_path / "a.xls"
+    book.save(str(path))
+
+    text = loader.read(path)
+
+    assert "## Data" in text
+    assert "| a | b |" in text
+    assert "| 1 | 2 |" in text
+
+
+@office_readers
+def test_a_file_of_the_office_that_is_not_a_document_is_an_error(tmp_path):
+    path = tmp_path / "a.docx"
+    path.write_text("words", encoding="utf-8")
+
+    with pytest.raises(loader.LoaderError) as error:
+        loader.read(path)
+
+    assert "a.docx" in str(error.value)
+
+
+def test_the_old_binary_format_asks_for_the_newer_file(tmp_path):
+    path = tmp_path / "a.doc"
+    path.write_text("words", encoding="utf-8")
+
+    with pytest.raises(loader.LoaderError) as error:
+        loader.read(path)
+
+    assert "a.doc" in str(error.value)
+    assert ".docx" in str(error.value)
+
+
+def test_the_office_without_the_extra_says_what_to_install(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "docx", None)
+    path = tmp_path / "a.docx"
+    path.write_text("words", encoding="utf-8")
+
+    with pytest.raises(loader.LoaderError) as error:
+        loader.read(path)
+
+    assert "rag-agent-lite[office]" in str(error.value)
