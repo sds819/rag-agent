@@ -490,7 +490,6 @@ class Handler(BaseHTTPRequestHandler):
         lost answer: the answer is the answer.
         """
         with suppress(Exception):
-            """A talk that cannot be written is not a lost answer: the answer is the answer."""
             store.write_talk(self.session(), memory.as_json(agent.memory))
 
     def _empty(self, text: str) -> str:
