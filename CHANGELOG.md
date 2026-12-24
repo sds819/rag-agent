@@ -32,6 +32,13 @@ a state, and the state is short.
 - **`rag-agent talk` asks a question after a question.** The questions come
   from the standard input, one per line, and the state of the talk is printed
   with every answer: the memory of the agent is visible.
+- **Where 0.15.0 came from.** The wheel and the sdist of 0.15.0 on PyPI were
+  built from the commit `b9533df`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.15.0 has no tag of its own either: what is
+  published cannot be taken back, and PyPI takes no second file of the same
+  name. The versions 0.10.0 to 0.14.0 were numbered in the code and never
+  published; this one carries all of them.
 
 ## 0.14.0 — the charts of a sheet
 

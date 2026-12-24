@@ -1503,7 +1503,8 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 | 0.6.5 | `f48cba0` | 已删 | workflow（OIDC） |
 | 0.9.2 | `fffc19b` | 已删 | workflow（OIDC） |
 | 0.9.3 | `fbf374b` | 已删 | workflow（OIDC） |
-| 0.10.0 | 未发布 | — | — |
+| 0.10.0–0.14.0 | 未发布 | — | — |
+| 0.15.0 | `b9533df` | 已删 | workflow（OIDC） |
 
 **为什么记这个**：PyPI 上的文件取不回来，PyPI 也不收同一个名字的第二个文件——
 所以**来源提交就是记录**。tag 说一个版本；tag 删了之后，提交还在。
@@ -1545,6 +1546,12 @@ sdist 解开之后，`src/rag_agent/` 与那个提交里的**一个字节都不�
 sdist 解开之后，`src/rag_agent/` 与那个提交里的**一个字节都不差**（wheel 的 35 个
 文件也一样）。tag、Release 和 Actions 里那条发布记录都删了——文件还在，来源提交
 还在。
+
+**0.15.0 的来源也是这个道理**：workflow 在 tag 上构建，那个 tag 指在 `b9533df` 上；
+sdist 解开之后，`src/rag_agent/` 与那个提交里的**一个字节都不差**，`pyproject.toml`
+与 `README.md` 也是。tag、Release 和 Actions 里那条发布记录都删了——文件还在，
+来源提交还在。0.10.0 到 0.14.0 在代码里编号过，**没有发出去**：0.15.0 把它们
+一起带上了。
 
 ---
 
