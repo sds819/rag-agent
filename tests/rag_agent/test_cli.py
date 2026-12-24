@@ -604,3 +604,40 @@ def test_a_model_that_does_not_answer_is_said_so(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert code == 6
     assert "the key is not there" in out
+
+
+def test_a_document_that_cannot_be_read_does_not_stop_the_others(tmp_path, monkeypatch, capsys):
+    """One file that is not a document must not take the whole folder with it."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe text of the document\n", encoding="utf-8")
+    (docs / "b.pdf").write_bytes(b"%PDF-1.4 not really a pdf")
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    store = Store(db)
+    assert code == 0
+    assert store.count() > 0
+    assert "b.pdf" in out
+    store.close()
+
+
+def test_when_every_document_fails_the_command_says_so(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "b.pdf").write_bytes(b"%PDF-1.4 not really a pdf")
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 4
+    assert "b.pdf" in out

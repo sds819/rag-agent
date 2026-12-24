@@ -22,10 +22,18 @@ change.
   `## `. Nothing downstream had to change.
 - **A file of comma-separated values is a table.** The first row is the head of
   the table, and the rows are the rows.
-- **The old binary formats say what to do.** A `.doc` or a `.ppt` is not read —
-  there is no reader of them that can be trusted — and the error says: save it
-  as `.docx` or `.pptx` and the agent will read it. An `.xls` is read, because
+- **The old binary formats are read by the office.** A `.doc` or a `.ppt` has no
+  reader that can be trusted, but LibreOffice reads them: the agent finds the
+  office (on the PATH, or in the places where it is installed), asks it to
+  write the new format, and reads the result with the reader it already has.
+  The office is called without a window and with a profile of its own, so it
+  does not fight with the office the user has open. An `.xls` is read, because
   xlrd reads it.
+- **A document that cannot be read does not take the folder with it.** One file
+  that will not open — no office, no extra, a file that is broken — is named at
+  the end of the ingest, with the reason, and the rest of the documents go
+  into the index as they always did. Only when nothing at all was read does the
+  command stop with the code of a failure.
 - **A broken file says its name.** The errors of the libraries become the
   errors of the agent: `a.docx is not a readable docx: ...`, and the command
   says it in the language of the user.

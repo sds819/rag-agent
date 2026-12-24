@@ -7,7 +7,9 @@ the user asked for is a file the user meant.
 
 A pdf is not always there: it needs the extra `rag-agent-lite[pdf]`, and the
 error says so. The office documents need the extra `rag-agent-lite[office]`,
-and the error says that too.
+and the error says that too. The old formats of the office (`.doc`, `.ppt`)
+need the office itself — LibreOffice — which the agent looks for, and names
+when it is not there.
 """
 
 from __future__ import annotations
@@ -41,18 +43,14 @@ SUFFIXES: dict[str, str] = {
     ".pdf": PDF,
     ".docx": WORD,
     ".docm": WORD,
+    ".doc": WORD,
     ".xlsx": EXCEL,
     ".xlsm": EXCEL,
     ".xls": EXCEL,
     ".pptx": POWERPOINT,
+    ".ppt": POWERPOINT,
 }
 """The kind of every suffix the agent reads."""
-
-LEGACY: dict[str, str] = {
-    ".doc": ".docx",
-    ".ppt": ".pptx",
-}
-"""The old binary formats of the office, and the new file that holds them."""
 
 PDF_EXTRA = "pip install 'rag-agent-lite[pdf]'"
 """The words that say how to get the reader of a pdf."""
@@ -184,7 +182,4 @@ def read(path: Path | str) -> str:
             return office.read(path.suffix.lower(), path)
         except office.OfficeError as error:
             raise LoaderError(str(error)) from error
-    newer = LEGACY.get(path.suffix.lower())
-    if newer:
-        raise LoaderError(f"'{path.name}' is the old binary format: save it as '{newer}' and the agent will read it")
     raise LoaderError(f"the agent cannot read '{path.name}': the kind '{path.suffix or 'none'}' is not known")

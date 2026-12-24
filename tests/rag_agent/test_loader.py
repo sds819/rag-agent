@@ -7,12 +7,21 @@ import sys
 
 import pytest
 
-from rag_agent import loader
+from rag_agent import convert, loader
 
 
 def _has(name: str) -> bool:
     """Whether the reader of an office document is installed."""
     return importlib.util.find_spec(name) is not None
+
+
+def _has_office() -> bool:
+    """Whether the office of the machine is there: LibreOffice."""
+    try:
+        convert.binary()
+    except convert.ConversionError:
+        return False
+    return True
 
 
 office_readers = pytest.mark.skipif(
@@ -205,15 +214,59 @@ def test_a_file_of_the_office_that_is_not_a_document_is_an_error(tmp_path):
     assert "a.docx" in str(error.value)
 
 
-def test_the_old_binary_format_asks_for_the_newer_file(tmp_path):
+def test_the_old_binary_format_without_the_office_says_what_is_missing(tmp_path, monkeypatch):
+    """Without the office there is no reader of a `.doc`, and the error says so."""
+
+    def no_office() -> str:
+        raise convert.ConversionError("the office is not on this machine")
+
+    monkeypatch.setattr(convert, "binary", no_office)
     path = tmp_path / "a.doc"
     path.write_text("words", encoding="utf-8")
 
     with pytest.raises(loader.LoaderError) as error:
         loader.read(path)
 
-    assert "a.doc" in str(error.value)
-    assert ".docx" in str(error.value)
+    assert "the office is not on this machine" in str(error.value)
+
+
+@office_readers
+def test_an_old_word_document_is_converted_by_the_office_and_read(tmp_path):
+    if not _has_office():
+        pytest.skip("the office is not on this machine")
+    import docx
+
+    document = docx.Document()
+    document.add_heading("The title", level=1)
+    document.add_paragraph("The words.")
+    source = tmp_path / "a.docx"
+    document.save(str(source))
+    convert.run(source, "doc", tmp_path)
+
+    text = loader.read(tmp_path / "a.doc")
+
+    assert "# The title" in text
+    assert "The words." in text
+
+
+@office_readers
+def test_an_old_slide_show_is_converted_by_the_office_and_read(tmp_path):
+    if not _has_office():
+        pytest.skip("the office is not on this machine")
+    from pptx import Presentation
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[1])
+    slide.shapes.title.text = "The slide"
+    slide.placeholders[1].text = "one"
+    source = tmp_path / "a.pptx"
+    show.save(str(source))
+    convert.run(source, "ppt", tmp_path)
+
+    text = loader.read(tmp_path / "a.ppt")
+
+    assert "## The slide" in text
+    assert "- one" in text
 
 
 def test_the_office_without_the_extra_says_what_to_install(tmp_path, monkeypatch):

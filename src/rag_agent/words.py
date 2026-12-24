@@ -352,6 +352,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document was not read: {what}",
         "zh": "文档没有读进来：{what}",
     },
+    "not_read": {
+        "en": "not read: {count} documents",
+        "zh": "没有读进来：{count} 篇文档",
+    },
     "can_do": {
         "en": "can do",
         "zh": "能做的角色",

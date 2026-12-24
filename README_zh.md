@@ -320,6 +320,9 @@ excel、ppt）；pdf 要额外的 `pip install 'rag-agent-lite[pdf]'`，office �
 `pip install 'rag-agent-lite[office]'`；不认识的文件类型会报错并说出文件名，
 绝不会一声不响地跳过。
 
+office 的老格式（`.doc`、`.ppt`）由 LibreOffice 来读：代理找到它，请它写成新格式，
+自己读结果。读不进来的文件不会把整个文件夹带走——它在最后被点名，并说清原因。
+
 ## 旋钮
 
 检索的数字值得拧，也值得记住。

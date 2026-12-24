@@ -368,7 +368,8 @@ roles:
 **一个入口，一个读取器一个家族。** `loader.read(path)` 是唯一的入口，后面的流程
 （切块 → 索引 → 存储）一个字都不用改。office 的读取器住在 `office.py`，它们抛自己的
 `OfficeError`，`loader` 把它翻译成 `LoaderError`——`loader` 不认识 `office`，`office`
-也不认识 `loader`。
+也不认识 `loader`。老格式的转换住在 `convert.py`：那是机器上的一个程序，不是代理的
+一个依赖。
 
 | 后缀 | 种类 | 怎么读 | 依赖 |
 | --- | --- | --- | --- |
@@ -382,7 +383,8 @@ roles:
 | `.xlsx` `.xlsm` | excel | openpyxl | `[office]` |
 | `.xls` | excel | xlrd | `[office]` |
 | `.pptx` | powerpoint | python-pptx | `[office]` |
-| `.doc` `.ppt` | 老二进制 | **不读**，指路新文件 | — |
+| `.doc` | word | **office 转成 `.docx`**，再读 | LibreOffice |
+| `.ppt` | powerpoint | **office 转成 `.pptx`**，再读 | LibreOffice |
 
 **依赖是 extra，不是硬依赖。** 基础包只带 numpy、pyyaml 和层；多读一种文档，
 就多装一个 extra（`pip install 'rag-agent-lite[office]'`）。少装了就报错，
@@ -407,13 +409,23 @@ roles:
 **坏文件说的是人话**：库的异常一律变成 `LoaderError`，里面带着文件名——
 `a.docx is not a readable docx: ...`。用户拿到的不是 `KeyError`。
 
-**老二进制格式不装样子。** `.doc` 和 `.ppt` 没有可靠的纯 Python 读取器：与其读出
-半截垃圾，不如明说"这是老格式，另存为 `.docx` / `.pptx` 就行"。`.xls` 例外——
-xlrd 读得了，就读。
+**老二进制格式由 office 来读。** `.doc` 和 `.ppt` 没有可靠的纯 Python 读取器，但
+**office 自己读得了**：LibreOffice 打开 `.doc`，写成 `.docx`；代理再用自己的读取器读
+那个 `.docx`。转换住在 `convert.py`：它先在 PATH 上找 `soffice`/`libreoffice`，再找
+几个装它的地方（macOS 的 `/Applications/LibreOffice.app/...`、Linux 的
+`/usr/lib/libreoffice/program/soffice`、Windows 的 `Program Files`）；找不到就报错，
+并把找过的地方都写出来。转换用**自己的用户配置**（`-env:UserInstallation`），所以
+它不跟用户开着的那个 office 抢；没有窗口，最多等 120 秒。
 
-> 已知的不对称：**目录**里的老格式（`.doc` / `.ppt`）会被跳过，不报错；**点名**给
-> 代理的老文件会报错并指路。目录是"这一堆都是我的文档"，跳过读不了的是对的；
-> 点名是"我要这一份"，回一句"读不了，怎么办"才是对的。
+`.xls` 不转换：xlrd 读得了，就读。
+
+**读不了的一份，不带走其余的。** 目录里有一份读不动的文件（没有装 office、没有装
+extra、文件本身是坏的），**其余的文件照旧进索引**，读不动的那些在最后被点名——
+文件名和原因。**一份坏文件不该把整个文件夹带走**；全都没读进来时，命令才退 4。
+
+> 转换的代价是老格式的保真度是 office 的：`.doc` 里的表格在来回转换之后可能变成
+> 一行字。那是 office 的事，不是代理的事——代理读的是转换之后的东西，说的是转换
+> 之后的话。
 
 ---
 

@@ -17,6 +17,7 @@ from typing import Any
 
 from rag_agent import guard, loader
 from rag_agent.chunk import Chunk, Piece, chunk_document, digest
+from rag_agent.loader import LoaderError
 from rag_agent.loader import read as read_file
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
@@ -171,6 +172,12 @@ class Indexer:
         """How many documents were left alone because they had not changed."""
         self.flagged = 0
         """How many pieces tried to speak for themselves, and were marked."""
+        self.failures: list[tuple[str, str]] = []
+        """The documents that could not be read, and why.
+
+        A document that cannot be read does not stop the others: the others are
+        worth indexing, and the one that failed is said at the end.
+        """
 
     def add_text(self, source: str, text: str, mtime: float = 0.0, size: int = 0) -> int:
         """A text goes into the index. The answer is how many pieces it became."""
@@ -212,8 +219,18 @@ class Indexer:
         return self.add_batch([_read(path)])
 
     def add_paths(self, paths: list[Path]) -> int:
-        """Many documents of the disk go into the index, and the model is asked once."""
-        return self.add_batch([_read(path) for path in paths])
+        """Many documents of the disk go into the index, and the model is asked once.
+
+        A document that cannot be read is remembered and left out; the others
+        go in. One unreadable file must not take the whole folder with it.
+        """
+        items: list[tuple[Any, ...]] = []
+        for path in paths:
+            try:
+                items.append(_read(path))
+            except LoaderError as error:
+                self.failures.append((str(path), str(error)))
+        return self.add_batch(items)
 
     def _write(self, group: list[tuple[str, str, float, int, list[Piece]]]) -> int:
         """The pieces of a group are embedded, and the documents are written.

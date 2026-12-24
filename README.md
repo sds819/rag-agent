@@ -388,6 +388,11 @@ documents — word, excel and powerpoint. A pdf needs the extra
 `pip install 'rag-agent-lite[office]'`, and a file of a kind the agent does not
 know is an error with its name in it — never a silence.
 
+The old formats of the office (`.doc`, `.ppt`) are read by LibreOffice: the
+agent finds it, asks it to write the new format, and reads the result. A file
+that cannot be read does not take the rest of the folder with it — it is named
+at the end, with the reason.
+
 ## The knobs
 
 The numbers of the search are worth turning, and worth remembering.

@@ -5,22 +5,28 @@ the `.pptx`. What they have in common is that they are a zip of xml, and what
 the agent wants from them is what it wants from a markdown file: the words,
 marked the way the chunker understands them — a heading, a list, a table.
 
-The old binary formats (`.doc`, `.ppt`) have no reader that can be trusted:
-the agent says so and asks for the newer file instead of pretending to have
-read it.
+The old binary formats (`.doc`, `.ppt`) are read by the office itself: it
+opens the file and writes the new one, and the reader of the new one reads
+the result. What the office does to the tables of an old document is the
+office's business.
 """
 
 from __future__ import annotations
 
 import datetime
+import importlib
 import re
+import tempfile
 from pathlib import Path
 from typing import Any
 
-from rag_agent import table
+from rag_agent import convert, table
 
 OFFICE_EXTRA = "pip install 'rag-agent-lite[office]'"
 """The words that say how to get the readers of the office."""
+
+LEGACY_MODULES = {".doc": "docx", ".ppt": "pptx"}
+"""The old binary formats, and the format the office writes them in."""
 
 MAX_ROWS = 2000
 """How many rows of a sheet are read: a sheet of a million rows is a data file, not a document."""
@@ -244,14 +250,40 @@ def _notes(slide: Any) -> str:
     return str(frame.text or "").strip()
 
 
+def _legacy(path: Path) -> str:
+    """The words of an old document: the office opens it, the reader reads it.
+
+    The office turns the `.doc` into a `.docx` and the `.ppt` into a `.pptx`,
+    and then the reader that is already here reads the result. The words of
+    the document are the words of the document.
+    """
+    target = LEGACY_MODULES[path.suffix.lower()]
+    try:
+        importlib.import_module(target)
+    except ImportError as error:
+        raise OfficeError(f"a {path.suffix} needs the extra: {OFFICE_EXTRA}") from error
+    with tempfile.TemporaryDirectory(prefix="rag-agent-office-") as room:
+        try:
+            found = convert.run(path, target, Path(room))
+        except convert.ConversionError as error:
+            raise OfficeError(str(error)) from error
+        if target == "docx":
+            return _docx(found)
+        return _pptx(found)
+
+
 def read(suffix: str, path: Path) -> str:
     """The words of an office document of the given suffix."""
     if suffix in (".docx", ".docm"):
         return _docx(path)
+    if suffix == ".doc":
+        return _legacy(path)
     if suffix in (".xlsx", ".xlsm"):
         return _xlsx(path)
     if suffix == ".xls":
         return _xls(path)
     if suffix == ".pptx":
         return _pptx(path)
+    if suffix == ".ppt":
+        return _legacy(path)
     raise OfficeError(f"the suffix '{suffix}' is not an office document")

@@ -1169,34 +1169,43 @@ multipart 的解法、上传目录、名字的清理）、`page.py`（固定宽�
    excel 的表名 → `## 表名`，行 → markdown 表格；ppt 的页标题 → `## 标题`。
 4. `office.py` 抛自己的 `OfficeError`，`loader` 翻译成 `LoaderError`——两个模块
    谁也不认识谁。
-5. 老的二进制格式（`.doc`、`.ppt`）不读：报错，指路另存为 `.docx` / `.pptx`。
+5. **老格式（`.doc`、`.ppt`）由 office 来读**：没有可靠的纯 Python 读取器，但
+   LibreOffice 读得了。`convert.py` 找 office（PATH 上，再是几个装它的地方），用
+   `--headless --convert-to` 转成 `.docx` / `.pptx`，再用自己的读取器读结果。
+6. **读不了的一份，不带走其余的**：`Indexer.add_paths` 收集读不动的文件，命令在最后
+   点名（文件名和原因）；只有全都没读进来时，命令才退 4。
 
 | 步 | 做什么 | 算做完 |
 | --- | --- | --- |
 | 26.1 `table.py` | 表格的形状：单元格里不能有竖线，表格要有表头 | `grid()` 与 `cell()` 有测试 |
 | 26.2 `office.py` | 三个读取器 + 老的 `.xls` | 抽出来的文本是 markdown 形状 |
-| 26.3 `loader.py` | 后缀表、csv、`LEGACY` 的指路 | 认识的种类都读得动，不认识的报错说文件名 |
+| 26.3 `loader.py` | 后缀表、csv | 认识的种类都读得动，不认识的报错说文件名 |
 | 26.4 extra 与锁 | `[office]`、`xlwt`（测试用）、CI 装全部 extra | `uv lock` 的差在提交里 |
-| 26.5 门 | 离线测试：库不在就跳过，坏文件要说人话 | 608 个测试通过，ruff、mypy 过 |
+| 26.5 `convert.py` | 找 office、转换、说清为什么没转成 | `.doc` 转成 `.docx` 之后读得动；没有 office 时报错说找过哪些地方 |
+| 26.6 坏文件不带走其余的 | `index.py` 收集失败，`cli.py` 点名 | 目录里有一份坏文件，其余照旧进索引 |
+| 26.7 门 | 离线测试：库不在就跳过，没有 office 就跳过，坏文件要说人话 | 613 个测试通过，ruff、mypy 过 |
 
-**验收**：一个 word、一个 sheet、一个 ppt 读出来是 markdown；`.doc` 报错并说
-`.docx`；缺 extra 时报错说装什么；坏文件报错带文件名。
+**验收**：一个 word、一个 sheet、一个 ppt 读出来是 markdown；`.doc` 经 office 转换之后
+读出来也是 markdown（机器上没有 office 时这个测试跳过）；缺 extra 时报错说装什么；
+坏文件报错带文件名；目录里有一份坏文件，其余的文件照旧进索引。
 
-**状态：已完成**（2026-12-24，608 个测试通过）。落地产物：`office.py`（新）、
-`table.py`（新）、`loader.py`、`pyproject.toml` 的 `[office]`、`.github/workflows/ci.yml`
-（CI 装全部 extra，这样读取器才有人管）、`tests/rag_agent/test_loader.py`、
+**状态：已完成**（2026-12-24，613 个测试通过）。落地产物：`office.py`（新）、
+`table.py`（新）、`convert.py`（新）、`loader.py`、`index.py`、`cli.py`、`words.py`、
+`pyproject.toml` 的 `[office]`、`.github/workflows/ci.yml`（CI 装全部 extra，这样
+读取器才有人管）、`tests/rag_agent/test_loader.py`、`tests/rag_agent/test_cli.py`、
 `DESIGN.md` §7.2。
 
 **实现的偏差**（记在这里）：
 
-1. **`.doc` 与 `.ppt` 不读**。没有可靠的纯 Python 读取器，与其读出半截垃圾，
-   不如明说"另存为 `.docx` / `.pptx`"。`.xls` 例外，xlrd 读得了，就读。
+1. **`.doc` 与 `.ppt` 由 office 读**。没有可靠的纯 Python 读取器，但 LibreOffice
+   读得了：代理找它、叫它、用自己的读取器读转出来的文件。保真度是 office 的——
+   `.doc` 里的表格在来回转换之后可能变成一行字，那是 office 的事。
 2. **公式按写的样子读**（`=SUM(A1:A9)`），不是缓存的值。缓存的值是上一次有人
    打开文件时的值，一个没有来由的数字不如一个写着来由的公式。
 3. **工作表有上限**：2000 行、100 列。一百万行的表是数据文件，不是文档。
-4. **目录里的老格式会被跳过，不报错**；点名给代理的老文件会报错并指路。目录是
-   "这一堆都是我的文档"，跳过读不了的是对的；点名是"我要这一份"，回一句
-   "读不了，怎么办"才是对的。
+4. **一份坏文件不再带走整个文件夹**（这是新改的行为）：以前读不动的文件会让整次
+   ingest 停下来，现在其余的文件照旧进索引，读不动的在最后被点名；全都没读进来
+   时命令才退 4。
 5. **pdf 的形状没有改**：还是逐页取文字，没有加页码的标题。页与页之间没有标题，
    切块器看不出页界——这是知道的缺口，不是忘了。
 

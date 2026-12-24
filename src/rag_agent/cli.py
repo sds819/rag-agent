@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rag_agent import compat, config, evaluate, fusion, index, loader, migrate, report, suites, words
+from rag_agent import compat, config, evaluate, fusion, index, migrate, report, suites, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
@@ -230,6 +230,8 @@ def _ingest(args: Any, language: str) -> int:
     # The `--also` collection keeps its own model for the same reason.
     models = _models(args.embedding) if args.embedding else _models_of_collection(args.db, primary)
     targets = [(primary, models)]
+    failures: list[tuple[str, str]] = []
+    """The documents that could not be read: said once, after every collection."""
     other = str(getattr(args, "also", "") or "").strip()
     if other:
         targets.append((other, _models_of_collection(args.db, other, args.embedding)))
@@ -250,10 +252,6 @@ def _ingest(args: Any, language: str) -> int:
         )
         try:
             pieces = indexer.add_paths(files)
-        except loader.LoaderError as error:
-            store.close()
-            print(words.text("cannot_read", language).format(what=str(error)))
-            return 4
         except StoreMismatchError as error:
             """The vectors of two models are not comparable: say so, do not crash."""
             store.close()
@@ -266,7 +264,11 @@ def _ingest(args: Any, language: str) -> int:
             return 6
         gone = index.prune(store, owners, keep=bool(getattr(args, "keep_missing", False)))
         store.close()
-        print(words.text("indexed", language).format(pieces=pieces, documents=len(files)))
+        if not failures:
+            """The documents that could not be read are the same in every collection."""
+            failures = indexer.failures
+        read = len(files) - len(indexer.failures)
+        print(words.text("indexed", language).format(pieces=pieces, documents=read))
         print(
             words.text("embedded", language).format(
                 embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
@@ -278,6 +280,13 @@ def _ingest(args: Any, language: str) -> int:
         if indexer.flagged:
             print(words.text("flagged", language).format(count=indexer.flagged))
         print(f"{words.text('collection', language)}: {name}")
+    if failures:
+        """The documents that were not read are said: one of them is not worth the rest."""
+        for path, reason in failures:
+            print(words.text("cannot_read", language).format(what=f"{path}: {reason}"))
+        print(words.text("not_read", language).format(count=len(failures)))
+        if len(files) == len(failures):
+            return 4
     return 0
 
 
