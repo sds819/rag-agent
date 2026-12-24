@@ -14,6 +14,13 @@ The words themselves are pypdf's own: it knows the width of every letter,
 so it knows where a space belongs. The coordinates only say where the words
 stand: which line they make, whether the line is a title, and whether the
 page starts a new paragraph.
+
+The pictures of the page are said too: a picture has no words, so the reader
+leaves a mark where it stands — otherwise the text that the picture belongs to
+is silently joined to the text that follows it. The letters of a chart are
+letters like any other: they are small and they stand alone, so they are
+read as what they are — the labels of the chart — and they do not become
+paragraphs of their own.
 """
 
 from __future__ import annotations
@@ -30,6 +37,12 @@ GAP = 1.4
 
 INDENT = 0.5
 """How much of a letter's size an indent must be to be an indent."""
+
+SMALL = 0.9
+"""How much smaller than the body the letters of a label must be to be a label."""
+
+SHORT = 0.3
+"""How much of the column a line must fall short of to be a label."""
 
 CJK = (
     (0x3000, 0x303F),
@@ -69,6 +82,8 @@ class _Line:
     text: str
     joined: str = ""
     """The same words without the spaces: to know whether two lines are one."""
+    mark: bool = False
+    """Whether the line is the mark of a picture, and not words."""
 
 
 @dataclass
@@ -76,6 +91,8 @@ class _Page:
     """A page of the document: its lines, in the order they are read."""
 
     lines: list[_Line] = field(default_factory=list)
+    number: int = 0
+    """The number of the page: a mark of a picture says where the picture is."""
 
 
 def _is_cjk(character: str) -> bool:
@@ -130,7 +147,62 @@ def _fragments(page: Any) -> list[_Fragment]:
     return found
 
 
-def _lines_of(page: Any) -> _Page:
+def _resources_of(page: Any) -> Any:
+    """The resources of a page: a page may inherit them from its parent."""
+    resources = page.get("/Resources")
+    parent = getattr(page, "parent", None)
+    while resources is None and parent is not None:
+        resources = parent.get("/Resources")
+        parent = getattr(parent, "parent", None)
+    return resources
+
+
+def _pictures(page: Any, reader: Any) -> list[tuple[float, float, float, float]]:
+    """The pictures of a page: where each one stands on the page.
+
+    A picture is a thing of the page, and a reader that says nothing about it
+    makes the text around it look as if the picture had never been there. The
+    place of a picture is in the content stream: the matrix that stands where
+    the picture is put, times the unit square of the picture.
+
+    Only the pictures that are pictures (an image of the resources) are found.
+    The lines and the curves of a drawing are not: a page of a book is full
+    of them — the letters themselves are often drawn as curves — so a drawing
+    is not a picture, and a chart drawn as curves cannot be told apart from
+    the page around it.
+    """
+    resources = _resources_of(page)
+    xobjects = resources.get("/XObject", {}) if resources else {}
+    names = {name for name, reference in (xobjects or {}).items() if reference.get_object().get("/Subtype") == "/Image"}
+    if not names:
+        return []
+
+    from pypdf.generic import ContentStream
+
+    try:
+        stream = ContentStream(page.get_contents(), reader)
+    except Exception:
+        return []
+
+    found: list[tuple[float, float, float, float]] = []
+    matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    stack: list[list[float]] = []
+    for operands, operator in stream.operations:
+        if operator == b"q":
+            stack.append(list(matrix))
+        elif operator == b"Q":
+            if stack:
+                matrix = stack.pop()
+        elif operator == b"cm":
+            matrix = _multiply([float(value) for value in operands], matrix)
+        elif operator == b"Do" and operands and operands[0] in names:
+            x, y = matrix[4], matrix[5]
+            width, height = abs(matrix[0]), abs(matrix[3])
+            found.append((x, y, x + width, y + height))
+    return found
+
+
+def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     """The lines of a page: the words that stand on one height.
 
     The words are pypdf's own when its lines and ours are the same lines:
@@ -164,7 +236,19 @@ def _lines_of(page: Any) -> _Page:
         for line, words in zip(lines, theirs, strict=False):
             if line.joined == words.replace(" ", ""):
                 line.text = words.strip()
-    return _Page(lines)
+
+    for _, _, _, top in _pictures(page, reader):
+        lines.append(
+            _Line(
+                x=0.0,
+                y=top,
+                size=0.0,
+                text=f"[image (page {number})]",
+                mark=True,
+            )
+        )
+    lines.sort(key=lambda line: line.y, reverse=True)
+    return _Page(lines, number)
 
 
 def _body_size(pages: list[_Page]) -> float:
@@ -178,6 +262,8 @@ def _body_size(pages: list[_Page]) -> float:
     counted: dict[float, int] = {}
     for page in pages:
         for line in page.lines:
+            if line.mark:
+                continue
             counted[round(line.size, 1)] = counted.get(round(line.size, 1), 0) + 1
     if not counted:
         return 0.0
@@ -189,7 +275,7 @@ def _left_of(lines: list[_Line], body: float) -> float:
     """Where the body of the page begins: the place most of its lines begin."""
     places: dict[float, int] = {}
     for line in lines:
-        if line.size <= body * TITLE:
+        if not line.mark and line.size <= body * TITLE:
             places[round(line.x, 1)] = places.get(round(line.x, 1), 0) + 1
     if not places:
         return 0.0
@@ -200,7 +286,7 @@ def _gap_of(pages: list[_Page], body: float) -> float:
     """The distance between two lines of the body: the one that happens most."""
     gaps: list[float] = []
     for page in pages:
-        heights = [line.y for line in page.lines if line.size <= body * TITLE]
+        heights = [line.y for line in page.lines if not line.mark and line.size <= body * TITLE]
         for before, after in zip(heights, heights[1:], strict=False):
             gap = before - after
             if 0 < gap < 200:
@@ -214,10 +300,43 @@ def _gap_of(pages: list[_Page], body: float) -> float:
 def _levels(pages: list[_Page], body: float) -> dict[float, int]:
     """The level of every size of title: the biggest title is the first."""
     sizes = sorted(
-        {round(line.size, 1) for page in pages for line in page.lines if line.size > body * TITLE},
+        {round(line.size, 1) for page in pages for line in page.lines if not line.mark and line.size > body * TITLE},
         reverse=True,
     )
     return {size: min(level + 1, 6) for level, size in enumerate(sizes)}
+
+
+def _width_of(line: _Line) -> float:
+    """How wide the words of a line stand: the letters of the CJK are wide.
+
+    The reader does not know the width of a font, but it knows that a letter
+    of the CJK is as wide as it is tall, and that a letter of the alphabet is
+    about half as wide. That is enough to tell a line of the body from a
+    label standing alone.
+    """
+    ems = sum(1.0 if _is_cjk(character) else 0.5 for character in line.text)
+    return ems * line.size
+
+
+def _column_of(lines: list[_Line], body: float) -> float:
+    """How wide the column of the body is: the widest line of the body."""
+    widths = [_width_of(line) for line in lines if not line.mark and abs(line.size - body) < 0.05]
+    return max(widths) if widths else 0.0
+
+
+def _is_label(line: _Line, body: float, column: float) -> bool:
+    """Whether the line is a label: the letters of a chart, a caption.
+
+    A label has smaller letters than the body and stands alone: it is not a
+    paragraph of the text. It is read as what it is, and it does not become a
+    paragraph of its own — a paragraph of "120" is a piece that says nothing
+    and can still be found by a search.
+    """
+    if not body or not column:
+        return False
+    if line.size >= body * SMALL:
+        return False
+    return _width_of(line) < column * SHORT
 
 
 def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, int]) -> str:
@@ -227,6 +346,8 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
     previous: _Line | None = None
     title_size = 0.0
     after_title = False
+    waiting: list[str] = []
+    """The marks of the pictures that have no paragraph to ride with yet."""
 
     def close() -> None:
         nonlocal paragraph
@@ -238,8 +359,17 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
         if not page.lines:
             continue
         left = _left_of(page.lines, body)
+        column = _column_of(page.lines, body)
         first = True
         for line in page.lines:
+            if line.mark:
+                # A picture has no words: the reader says where it is, and the
+                # mark rides with the words the picture belongs to.
+                if paragraph:
+                    paragraph = _join(paragraph, line.text)
+                else:
+                    waiting.append(line.text)
+                continue
             if line.size > body * TITLE:
                 close()
                 size = round(line.size, 1)
@@ -257,6 +387,16 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 continue
 
             after_title = False
+            if not paragraph and waiting:
+                paragraph = _join("", " ".join(waiting))
+                waiting.clear()
+            if _is_label(line, body, column):
+                # The label of a chart, a caption, a footnote: it belongs to
+                # the words around it.
+                paragraph = _join(paragraph, line.text)
+                previous = line
+                first = False
+                continue
             if first:
                 # The first line of a page: the page before it may have cut
                 # the paragraph in half, and the page starts a new one only
@@ -272,6 +412,13 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
             previous = line
             first = False
 
+    if waiting:
+        if paragraph:
+            paragraph = _join(paragraph, " ".join(waiting))
+        elif blocks:
+            blocks[-1] = _join(blocks[-1], " ".join(waiting))
+        else:
+            blocks.append(" ".join(waiting))
     close()
     return "\n\n".join(blocks)
 
@@ -290,7 +437,7 @@ def read(path: Path | str) -> str:
     path = Path(path)
     try:
         reader = PdfReader(str(path))
-        pages = [_lines_of(page) for page in reader.pages]
+        pages = [_lines_of(page, number, reader) for number, page in enumerate(reader.pages, start=1)]
     except Exception as error:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 

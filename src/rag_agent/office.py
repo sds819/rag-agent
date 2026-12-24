@@ -17,8 +17,10 @@ import datetime
 import importlib
 import re
 import tempfile
+import zipfile
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 from rag_agent import convert, table
 
@@ -39,6 +41,27 @@ HEADING = re.compile(r"^(?:heading|标题|見出し)\s*(\d+)$", re.IGNORECASE)
 
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 """The namespace of the xml of a word document."""
+
+DRAWING_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+"""The namespace of the drawing of the office."""
+
+CHART_URI = "http://schemas.openxmlformats.org/drawingml/2006/chart"
+"""The drawing of a chart."""
+
+PICTURE_URI = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+"""The drawing of a picture."""
+
+SHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+"""The namespace of the xml of a sheet."""
+
+REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+"""The namespace of the id of a relationship."""
+
+IMAGE = "[image]"
+"""The mark of a picture: it has no words, and the reader says where it is."""
+
+CHART = "[chart]"
+"""The mark of a chart: its numbers are read as the words of the page."""
 
 
 class OfficeError(RuntimeError):
@@ -74,16 +97,69 @@ def _listed(paragraph: Any) -> bool:
     return style_id.startswith("List")
 
 
+def _marks_of(paragraph: Any) -> list[str]:
+    """The marks of the things of a paragraph that have no words.
+
+    A picture and a chart are not words: the reader says that they are there,
+    because a document that leaves them out looks as if they had never been
+    in it. The mark of a chart is the mark of a picture — what is inside it
+    is not read.
+    """
+    found: list[str] = []
+    element = getattr(paragraph, "_p", None)
+    if element is None:
+        return found
+    for drawing in element.findall(f".//{DRAWING_NS}graphicData"):
+        uri = drawing.get("uri", "")
+        if uri == CHART_URI:
+            found.append(CHART)
+        elif uri == PICTURE_URI:
+            found.append(IMAGE)
+    if element.findall(f".//{WORD_NS}pict"):
+        found.append(IMAGE)
+    return found
+
+
+def _plain(part: str) -> bool:
+    """Whether the part is a paragraph of words, and not a table or a title."""
+    return bool(part.strip()) and not part.startswith("#") and "|" not in part
+
+
+def _fold(parts: list[str]) -> list[str]:
+    """The mark of a picture rides with the words it belongs to.
+
+    A mark that stands alone is a piece of its own: it says "there is a
+    picture here" and nothing else, and a search can find it on its own. It
+    is better that the words near it carry it.
+    """
+    folded: list[str] = []
+    for part in parts:
+        if part in (IMAGE, CHART):
+            if folded and _plain(folded[-1]):
+                folded[-1] = f"{folded[-1]} {part}"
+                continue
+            folded.append(part)
+            continue
+        if folded and folded[-1] in (IMAGE, CHART) and _plain(part):
+            folded[-1] = f"{folded[-1]} {part}"
+            continue
+        folded.append(part)
+    return folded
+
+
 def _paragraph(paragraph: Any) -> str:
     """One paragraph of a word document, as the words of a markdown file."""
     text = str(paragraph.text or "").strip()
-    if not text:
+    marks = _marks_of(paragraph)
+    if not text and not marks:
         return ""
     level = _level(paragraph.style)
-    if level:
-        return f"{'#' * min(level, 6)} {text}"
-    if _listed(paragraph):
-        return f"- {text}"
+    if text and level:
+        text = f"{'#' * min(level, 6)} {text}"
+    elif text and _listed(paragraph):
+        text = f"- {text}"
+    if marks:
+        text = f"{text} {' '.join(marks)}".strip()
     return text
 
 
@@ -134,7 +210,58 @@ def _docx(path: Path) -> str:
                 parts.append(table.grid(_rows_of_table(Table(child, document))))
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
-    return "\n\n".join(part for part in parts if part)
+    return "\n\n".join(part for part in _fold(parts) if part)
+
+
+def _charts_of(path: Path) -> dict[str, int]:
+    """The charts of every sheet of a book, by the name of the sheet.
+
+    A chart of a sheet is a part of the file of its own, and the sheet says
+    which drawing it has. The sheets are read the way they are read — in
+    pieces, so that a sheet of a million rows does not take all the memory —
+    and the charts are looked for in the small parts of the file that say
+    what is drawn where.
+    """
+    sheets: dict[str, int] = {}
+    try:
+        with zipfile.ZipFile(path) as room:
+            names = set(room.namelist())
+            book = ElementTree.fromstring(room.read("xl/workbook.xml"))
+            rels = _relationships(room, "xl/_rels/workbook.xml.rels")
+            for sheet in book.iter(f"{{{SHEET_NS}}}sheet"):
+                name = sheet.get("name", "")
+                target = rels.get(sheet.get(f"{{{REL_NS}}}id", ""), "")
+                part = "xl/" + target.lstrip("/").removeprefix("xl/")
+                sheets[name] = _charts_of_sheet(room, names, part)
+    except Exception:
+        return {}
+    return sheets
+
+
+def _relationships(room: zipfile.ZipFile, part: str) -> dict[str, str]:
+    """The relationships of a part of the file: what every id points at."""
+    if part not in room.namelist():
+        return {}
+    root = ElementTree.fromstring(room.read(part))
+    return {relation.get("Id", ""): relation.get("Target", "") for relation in root if relation.get("Id")}
+
+
+def _charts_of_sheet(room: zipfile.ZipFile, names: set[str], part: str) -> int:
+    """How many charts are drawn on a sheet of the book."""
+    folder, _, name = part.rpartition("/")
+    relations = _relationships(room, f"{folder}/_rels/{name}.rels")
+    found = 0
+    for target in relations.values():
+        if "/drawings/" not in target:
+            continue
+        drawing = "xl/" + target.lstrip("/").removeprefix("xl/")
+        drawing_folder, _, drawing_name = drawing.rpartition("/")
+        for image in _relationships(room, f"{drawing_folder}/_rels/{drawing_name}.rels").values():
+            if "/charts/" in image:
+                part = "xl/" + image.lstrip("/").removeprefix("xl/")
+                if part in names:
+                    found += 1
+    return found
 
 
 def _xlsx(path: Path) -> str:
@@ -152,6 +279,7 @@ def _xlsx(path: Path) -> str:
         book = load_workbook(str(path), read_only=True, data_only=False)
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable xlsx: {error}") from error
+    charts = _charts_of(path)
     parts: list[str] = []
     try:
         for sheet in book.worksheets:
@@ -165,6 +293,8 @@ def _xlsx(path: Path) -> str:
                     rows.append(cells)
             if rows:
                 parts.append(table.grid(rows))
+            for _ in range(charts.get(sheet.title, 0)):
+                parts.append(CHART)
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable xlsx: {error}") from error
     finally:
@@ -227,6 +357,12 @@ def _pptx(path: Path) -> str:
             if getattr(shape, "has_table", False):
                 parts.append(table.grid(_rows_of_table(shape.table)))
                 continue
+            if getattr(shape, "has_chart", False):
+                parts.append(f"- {CHART}")
+                continue
+            if _is_picture(shape):
+                parts.append(f"- {IMAGE}")
+                continue
             if not getattr(shape, "has_text_frame", False):
                 continue
             for paragraph in shape.text_frame.paragraphs:
@@ -237,6 +373,18 @@ def _pptx(path: Path) -> str:
         if notes:
             parts.append(f"### notes\n\n{notes}")
     return "\n\n".join(part for part in parts if part)
+
+
+def _is_picture(shape: Any) -> bool:
+    """Whether the shape of a slide is a picture."""
+    try:
+        from pptx.enum.shapes import MSO_SHAPE_TYPE
+    except ImportError:
+        return False
+    try:
+        return bool(shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    except (AttributeError, ValueError):
+        return False
 
 
 def _notes(slide: Any) -> str:

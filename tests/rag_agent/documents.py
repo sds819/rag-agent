@@ -49,30 +49,49 @@ def pdf_bytes(pages: list[str]) -> bytes:
     return out
 
 
-def pdf_placed(pages: list[list[tuple[float, float, float, str]]]) -> bytes:
+def pdf_placed(
+    pages: list[list[tuple[float, float, float, str]]],
+    pictures: list[tuple[int, float, float, float, float]] = (),
+) -> bytes:
     """A pdf whose lines stand where the test puts them.
 
     A line is a place (x, y), a size of the letters and the words. The place
     is what the reader uses: an indented line starts a paragraph, and bigger
     letters are a title.
+
+    A picture is a page, a place (x, y) and a size (width, height): it is a
+    thing of the page without words, and the reader has to say where it is.
     """
     objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
     kids = " ".join(f"{3 + number * 2} 0 R" for number in range(len(pages)))
     objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode())
     font = 3 + len(pages) * 2
+    first_picture = font + 1
     for number, lines in enumerate(pages):
         page = 3 + number * 2
         content = page + 1
+        of_page = [p for p in pictures if p[0] == number]
+        xobjects = " ".join(f"/Im{index} {first_picture + index} 0 R" for index, picture in enumerate(of_page))
+        resources = f"/Font << /F1 {font} 0 R >>"
+        if xobjects:
+            resources += f" /XObject << {xobjects} >>"
         objects.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 700] /Contents {content} 0 R "
-            f"/Resources << /Font << /F1 {font} 0 R >> >> >>".encode()
+            f"/Resources << {resources} >> >>".encode()
         )
         stream = ""
         for x, y, size, words in lines:
             stream += f"BT /F1 {size} Tf 1 0 0 1 {x} {y} Tm ({words}) Tj ET\n"
+        for index, (_, x, y, width, height) in enumerate(of_page):
+            stream += f"q {width} 0 0 {height} {x} {y} cm /Im{index} Do Q\n"
         raw = stream.encode()
         objects.append(b"<< /Length " + str(len(raw)).encode() + b" >>\nstream\n" + raw + b"\nendstream")
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    for _ in pictures:
+        objects.append(
+            b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray "
+            b"/BitsPerComponent 8 /Length 1 >>\nstream\n\x00\nendstream"
+        )
 
     out = b"%PDF-1.4\n"
     offsets: list[int] = []
@@ -86,6 +105,15 @@ def pdf_placed(pages: list[list[tuple[float, float, float, str]]]) -> bytes:
         out += f"{offset:010d} 00000 n \n".encode()
     out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
     return out
+
+
+def picture_bytes() -> bytes:
+    """A picture of one pixel: the smallest picture that is a picture."""
+    import base64
+
+    return base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+    )
 
 
 def word_bytes(title: str, words: str) -> bytes:

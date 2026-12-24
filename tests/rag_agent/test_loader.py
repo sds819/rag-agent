@@ -9,7 +9,14 @@ import pytest
 
 from rag_agent import convert, loader
 
-from .documents import pdf_bytes
+from .documents import pdf_bytes, picture_bytes
+
+
+def picture_path(tmp_path):
+    """A picture on the disk: the tests write their own documents."""
+    path = tmp_path / "a.png"
+    path.write_bytes(picture_bytes())
+    return path
 
 
 def _has(name: str) -> bool:
@@ -251,6 +258,67 @@ def test_a_sheet_of_the_old_format_is_read_the_same_way(tmp_path):
     assert "## Data" in text
     assert "| a | b |" in text
     assert "| 1 | 2 |" in text
+
+
+@office_readers
+def test_a_picture_of_a_word_document_is_marked(tmp_path):
+    """A picture has no words: the reader says that it is there."""
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("Before the picture.")
+    document.add_picture(str(picture_path(tmp_path)))
+    document.add_paragraph("After the picture.")
+    path = tmp_path / "a.docx"
+    document.save(str(path))
+
+    text = loader.read(path)
+
+    assert "[image]" in text
+    assert "Before the picture." in text
+    assert "After the picture." in text
+
+
+@office_readers
+def test_a_picture_of_a_slide_is_marked(tmp_path):
+    """A slide with a picture says that the picture is there."""
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    slide.shapes.title.text = "The slide"
+    slide.shapes.add_picture(str(picture_path(tmp_path)), Inches(1), Inches(2), width=Inches(1))
+    path = tmp_path / "a.pptx"
+    show.save(str(path))
+
+    text = loader.read(path)
+
+    assert "[image]" in text
+    assert "## The slide" in text
+
+
+@office_readers
+def test_a_chart_of_a_sheet_is_marked(tmp_path):
+    """A chart of a sheet is a thing of the sheet: the reader says so."""
+    import openpyxl
+    from openpyxl.chart import BarChart, Reference
+
+    book = openpyxl.Workbook()
+    sheet = book.active
+    sheet.title = "Data"
+    sheet.append(["a", "b"])
+    sheet.append([1, 2])
+    chart = BarChart()
+    chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=2))
+    sheet.add_chart(chart, "D2")
+    path = tmp_path / "a.xlsx"
+    book.save(str(path))
+
+    text = loader.read(path)
+
+    assert "[chart]" in text
+    assert "| a | b |" in text
 
 
 @office_readers

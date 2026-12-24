@@ -121,6 +121,56 @@ def test_a_page_of_a_pdf_that_has_no_words_is_skipped(tmp_path):
     assert loader.read(path) == "The words of the page."
 
 
+def test_a_picture_of_a_page_is_marked_where_it_stands(tmp_path):
+    """A picture has no words: the reader says that it is there."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [(70, 600, 20, "The words of the page.")],
+                [(70, 600, 20, "The words of the second page.")],
+            ],
+            pictures=[(1, 100, 300, 200, 150)],
+        )
+    )
+
+    text = loader.read(path)
+
+    assert "[image (page 2)]" in text
+    assert text.index("The words of the page.") < text.index("[image (page 2)]")
+
+
+def test_a_page_of_a_picture_alone_says_where_the_picture_is(tmp_path):
+    """A page of a picture and of nothing else still says where it is."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    assert loader.read(path) == "[image (page 1)]"
+
+
+def test_the_letters_of_a_chart_are_not_paragraphs_of_their_own(tmp_path):
+    """The labels of a chart are read as labels, not as pieces of their own."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 600, 20, "The words of the page, the first line."),
+                (150, 560, 12, "120"),
+                (150, 540, 12, "90"),
+                (150, 520, 12, "60"),
+                (70, 480, 20, "The words of the page, the second line."),
+                (70, 460, 20, "The words of the page, the third line."),
+                (70, 440, 20, "The words of the page, the fourth line."),
+            ]
+        )
+    )
+
+    text = loader.read(path)
+
+    assert text.count("\n\n") == 1
+    assert "120 90 60" in text
+
+
 def test_a_pdf_that_is_not_a_pdf_says_its_name(tmp_path):
     """A file that will not open is named: the user knows which one."""
     path = tmp_path / "a.pdf"

@@ -403,6 +403,11 @@ that a page break cut in half goes on on the next page. So the pieces of a pdf
 begin at the head of a paragraph and carry the title of the chapter they came
 from.
 
+A picture has no words, and the agent cannot read what is inside it — but it
+says that it is there, and where: `[image (page 12)]` for a pdf, `[image]` and
+`[chart]` for the documents of the office. The letters of a chart are labels,
+not paragraphs: they do not become pieces of their own.
+
 ## The knobs
 
 The numbers of the search are worth turning, and worth remembering.

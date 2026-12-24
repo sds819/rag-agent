@@ -62,6 +62,19 @@ change.
   came from — before, they began in the middle of a sentence and had no title
   at all. Two real books were the proof: 《段永平传》 gives 44 headings and
   its pdf has 44 bookmarks, 《投资的本质》 gives 69 and its pdf has 71.
+- **A picture is marked where it stands.** The agent has no eyes: it cannot read
+  what is inside a picture, but it can say that there is one. A picture of a
+  pdf is found in the resources of the page and placed by the matrix of the
+  content stream, so the mark stands where the picture stands:
+  `[image (page 12)]`. A picture of a word document, of a slide or a chart of
+  a sheet is marked too: `[image]`, `[chart]`. The mark rides with the words
+  next to it — a piece that says nothing but "there is a picture here" is a
+  piece a search can find and that says nothing.
+- **The letters of a chart are labels, not paragraphs.** The labels of a chart
+  are small and stand alone, so they are read as labels and they do not become
+  paragraphs of their own: a piece that holds a bare "120" is nothing at all,
+  and a search can still find it. In the two real books, three superscript
+  lines that stood alone are now back in the paragraph they belong to.
 
 ## 0.9.3 — the page of the documents is three columns from the start
 
