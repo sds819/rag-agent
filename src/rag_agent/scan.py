@@ -15,6 +15,10 @@ of the machine that reads the words of a picture, the extra that brings the
 rasterizer of a page, and the role of the registry of the model that sees. A
 road whose tools are not there is said so — a page that was not read is
 named, and never dropped without a word.
+
+A scan that the program did read is a page of the document like any other,
+and it is named as one that may be wrong: the words of a scan come from a
+picture, and a picture is read by guessing.
 """
 
 from __future__ import annotations
@@ -30,6 +34,9 @@ SCAN = "scan"
 PICTURE = "picture"
 """The road of a figure: the model that sees reads it."""
 
+READ = "read"
+"""The road of a scan that was read: the words came from the OCR program."""
+
 WORDS = 40
 """How few words a page may have and still be a page of words."""
 
@@ -39,7 +46,7 @@ COVER = 0.6
 FIGURE = 0.1
 """How much of a page a picture must cover to be a figure worth seeing."""
 
-OCR = "tesseract"
+PROGRAM = "tesseract"
 """The program of the machine that reads the words of a picture."""
 
 EXTRA = "pip install 'rag-agent-lite[scan]'"
@@ -47,6 +54,18 @@ EXTRA = "pip install 'rag-agent-lite[scan]'"
 
 VISION = "vision"
 """The role of the registry of the model that sees a picture."""
+
+NO_PROGRAM = "no_program"
+"""The OCR program is not on the machine."""
+
+NO_EXTRA = "no_extra"
+"""The rasterizer of a page is not installed."""
+
+NO_ANSWER = "no_answer"
+"""The OCR program did not answer."""
+
+NO_WORDS = "no_words"
+"""The OCR program found no words in the page."""
 
 
 @dataclass(frozen=True)
@@ -71,7 +90,8 @@ class Road:
 
 ROADS: dict[str, Road] = {
     TEXT: Road(TEXT, "words"),
-    SCAN: Road(SCAN, "ocr", program=OCR, extra=EXTRA),
+    SCAN: Road(SCAN, "ocr", program=PROGRAM, extra=EXTRA),
+    READ: Road(READ, "ocr", program=PROGRAM, extra=EXTRA),
     PICTURE: Road(PICTURE, "vision", role=VISION),
 }
 """The road of every kind of page."""

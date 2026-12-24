@@ -319,8 +319,10 @@ rag-agent config set collection blue      # 切换：一个设置，旧集合一
 
 读进来的文档有 markdown、文本、rst、html、csv，还有 office 的文档（word、
 excel、ppt）；pdf 要额外的 `pip install 'rag-agent-lite[pdf]'`，office 要额外的
-`pip install 'rag-agent-lite[office]'`；不认识的文件类型会报错并说出文件名，
-绝不会一声不响地跳过。
+`pip install 'rag-agent-lite[office]'`，扫描件要额外的
+`pip install 'rag-agent-lite[scan]'`（把页面画成图）和机器上的 OCR 程序
+`tesseract`（跟 LibreOffice 一样，是程序而不是依赖）；不认识的文件类型会报错并
+说出文件名，绝不会一声不响地跳过。
 
 office 的老格式（`.doc`、`.ppt`）由 LibreOffice 来读：代理找到它，请它写成新格式，
 自己读结果。读不进来的文件不会把整个文件夹带走——它在最后被点名，并说清原因。
@@ -333,10 +335,14 @@ pdf 是按**版面**读的：字站在页面上说它站的位置，代理据此
 地方：pdf 是 `[image (page 12)]`，office 的文档是 `[image]` 和 `[chart]`。图表上
 的数字是标签，不是段落——它们不会变成一块一块只有"120"的资料。
 
-每一页先判一次再走一条路：**扫描件**（几乎没有词，而且图盖住了整页）归 OCR 程序
-`tesseract` 和栅格化的 extra `rag-agent-lite[scan]`，词页里的**图**归注册表里的
-`vision` 角色。读法还没写，所以读不动的那几页会**说出来**：哪几页是扫描件，读它
-要靠哪个工具——不说就等于悄悄丢了几页。
+每一页先判一次再走一条路：**扫描件**（几乎没有词，而且图盖住了整页）归 OCR 程序，
+词页里的**图**归注册表里的 `vision` 角色。
+
+扫描件是读得出来的：页面先被画成图（extra `rag-agent-lite[scan]` 带来栅格化器），
+机器上的 OCR 程序 `tesseract` 读这张图，说出每个词站在哪里——于是扫描件的词走的是
+和词页一样的读法，段落和标题照样出来。图归能看图的模型读，而那个模型注册表里还
+没有；所以读不动的那几页会**说出来**：哪几页是扫描件，读它要靠哪个工具——不说就
+等于悄悄丢了几页。
 
 ## 旋钮
 

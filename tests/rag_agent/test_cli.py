@@ -12,6 +12,7 @@ from rag_agent import cli, config, evaluate
 from rag_agent.store import Store
 from tests.rag_agent.documents import pdf_bytes, pdf_placed, word_bytes
 from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker
+from tests.rag_agent.programs import on_the_path, program, table
 
 GOLDEN = Path(__file__).resolve().parents[2] / "eval" / "golden.yaml"
 """The golden set of the repository: the questions the agent is measured on."""
@@ -692,6 +693,28 @@ def test_the_pages_that_were_not_read_are_said_in_the_language_of_the_user(tmp_p
 
     out = capsys.readouterr().out
     assert "扫描件" in out
+
+
+def test_the_pages_that_the_ocr_program_read_are_said(tmp_path, monkeypatch, capsys):
+    """A scan that the program read is a page: it is said that it may be wrong."""
+    pytest.importorskip("pypdf")
+    pytest.importorskip("pymupdf")
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.pdf").write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "read by the OCR program" in out
+    assert "not read: 0 pages" not in out
 
 
 def test_when_every_document_fails_the_command_says_so(tmp_path, monkeypatch, capsys):

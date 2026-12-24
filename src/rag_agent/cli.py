@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rag_agent import compat, config, document, evaluate, fusion, index, migrate, report, suites, words
+from rag_agent import compat, config, document, evaluate, fusion, index, migrate, report, scan, suites, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
@@ -294,11 +294,18 @@ def _ingest(args: Any, language: str) -> int:
             return 4
     if notices:
         """The pages that were not read are said: a page of a scan has no words."""
-        pages = 0
-        for path, notice in notices:
-            print(f"{path}: {document.notice_words(notice, language)}")
-            pages += len(notice.pages)
-        print(words.text("pages_not_read", language).format(count=pages))
+        unread = [(path, notice) for path, notice in notices if notice.kind != scan.READ]
+        guessed = [(path, notice) for path, notice in notices if notice.kind == scan.READ]
+        if unread:
+            pages = 0
+            for path, notice in unread:
+                print(f"{path}: {document.notice_words(notice, language)}")
+                pages += len(notice.pages)
+            print(words.text("pages_not_read", language).format(count=pages))
+        if guessed:
+            """The pages that were read by guessing are said too."""
+            for path, notice in guessed:
+                print(f"{path}: {document.notice_words(notice, language)}")
     return 0
 
 

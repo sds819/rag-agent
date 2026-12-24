@@ -25,8 +25,10 @@ paragraphs of their own.
 Every page is judged before it is read: a page with almost no words and a
 picture that covers it is a scan, and a scan goes to the reader of scans
 (`scan.py` says which road a page takes). The words of a scan are inside the
-picture, so the reader cannot give them — the page is named in the notices
-of the document instead.
+picture, so the OCR program is asked for them: the page is drawn, the
+program reads the drawing, and the words go through the reader of this file
+like the words of any other page. A scan that the program cannot read keeps
+its mark, and the page is named in the notices of the document instead.
 """
 
 from __future__ import annotations
@@ -35,7 +37,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from rag_agent import document, scan
+from rag_agent import document, ocr, scan
 
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
@@ -103,6 +105,8 @@ class _Page:
     """The number of the page: a mark of a picture says where the picture is."""
     kind: str = scan.TEXT
     """The road the page takes: the words, the OCR program, or the model that sees."""
+    reason: str = ""
+    """Why the page was not read, when the reader knows."""
 
 
 def _is_cjk(character: str) -> bool:
@@ -295,6 +299,72 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     return _Page(lines, number, kind)
 
 
+def _line_of(line: ocr.Line) -> _Line:
+    """A line of the OCR program, as a line of the page.
+
+    The words are joined the way the words of a page are joined: no space
+    between the letters of the CJK, a space between the words.
+    """
+    text = ""
+    for word in line.text.split(" "):
+        text = _join(text, word)
+    return _Line(
+        x=line.x,
+        y=line.y,
+        size=line.size,
+        text=text,
+        joined=text.replace(" ", ""),
+    )
+
+
+def _scans_of(pages: list[_Page], path: Path) -> None:
+    """The scans are read by the OCR program, when it is there.
+
+    A scan that the program reads is a page of the document like any other:
+    its words go through the same reader, so the titles and the paragraphs
+    come out as they do in a page of words. A scan that the program cannot
+    read keeps its mark, and the reason is said — the tools that are missing,
+    or what the program said.
+    """
+    for page in pages:
+        if page.kind != scan.SCAN:
+            continue
+        try:
+            found = ocr.read(path, page.number)
+        except ocr.OcrError as error:
+            page.reason = error.reason
+            continue
+        if not found:
+            page.reason = scan.NO_WORDS
+            continue
+        page.lines = [_line_of(line) for line in found]
+        page.kind = scan.READ
+
+
+def _normalize(pages: list[_Page], body: float) -> None:
+    """The pages of the OCR program are put in the units of the document.
+
+    The program measures the letters by their ink, and the ink is a guess.
+    The body of the document says how big the letters are there, and every
+    page the program read is scaled by the difference: the reader tells a
+    title from a line of the body by their size, and the sizes of the two
+    have to mean the same thing.
+    """
+    for page in pages:
+        if page.kind != scan.READ:
+            continue
+        own = _body_size([page])
+        if not own or not body:
+            continue
+        factor = body / own
+        bottom = min(line.y for line in page.lines)
+        left = min(line.x for line in page.lines)
+        for line in page.lines:
+            line.size *= factor
+            line.y = bottom + (line.y - bottom) * factor
+            line.x = left + (line.x - left) * factor
+
+
 def _body_size(pages: list[_Page]) -> float:
     """The size of the body of the document: the size most of the lines are.
 
@@ -468,24 +538,33 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
 
 
 def _notices_of(pages: list[_Page]) -> list[document.Notice]:
-    """What could not be read: the pages that are scans, and the figures.
+    """What was not read, and what was read by guessing.
 
-    A scan page has no words to give — the words are inside the picture — and
-    a figure is not read by a reader of words. Both are named: the pages they
-    stand on, and the road they should have taken.
+    A scan page that the OCR program could not read has no words to give —
+    the words are inside the picture — and a figure is not read by a reader
+    of words. A scan that the program did read is named too: it was read,
+    but the words of it come from a picture.
+
+    Every one of them is named: the pages they stand on, the road they
+    should have taken, and the reason when there is one.
     """
     found: dict[str, list[int]] = {}
+    reasons: dict[str, str] = {}
     for page in pages:
-        if page.kind != scan.TEXT:
-            found.setdefault(page.kind, []).append(page.number)
-    return [document.Notice(kind, pages) for kind, pages in found.items()]
+        if page.kind == scan.TEXT:
+            continue
+        found.setdefault(page.kind, []).append(page.number)
+        if page.reason and page.kind not in reasons:
+            reasons[page.kind] = page.reason
+    return [document.Notice(kind, pages, reasons.get(kind, "")) for kind, pages in found.items()]
 
 
 def read(path: Path | str) -> document.Document:
     """The words of a pdf, as markdown: its titles and its paragraphs.
 
     The reader of a pdf is not always installed: the extra
-    `rag-agent-lite[pdf]` brings it, and the error says so. The notices of
+    `rag-agent-lite[pdf]` brings it, and the error says so. The scans of the
+    document are read by the OCR program when it is there, and the notices of
     the document say what could not be read of it.
     """
     try:
@@ -500,6 +579,8 @@ def read(path: Path | str) -> document.Document:
     except Exception as error:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 
-    body = _body_size(pages)
+    _scans_of(pages, path)
+    body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _body_size(pages)
+    _normalize(pages, body)
     text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
     return document.Document(text, _notices_of(pages))

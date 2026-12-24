@@ -12,7 +12,10 @@ need the office itself — LibreOffice — which the agent looks for, and names
 when it is not there.
 
 What a reader cannot read is said too: a document comes back with its words
-and with the notices of what was not read of it.
+and with the notices of what was not read of it. The scan of a pdf is read by
+the OCR program of the machine (`ocr.py`): it needs the extra
+`rag-agent-lite[scan]` and the program `tesseract`, and the notice says which
+of the two is missing.
 """
 
 from __future__ import annotations

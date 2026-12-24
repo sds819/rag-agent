@@ -21,6 +21,7 @@ from rag_agent.store import Store
 
 from .documents import pdf_placed
 from .fakes import FakeEmbedder
+from .programs import on_the_path, program, table
 
 BOUNDARY = "----rag-agent-boundary"
 
@@ -170,6 +171,20 @@ def test_a_scan_that_was_not_read_is_said_on_the_page(served, tmp_path):
     page = _post(address, "the-token", "/documents", fields={"path": str(path)})
     assert "scan pages: 1" in page
     assert "tesseract" in page
+
+
+def test_a_scan_that_the_ocr_program_read_is_said_on_the_page(served, tmp_path, monkeypatch):
+    """A scan that the program read is a page: the page says that it may be wrong."""
+    pytest.importorskip("pypdf")
+    pytest.importorskip("pymupdf")
+    _, address = served
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    assert "read by the OCR program" in page
+    assert "the words of the scan" in page
 
 
 def test_a_path_that_is_not_there_is_not_invented(served, tmp_path):

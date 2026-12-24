@@ -3,6 +3,34 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.11.1 — the words of a picture
+
+A scan is a picture of a page, and the OCR program reads pictures — so the page
+is drawn first. The road of the scan, which 0.11.0 only named, now has a
+reader.
+
+- **The page is drawn, and the drawing is read.** `ocr.py` rasterizes the page
+  with pymupdf (the extra `rag-agent-lite[scan]`) and hands the drawing to the
+  program `tesseract` of the machine — a program, like LibreOffice, and not a
+  dependency. The program answers with the words and the place of every word;
+  the place is turned back into the points of the page.
+- **The words of a scan are words of the document.** They go through the reader
+  of the pdf like any other words: the paragraphs, the titles and the page
+  breaks come out as they do in a page of words. The size of a letter is
+  guessed from its ink, so the pages of the OCR program are put in the units of
+  the document once — an indent and a title still mean the same thing there.
+- **A word the program is not sure of is left out.** The program says how sure
+  it is of every word; a word below the floor is a guess, and a guess in the
+  middle of a paragraph is a sentence that was never written.
+- **A page that was read by guessing says so.** The OCR program reads by
+  guessing, so such a page has a notice of its own: read by the OCR program,
+  and the words of it may be wrong. A page that could not be read at all (the
+  program is not on the machine, it stopped, or it found no words) keeps its
+  mark, and the notice says the reason.
+- **The commands say the two apart.** The pages that were not read and the
+  pages that were read by guessing are two different lines in the ingest, and
+  the page of the documents says them too — in the language of the user.
+
 ## 0.11.0 — the page is judged, and then routed
 
 A page is not always a page of words. A scan is a picture of a page: the words

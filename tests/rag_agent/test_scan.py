@@ -40,10 +40,19 @@ def test_every_road_names_the_tools_of_its_reader():
     picture_road = scan.road_of(scan.PICTURE)
 
     assert scan_road.reader == "ocr"
-    assert scan_road.program == scan.OCR
+    assert scan_road.program == scan.PROGRAM
     assert scan_road.extra
     assert picture_road.reader == "vision"
     assert picture_road.role == scan.VISION
+
+
+def test_a_scan_that_was_read_is_a_page_of_the_document():
+    """A scan that the program read is a page like any other: it says so."""
+    read_road = scan.road_of(scan.READ)
+
+    assert read_road.reader == "ocr"
+    assert read_road.program == scan.PROGRAM
+    assert read_road.kind == scan.READ
 
 
 def test_an_unknown_kind_of_page_is_a_page_of_words():

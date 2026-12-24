@@ -1,0 +1,162 @@
+"""The reading of a scan: the words of a picture of a page.
+
+The OCR program is a program of the machine, and it is not always there. The
+tests write one of their own: a program that answers with the table of the
+test, on the path of the machine. The table is parsed as a table, so the
+words of a scan can be read without a program at all.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+
+import pytest
+
+from rag_agent import document, loader, ocr, scan
+
+from .documents import pdf_placed
+from .programs import PAGE, SCALE, on_the_path, program, table, without_the_path
+
+pytestmark = pytest.mark.skipif(
+    importlib.util.find_spec("pymupdf") is None,
+    reason="the rasterizer of a page is not installed",
+)
+
+
+def test_the_words_of_the_table_are_the_ones_the_program_is_sure_of():
+    """The program says how sure it is: a word it is not sure of is left out."""
+    answer = (
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        "4\t1\t1\t1\t1\t0\t100\t200\t200\t20\t-1\t\n"
+        "5\t1\t1\t1\t1\t0\t100\t200\t60\t20\t95.0\tHello\n"
+        "5\t1\t1\t1\t1\t1\t170\t200\t60\t20\t12.0\tguessed\n"
+    )
+
+    found = ocr.parse(answer)
+
+    assert [word.text for word in found] == ["Hello"]
+    assert found[0].left == 100
+    assert found[0].confidence == 95.0
+
+
+def test_the_words_of_a_line_are_one_line():
+    """The words that stand on one height are one line of the page."""
+    words = ocr.parse(table([(70, 600, 20, "the cat sleeps")]))
+
+    lines = ocr.lines_of(words, SCALE, PAGE[1])
+
+    assert len(lines) == 1
+    assert lines[0].text == "the cat sleeps"
+    assert lines[0].x == pytest.approx(70, abs=1)
+    assert lines[0].y == pytest.approx(600, abs=1)
+    assert lines[0].size == pytest.approx(20, abs=1)
+
+
+def test_the_lines_come_out_in_the_order_they_are_read():
+    """The page is read from the top down: the highest line comes first."""
+    words = ocr.parse(table([(70, 600, 20, "the first line"), (70, 500, 20, "the second line")]))
+
+    lines = ocr.lines_of(words, SCALE, PAGE[1])
+
+    assert [line.text for line in lines] == ["the first line", "the second line"]
+
+
+def test_the_page_is_drawn_and_the_program_reads_it(tmp_path, monkeypatch):
+    """The page is a picture of a page: it is drawn, and the program reads it."""
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    lines = ocr.read(path, 1)
+
+    assert [line.text for line in lines] == ["the words of the scan"]
+
+
+def test_a_language_that_is_not_there_is_asked_again(tmp_path, monkeypatch):
+    """The program does not know every language: it is asked again."""
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]), missing="chi_sim+eng")
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    lines = ocr.read(path, 1)
+
+    assert [line.text for line in lines] == ["the words of the scan"]
+
+
+def test_a_program_that_does_not_answer_says_so(tmp_path, monkeypatch):
+    """A program that stops says what it said: the page is not read."""
+    program(tmp_path, "", always=True)
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    with pytest.raises(ocr.OcrError) as error:
+        ocr.read(path, 1)
+
+    assert "tesseract" in str(error.value)
+
+
+def test_without_the_program_the_page_says_what_is_missing(tmp_path, monkeypatch):
+    """The program is a program of the machine: without it, the page says so."""
+    without_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    with pytest.raises(ocr.OcrError) as error:
+        ocr.read(path, 1)
+
+    assert "tesseract" in str(error.value)
+    assert not ocr.available()
+
+
+def test_a_scan_that_the_program_reads_is_a_page_of_the_document(tmp_path, monkeypatch):
+    """The words of a scan go through the same reader: they are a page."""
+    pytest.importorskip("pypdf")
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    assert "the words of the scan" in read.text
+    assert read.notices[0].kind == scan.READ
+    assert read.notices[0].pages == [1]
+
+
+def test_the_words_of_a_scan_are_joined_the_way_the_words_of_a_page_are(tmp_path, monkeypatch):
+    """The letters of the CJK are not separated by a space: the page joins them."""
+    pytest.importorskip("pypdf")
+    program(tmp_path, table([(70, 600, 20, "存储 的 版本 是 几")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    assert "存储的版本是几" in read.text
+
+
+def test_a_scan_that_the_program_cannot_read_keeps_its_mark_and_says_why(tmp_path, monkeypatch):
+    """Without the program the page keeps its mark, and the reason is said."""
+    pytest.importorskip("pypdf")
+    without_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    assert read.text == "[scan (page 1)]"
+    assert read.notices[0].kind == scan.SCAN
+    assert read.notices[0].reason == scan.NO_PROGRAM
+    assert "the OCR program is not on the path of the machine" in document.notice_words(read.notices[0])
+    assert "机器上没有 OCR 程序" in document.notice_words(read.notices[0], "zh")
+
+
+def test_the_reader_of_a_scan_is_its_own_module():
+    """The scan has a module of its own, like the pdf does."""
+    assert ocr.PROGRAM == "tesseract"
+    assert ocr.EXTRA == "pip install 'rag-agent-lite[scan]'"
+    assert issubclass(ocr.OcrError, RuntimeError)

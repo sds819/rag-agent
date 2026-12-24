@@ -1,0 +1,242 @@
+"""The reading of a scan: the words of a picture of a page.
+
+A scan is a picture of a page: the words of the document are inside the
+picture, and a reader of words finds nothing there. The OCR program reads the
+words of the picture — but it reads a picture, and a pdf is a description of a
+page, not the page itself. So the page is drawn first: the rasterizer draws
+it, the program reads the drawing, and the words come back with the place
+each one stands in.
+
+The place matters as much as the words: the reader of a pdf puts the words
+back into paragraphs by where they stand, and the words of a scan go through
+the same reader. A scan that is read is a page of the document like any
+other — and like any other it may be wrong, so the page is named.
+
+Two things are said when they are not there: the program is a program of the
+machine (like the one that reads the old office files), and the rasterizer is
+an extra of the package. A page that was not read is named, and never dropped
+without a word.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from rag_agent import scan
+
+PROGRAM = scan.PROGRAM
+"""The program of the machine that reads the words of a picture."""
+
+EXTRA = scan.EXTRA
+"""The words that say how to get the rasterizer of a page."""
+
+DPI = 300
+"""How many dots an inch of the page is drawn with.
+
+Three hundred is the number the program is happiest with: less of it and the
+small letters of a book are lost, more of it and the picture is a picture of
+nothing but dust.
+"""
+
+LANGUAGES = ("chi_sim+eng", "eng")
+"""The languages the program is asked for: the first one that is there.
+
+The program answers that it does not know a language when the words of it are
+not installed, so the plain one is asked again.
+"""
+
+CONFIDENCE = 30.0
+"""How sure the program must be of a word to keep it.
+
+The program says how sure it is of every word it finds. A word it is not
+sure of is a guess, and a guess in the middle of a paragraph is a sentence
+that was never written.
+"""
+
+ASCENDER = 0.72
+"""How much of a letter the ink of it is: the rest of it stands below."""
+
+TIMEOUT = 120
+"""How long the program may take for one page."""
+
+PAGE = 3
+"""The way the program reads the page: the blocks of the layout of the page."""
+
+WORD = 5
+"""The level of a row of the table of the program that is a word."""
+
+
+class OcrError(RuntimeError):
+    """The scan cannot be read."""
+
+    reason: str
+    """Why the scan was not read: the code of the way it failed.
+
+    The code is a word of the house, so the user can be told the reason in
+    his own language; the message of the exception is the detail, for the
+    ones who read the logs.
+    """
+
+    def __init__(self, reason: str, detail: str = "") -> None:
+        super().__init__(detail or reason)
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class Word:
+    """A word of the picture: where it stands, and how sure the program is."""
+
+    text: str
+    left: float
+    top: float
+    width: float
+    height: float
+    confidence: float
+    block: int = 0
+    paragraph: int = 0
+    line: int = 0
+
+
+@dataclass(frozen=True)
+class Line:
+    """A line of the page: the words that stand on one height, in points.
+
+    The place is the place of the page of the pdf: the distance from the
+    bottom of the page, so that the reader of the pdf can put the words back
+    where they were.
+    """
+
+    x: float
+    y: float
+    size: float
+    text: str
+
+
+def available() -> bool:
+    """Whether the program is on the path of the machine."""
+    return shutil.which(PROGRAM) is not None
+
+
+def parse(text: str) -> list[Word]:
+    """The words of the table of the program: the ones it is sure of.
+
+    The program answers with a table: one row for every shape it found, and
+    one row for every word. The words are the rows of the fifth level, and
+    the words it is not sure of are left out.
+    """
+    found: list[Word] = []
+    for row in text.split("\n"):
+        parts = row.split("\t")
+        if len(parts) < 12:
+            continue
+        try:
+            level = int(parts[0])
+            block = int(parts[2])
+            paragraph = int(parts[3])
+            line = int(parts[4])
+            left = float(parts[6])
+            top = float(parts[7])
+            width = float(parts[8])
+            height = float(parts[9])
+            confidence = float(parts[10])
+        except ValueError:
+            continue
+        if level != WORD:
+            continue
+        word = parts[11].strip()
+        if not word or confidence < CONFIDENCE:
+            continue
+        found.append(Word(word, left, top, width, height, confidence, block, paragraph, line))
+    return found
+
+
+def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
+    """The lines of the page: the words that stand on one height.
+
+    The program says where every word stands in the picture, and the picture
+    is bigger than the page by the scale: the place of a word is found by
+    dividing. The picture is measured from the top and the page of a pdf is
+    measured from the bottom, so the two are turned over.
+
+    The size of a line is the size of its tallest word: the ink of a letter
+    is shorter than the letter, and the reader of the pdf compares the sizes
+    of the words with each other.
+    """
+    groups: dict[tuple[int, int, int], list[Word]] = {}
+    for word in words:
+        groups.setdefault((word.block, word.paragraph, word.line), []).append(word)
+
+    found: list[Line] = []
+    for group in groups.values():
+        found.append(
+            Line(
+                x=min(word.left for word in group) / scale,
+                y=height - max(word.top + word.height for word in group) / scale,
+                size=max(word.height for word in group) / scale / ASCENDER,
+                text=" ".join(word.text for word in group),
+            )
+        )
+    found.sort(key=lambda line: line.y, reverse=True)
+    return found
+
+
+def read(path: Path | str, number: int) -> list[Line]:
+    """The words of a scanned page: the page is drawn, and the program reads it."""
+    picture, scale, height = _draw(path, number)
+    return lines_of(_run(picture), scale, height)
+
+
+def _draw(path: Path | str, number: int) -> tuple[bytes, float, float]:
+    """The picture of a page: the page drawn, and how big the drawing is.
+
+    The drawing is a picture of the page, and the scale says how many dots
+    an inch of the page is worth. The height of the page is in points, the
+    place of every word of the picture is in dots, and the two are put
+    together by the scale.
+    """
+    try:
+        import pymupdf
+    except ImportError as error:
+        raise OcrError(scan.NO_EXTRA, f"a scan needs the extra: {EXTRA}") from error
+
+    # The rasterizer is not written in the typed way: it is a program of its
+    # own, and the agent only asks it for a drawing.
+    rasterizer: Any = pymupdf
+
+    try:
+        book = rasterizer.open(str(path))
+    except Exception as error:
+        raise OcrError(scan.NO_ANSWER, f"the page cannot be drawn: {error}") from error
+
+    try:
+        page = book[number - 1]
+        picture = page.get_pixmap(dpi=DPI)
+        width = page.rect.width
+        scale = picture.width / width if width else 1.0
+        return picture.tobytes("png"), scale, page.rect.height
+    except Exception as error:
+        raise OcrError(scan.NO_ANSWER, f"the page cannot be drawn: {error}") from error
+    finally:
+        book.close()
+
+
+def _run(picture: bytes) -> list[Word]:
+    """The words of the program: the picture goes in, the words come out."""
+    if not available():
+        raise OcrError(scan.NO_PROGRAM, f"the OCR program {PROGRAM} is not on the path of the machine")
+
+    reason = ""
+    for language in LANGUAGES:
+        command = [PROGRAM, "stdin", "stdout", "-l", language, "--psm", str(PAGE), "tsv"]
+        try:
+            done = subprocess.run(command, input=picture, capture_output=True, timeout=TIMEOUT, check=False)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise OcrError(scan.NO_ANSWER, f"the OCR program {PROGRAM} did not answer: {error}") from error
+        if done.returncode == 0:
+            return parse(done.stdout.decode("utf-8", "replace"))
+        reason = done.stderr.decode("utf-8", "replace").strip()
+    raise OcrError(scan.NO_ANSWER, f"the OCR program {PROGRAM} did not answer: {reason}")

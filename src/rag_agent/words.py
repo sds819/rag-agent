@@ -362,12 +362,10 @@ WORDS: dict[str, dict[str, str]] = {
     },
     "scan_notice": {
         "en": (
-            "scan pages: {pages}. the words of them are inside a picture, and the agent "
-            "cannot read them yet. the OCR program {program} and the extra {extra} would read them"
+            "scan pages: {pages}. the words of them are inside a picture, and reading them "
+            "needs the OCR program {program} and the extra {extra}"
         ),
-        "zh": (
-            "扫描件：第 {pages} 页。它们的字在图片里，代理暂时还读不了。读它们要靠 OCR 程序 {program} 和 extra {extra}"
-        ),
+        "zh": "扫描件：第 {pages} 页。它们的字在图片里，读它们要靠 OCR 程序 {program} 和 extra {extra}",
     },
     "picture_notice": {
         "en": (
@@ -375,6 +373,29 @@ WORDS: dict[str, dict[str, str]] = {
             "the model of the role {role} of the registry would read them"
         ),
         "zh": ("没有读出来的图片：第 {pages} 页。代理没有能看图的模型。读它们要靠注册表里角色 {role} 的模型"),
+    },
+    "ocr_notice": {
+        "en": (
+            "read by the OCR program {program}: pages {pages}. the words of them come from a picture, "
+            "and a picture is read by guessing, so they may be wrong"
+        ),
+        "zh": "由 OCR 程序 {program} 读出：第 {pages} 页。它们的字来自图片，图片是靠猜读的，所以可能认错了",
+    },
+    "reason_no_program": {
+        "en": "the reason: the OCR program is not on the path of the machine",
+        "zh": "原因：机器上没有 OCR 程序",
+    },
+    "reason_no_extra": {
+        "en": "the reason: the rasterizer of a page is not installed",
+        "zh": "原因：机器上没有装栅格化器",
+    },
+    "reason_no_answer": {
+        "en": "the reason: the OCR program did not answer",
+        "zh": "原因：OCR 程序没有回答",
+    },
+    "reason_no_words": {
+        "en": "the reason: the OCR program found no words in it",
+        "zh": "原因：OCR 程序没认出字",
     },
     "can_do": {
         "en": "can do",

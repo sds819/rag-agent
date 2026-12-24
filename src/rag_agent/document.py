@@ -23,6 +23,13 @@ class Notice:
     pages: list[int] = field(default_factory=list)
     """The pages of the document: the reader says where they are."""
 
+    reason: str = ""
+    """Why the page was not read, when the reader knows: a code of the house.
+
+    The code has words in both languages, so the user is told the reason in
+    his own language; the tools that are missing are named with it.
+    """
+
 
 @dataclass
 class Document:
@@ -40,10 +47,21 @@ def notice_words(notice: Notice, language: str = "en") -> str:
 
     A notice knows the road the page should have taken: the OCR program of a
     scan, or the model that sees a picture. The tools of that road are named
-    with it, so the user knows what is missing.
+    with it, so the user knows what is missing. A page that the OCR program
+    did read is named too — it was read, but the words of it come from a
+    picture, and a picture is read by guessing.
     """
     pages = ", ".join(str(page) for page in notice.pages)
     road = scan.road_of(notice.kind)
     if road.kind == scan.SCAN:
-        return words.text("scan_notice", language).format(pages=pages, program=road.program, extra=road.extra)
-    return words.text("picture_notice", language).format(pages=pages, role=road.role)
+        text = words.text("scan_notice", language).format(pages=pages, program=road.program, extra=road.extra)
+    elif road.kind == scan.READ:
+        text = words.text("ocr_notice", language).format(pages=pages, program=road.program)
+    else:
+        text = words.text("picture_notice", language).format(pages=pages, role=road.role)
+    if notice.reason:
+        """The reason is a code of the house: it has words in both languages."""
+        key = f"reason_{notice.reason}"
+        if key in words.WORDS:
+            text = f"{text} {words.text(key, language)}"
+    return text

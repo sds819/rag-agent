@@ -1,0 +1,73 @@
+"""The programs of the machine that the tests write.
+
+The OCR program is a program of the machine, and it is not always there. The
+tests write one of their own — a program that answers with the table of the
+test — and the path of the machine is pointed at it. The table is the way
+the real program answers, so the words of a scan can be read without a
+program at all.
+"""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from rag_agent import ocr
+
+PAGE = (500.0, 700.0)
+"""The page of the tests: its width and its height, in points."""
+
+SCALE = ocr.DPI / 72
+"""How many dots an inch of the page is worth: the points of the page by one."""
+
+
+def table(lines: list[tuple[float, float, float, str]]) -> str:
+    """The table of the program: the words of a page, where the test puts them.
+
+    The place of a word is in dots of the picture, and the picture is the page
+    by the scale. The words of one line share the numbers of the block, of
+    the paragraph and of the line, which is how the program says that they
+    stand together.
+    """
+    rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"]
+    for number, (x, y, size, text) in enumerate(lines):
+        left = round(x * SCALE)
+        bottom = round((PAGE[1] - y) * SCALE)
+        height = round(size * ocr.ASCENDER * SCALE)
+        for piece in text.split(" "):
+            rows.append(f"5\t1\t1\t1\t{number}\t{len(rows)}\t{left}\t{bottom - height}\t60\t{height}\t95.0\t{piece}")
+            left += 60
+    return "\n".join(rows) + "\n"
+
+
+def program(tmp_path: Path, table: str, missing: str = "", always: bool = False) -> Path:
+    """The OCR program of the machine: the one the test writes.
+
+    The program answers with the table of the test. A program that does not
+    know a language says so and stops, the way the real one does.
+    """
+    path = tmp_path / "tesseract"
+    path.write_text(
+        "#!/usr/bin/env python3\n"
+        "import sys\n"
+        f"missing = {missing!r}\n"
+        f"always = {always!r}\n"
+        "if always or (missing and missing in sys.argv):\n"
+        "    sys.stderr.write('Failed loading language\\n')\n"
+        "    raise SystemExit(1)\n"
+        f"sys.stdout.write({table!r})\n"
+    )
+    path.chmod(0o755)
+    return path
+
+
+def on_the_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The program of the machine is the one of the test, and the first of the path."""
+    monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
+
+
+def without_the_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The machine has no program at all: the path is empty."""
+    monkeypatch.setenv("PATH", str(tmp_path))

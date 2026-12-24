@@ -42,6 +42,12 @@ pdf = [
     # The reader of a pdf: the one kind of file that is not always there.
     "pypdf",
 ]
+scan = [
+    # The rasterizer of a page: the drawing of a page that the OCR program
+    # reads. The program itself is a program of the machine, like the one
+    # that reads the old office files.
+    "pymupdf",
+]
 office = [
     # The readers of the office documents: a word, a sheet and a slide.
     # The old binary formats of the office (the .doc and the .ppt) are not

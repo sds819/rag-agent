@@ -388,8 +388,11 @@ The switch is a setting in `~/.rag-agent/settings.yaml`, so the way back is
 The documents that are read are markdown, text, rst, html, csv, and the office
 documents — word, excel and powerpoint. A pdf needs the extra
 `pip install 'rag-agent-lite[pdf]'`, the office needs
-`pip install 'rag-agent-lite[office]'`, and a file of a kind the agent does not
-know is an error with its name in it — never a silence.
+`pip install 'rag-agent-lite[office]'`, a scan needs
+`pip install 'rag-agent-lite[scan]'` (the rasterizer of a page) and the program
+`tesseract` of the machine (like LibreOffice, a program and not a dependency),
+and a file of a kind the agent does not know is an error with its name in it —
+never a silence.
 
 The old formats of the office (`.doc`, `.ppt`) are read by LibreOffice: the
 agent finds it, asks it to write the new format, and reads the result. A file
@@ -409,11 +412,16 @@ says that it is there, and where: `[image (page 12)]` for a pdf, `[image]` and
 not paragraphs: they do not become pieces of their own.
 
 Every page is judged before it is read, and then routed: a **scan** (almost no
-words, and a picture that covers the page) goes to the OCR program
-`tesseract` and the extra `rag-agent-lite[scan]` that rasterizes the page, and a
+words, and a picture that covers the page) goes to the OCR program, and a
 **figure** inside a page of words goes to the role `vision` of the registry.
-Those readers are not written yet, so the pages that could not be read are
-said: which pages they are, and which tool would read them.
+
+The scan is read: the page is drawn (the extra `rag-agent-lite[scan]` brings
+the rasterizer), and the program `tesseract` of the machine reads the drawing
+and says where every word stands — so the words of a scan go through the same
+reader as the words of a page, and the paragraphs and the titles come out as
+they do. A picture is read by the model that sees, and that model is not in
+the registry yet: the pages that could not be read are said, which pages they
+are, and which tool would read them.
 
 ## The knobs
 
