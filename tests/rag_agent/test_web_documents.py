@@ -231,15 +231,44 @@ def test_the_page_keeps_the_five_documents_that_came_in_last(served):
     assert "doc1.md" not in page
 
 
-def test_the_page_has_a_fixed_size_and_one_scrollbar(served):
-    """The page is 80% wide, one screen tall, and it scrolls."""
+def test_the_page_has_a_fixed_size_and_does_not_scroll_itself(served):
+    """The page is 80% wide and one screen tall: the columns scroll, not it."""
     _, address = served
     page = _get(address)
     assert "width: 80%;" in page
     assert "height: 100vh;" in page
-    assert "overflow-y: auto;" in page
+    assert "overflow: hidden;" in page
     assert page.index('class="aurora"') > page.index('class="page"')
     assert "the aurora is inside the page" not in page
+
+
+def test_every_column_of_the_documents_page_scrolls_on_its_own(served):
+    """A column that is too long scrolls itself: the screen does not move."""
+    _, address = served
+    page = _get(address, "/documents")
+    assert ".col {" in page
+    assert "overflow-y: auto;" in page
+    assert ".docs .cut {" in page
+    assert ".docs .raw {" in page
+
+
+def test_the_original_and_the_parsed_are_columns_of_their_own(served):
+    """The original and the pieces stand side by side, each in its own column."""
+    _, address = served
+    page = _post(address, "the-token", "/documents", files={"file": ("notes.md", DOCUMENT.encode())})
+    assert 'class="col center"' in page
+    assert 'class="col right"' in page
+    assert 'class="docs three"' in page
+    assert 'class="pair"' not in page
+
+
+def test_a_page_without_a_document_has_no_empty_column(served):
+    """Nothing is shown: the page is one column, not three with two empty."""
+    _, address = served
+    page = _get(address, "/documents")
+    assert 'class="docs one"' in page
+    assert 'class="col center"' not in page
+    assert 'class="col right"' not in page
 
 
 def page_source(page: str) -> str:

@@ -287,15 +287,21 @@ uv run mypy src
 ### 10.2 网格
 
 ```css
-.layout { display: grid; grid-template-columns: 16rem minmax(0, 1fr) 21rem; gap: 1.05rem; align-items: start; }
+.layout {
+  display: grid;
+  grid-template-columns: 16rem minmax(0, 1fr) 21rem;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
 ```
 
 - 中栏用 `minmax(0, 1fr)`：没有它，长文件名的块会把中栏撑破，网格就废了。
+- 行高是 `minmax(0, 1fr)`：栏的高度就是屏幕剩下的那一屏，栏里的东西自己滚
+  （见 §12）。
 - 窄屏（≤ 68rem）**并成一栏**，顺序是 **中 → 右 → 左**：手机上先能问、能答，
   配置和历史在后面。
-- 侧栏**不做滚动容器**。`overflow: auto` 会让浏览器把那一栏当成新的
-  `backdrop-filter` 的底，玻璃就糊不到背后的极光了（卡片自己滚，玻璃不糊）。
-  历史列表自己滚：`max-height: 46vh; overflow-y: auto`。
+- **每一栏自己滚**（见 §12）：栏是滚动容器，玻璃照样糊到极光——Chrome 里滚动
+  容器不截断 backdrop，这一点 §11.11 量过。
 - 头横跨三栏：标题和集合的名字是整页的事。
 
 ### 10.3 左栏：历史记录
@@ -479,8 +485,7 @@ body { overflow: hidden; }              /* 页面之外不滚 */
   width: 80%;
   height: 100vh;
   margin: 0 auto;
-  overflow-y: auto;                     /* 页面唯一的滚动条 */
-  overflow-x: hidden;
+  overflow: hidden;                      /* 页面自己不滚：滚的是里面的栏（§12） */
 }
 @media (max-width: 48rem) { .page { width: 96%; } }
 ```
@@ -488,9 +493,9 @@ body { overflow: hidden; }              /* 页面之外不滚 */
 宽度是视口的 80%，左右各留 10% 的空白——页面不再是一张越拉越宽的纸，
 而是机器中间的一扇窗。
 
-**这一条会动到玻璃。** §10.2 有一条规矩：侧栏不能是滚动容器，因为 `overflow`
-会让浏览器把那一栏当成新的 backdrop root，玻璃就糊不到背后的极光。
-现在**整页**是滚动容器了——极光必须搬进页面里：
+**这一条会动到玻璃。** §10.2 有一条规矩：滚动容器会让浏览器把那一块当成新的
+backdrop root，玻璃就糊不到背后的极光。现在**每一栏**都是滚动容器（§12）——
+所以极光必须搬进页面里：
 
 ```html
 <main class="page">
@@ -505,7 +510,7 @@ body { overflow: hidden; }              /* 页面之外不滚 */
 ```
 
 极光在 `.page` 的子树里 ⇒ 它在页面这个 backdrop root **之内** ⇒ 卡片能糊到它。
-极光是 `fixed`：页面正好 100vh，滚的是里面的内容，极光始终铺满看得见的那一屏。
+极光是 `fixed`：页面正好 100vh，滚的是里面的栏，极光始终铺满看得见的那一屏。
 
 **兜底**：若实测玻璃真的糊不到（截图核对像素），退一步是给 `.page` 自己一份
 不透明的渐变底，页面仍是彩色的，只是没有模糊。这一条写在这里，是因为
@@ -673,3 +678,87 @@ uv run mypy src
 
 兜底（给 `.page` 一份不透明的渐变底）**没有用上**：玻璃确实糊到了极光。极光
 仍然留在 `.page` 里——别的引擎未必一样，摆在里面是稳妥的。
+
+---
+
+## 12. 每一栏自己滚，屏幕不滚
+
+页面原来是一张长纸：读左边的一栏，屏幕要滚过去；读中间的对话，屏幕也要滚
+过去。滚动条是**整页**的，所以用户读到哪儿，页面就滚到哪儿——三栏的设计因此
+白费了。
+
+这一版把滚动条**还给每一栏**：
+
+1. **页面自己不滚**（`.page { overflow: hidden }`），高度就是 100vh。
+2. **每一栏自己滚**：栏是滚动容器（`overflow-y: auto`），高度是屏幕剩下的那一屏。
+3. **中栏的提问框不动**，对话在它下面自己滚（`.col.center > .scroll`）。
+4. **文档页是三栏**：进来的路（左）、原文（中）、切好的块（右），每栏自己滚。
+5. **窄屏**：栏一个叠一个，整个区域滚（一个滚动条，不是四个）。
+
+### 12.1 主页的 CSS
+
+```css
+.page { overflow: hidden; }             /* 页面不滚 */
+.sheet { height: 100%; min-height: 0; }
+.layout { grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+.col { min-height: 0; overflow-y: auto; }        /* 栏自己滚 */
+.col.center { overflow: hidden; }                 /* 中栏：提问框不动 */
+.col.center > .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+```
+
+行高写死成 `minmax(0, 1fr)`：栏的高度因此是屏幕剩下的那一屏，而不是内容有多高
+就有多高——内容再长也是栏里滚。
+
+### 12.2 文档页的 CSS
+
+```css
+.docs {
+  display: grid;
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.docs.two { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); }
+.docs.one { grid-template-columns: minmax(0, 1fr); }     /* 没有文档：只有一栏 */
+.docs .raw { flex: 1 1 auto; min-height: 0; overflow: auto; }   /* 原文在卡里滚 */
+.docs .cut { flex: 1 1 auto; min-height: 0; overflow-y: auto; } /* 块列表在卡里滚 */
+```
+
+**原文和块列表在卡片里滚，不在栏里滚**：卡片的标题（"原文"、"解析后的文档"）和
+那个"写进索引"的按钮因此留在原处，读长文档时按钮不会跑掉。
+
+### 12.3 窄屏
+
+```css
+@media (max-width: 68rem) {
+  .layout, .docs { display: flex; flex-direction: column; overflow-y: auto; }
+  .layout > *, .docs > * { flex: 0 0 auto; }
+  .col { overflow: visible; }
+}
+```
+
+窄屏上三栏并排是不现实的，于是栏一个叠一个，**一个**滚动条。`flex: 0 0 auto`
+是必须的：不然 flex 会把栏压扁（栏的内容比屏幕高时，栏会被挤成屏幕那么高）。
+
+### 12.4 风险
+
+| 风险 | 怎么办 |
+| --- | --- |
+| 栏成了滚动容器，玻璃糊不到极光 | §11.11 量过：Chrome 里滚动容器不截断 backdrop；§12.5 又量了一遍（把极光藏起来，卡片里的像素变了 ⇒ 极光确实到了玻璃底下） |
+| 栏里的卡片被 flex 压扁 | 栏的直系孩子 `flex: 0 0 auto`；滚动的那个是 `flex: 1 1 auto; min-height: 0` |
+| 内容太短时滚动条难看 | 滚动条只在真的装不下时出现（浏览器自己的规矩） |
+| 窄屏上并排的栏互相挤 | 窄屏并成一栏，一个滚动条 |
+
+### 12.5 实测（2026-12-24，Chrome）
+
+| 量什么 | 量出来的（视口 1440×900） |
+| --- | --- |
+| 页面滚不滚 | `.page` 的 `scrollHeight 813 = clientHeight 813`：不滚 |
+| 浏览器滚不滚 | `documentElement` 的 `scrollHeight 813 = clientHeight 813`：不滚 |
+| 左栏 | 高 677，内容 918 ⇒ 栏自己滚（`overflow-y: auto`） |
+| 中栏 | 提问框在顶上；对话区高 568，装了 3000px 的内容 ⇒ `scrollHeight 2381 / clientHeight 568` |
+| 文档页的三栏 | 左 352（22rem）、中 366、右 366，并排；页面 `scrollHeight 813 = clientHeight 813` |
+| 原文 | 卡内滚：`scrollHeight 9498 / clientHeight 597` |
+| 块列表 | 卡内滚：`scrollHeight 11661 / clientHeight 478`；"写进索引"的按钮在滚动条之外 |
+| 窄屏（700） | 三栏叠成三段，区域自己滚（`scrollHeight 1370 / clientHeight 677`）；浏览器不滚 |
+| 窄屏（400） | 同上，栏不再被压扁（`flex: 0 0 auto`） |
+| 玻璃 | 把极光藏起来，卡片里的像素变了（20,20,32 → 19,19,24）⇒ 极光到了玻璃底下 |

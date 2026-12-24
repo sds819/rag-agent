@@ -3,6 +3,28 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.9.2 — every column scrolls, the screen does not
+
+The page scrolled as one long sheet: the whole screen moved to read one column.
+Now each column scrolls on its own, and the screen stays where it is.
+
+- **The page does not scroll.** The page is the size of the screen, and what is
+  too long for it scrolls inside its own column: the history on the left, the
+  talk in the middle, the models on the right.
+- **The talk scrolls under the question.** The form that asks stays where it is;
+  the answers go under it, in a column of their own.
+- **The page of the documents has three columns.** The way in (the form, the
+  files that were brought, the documents of the index) on the left, the original
+  in the middle, the pieces it was cut into on the right. Each of them scrolls
+  on its own: the original is a long text, the pieces are a long list.
+- **The buttons stay where they are.** The button that writes a document into
+  the index sits under the pieces and does not scroll away with them.
+- **A column that has no partner does not leave an empty one beside it.** With
+  no document shown, the page of the documents is one column, not three with two
+  of them empty.
+- **On a narrow screen the columns stand one under the other** and the area of
+  the page scrolls as a whole — one scrollbar, not four.
+
 ## 0.9.1 — the ways the page is stopped
 
 The page was rewritten for the fixed size, and in the rewriting it forgot the

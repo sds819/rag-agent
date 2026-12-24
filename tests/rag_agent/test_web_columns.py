@@ -99,6 +99,17 @@ def test_the_page_has_three_columns(served):
     assert page.index("col left") < page.index("col center") < page.index("col right")
 
 
+def test_the_talk_scrolls_in_its_own_column(served):
+    """The talk is in a column that scrolls: the screen itself does not move."""
+    _, address = served
+
+    page = _get(address)
+
+    assert 'class="scroll"' in page
+    assert ".col.center > .scroll {" in page
+    assert "overflow-y: auto;" in page
+
+
 def test_the_models_are_in_the_right_column(served):
     """The models of the roles are on the right of the page."""
     _, address = served

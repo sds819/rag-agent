@@ -88,9 +88,8 @@ body {
   width: 80%;
   height: 100vh;
   margin: 0 auto;
-  padding: 1.6rem 1.1rem 3rem;
-  overflow-y: auto;
-  overflow-x: hidden;
+  padding: 1.6rem 1.1rem 1.6rem;
+  overflow: hidden;
   position: relative;
 }
 .sheet {
@@ -99,17 +98,48 @@ body {
   gap: 1.05rem;
   position: relative;
   z-index: 1;
+  height: 100%;
+  min-height: 0;
 }
+.sheet > * { flex: 0 0 auto; }
 @media (max-width: 48rem) { .page { width: 96%; } }
 .layout {
   display: grid;
   grid-template-columns: 16rem minmax(0, 1fr) 21rem;
+  grid-template-rows: minmax(0, 1fr);
   gap: 1.05rem;
-  align-items: start;
+  align-items: stretch;
+  flex: 1 1 auto;
+  min-height: 0;
 }
-.col { display: flex; flex-direction: column; gap: 1.05rem; min-width: 0; }
+.col {
+  display: flex;
+  flex-direction: column;
+  gap: 1.05rem;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+.col > * { flex: 0 0 auto; }
+.col.center { overflow: hidden; }
+.col.center > .scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.scroll { display: flex; flex-direction: column; gap: 1.05rem; }
+.scroll > * { flex: 0 0 auto; }
 @media (max-width: 68rem) {
-  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout {
+    display: flex;
+    flex-direction: column;
+    gap: 1.05rem;
+    overflow-y: auto;
+  }
+  .col { overflow: visible; }
+  .col.center { overflow: visible; }
+  .col.center > .scroll { overflow: visible; flex: 0 0 auto; }
+  .layout > * { flex: 0 0 auto; }
   .col.left { order: 3; }
   .col.center { order: 1; }
   .col.right { order: 2; }
@@ -252,8 +282,6 @@ button:active { transform: scale(.98); }
   display: flex;
   flex-direction: column;
   gap: .3rem;
-  max-height: 46vh;
-  overflow-y: auto;
 }
 .history a {
   display: block;
@@ -327,14 +355,53 @@ button:active { transform: scale(.98); }
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
-.docs { display: flex; flex-direction: column; gap: 1.05rem; }
-.pair {
+.docs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 22rem) minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: 1.05rem;
-  align-items: start;
+  flex: 1 1 auto;
+  min-height: 0;
 }
-@media (max-width: 68rem) { .pair { grid-template-columns: minmax(0, 1fr); } }
+.docs.two { grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); }
+.docs.one { grid-template-columns: minmax(0, 1fr); }
+.docs.one .col.left { max-width: 42rem; margin: 0 auto; }
+.docs .col.center > .card,
+.docs .col.right > .card {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.docs .card > h2,
+.docs .card > .footnote,
+.docs .card > form { flex: 0 0 auto; }
+.docs .raw {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  overflow: auto;
+}
+.docs .cut {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+@media (max-width: 68rem) {
+  .docs,
+  .docs.two,
+  .docs.one {
+    display: flex;
+    flex-direction: column;
+    gap: 1.05rem;
+    overflow-y: auto;
+  }
+  .docs.one .col.left { max-width: none; }
+  .docs > * { flex: 0 0 auto; }
+  .docs .col.center > .card,
+  .docs .col.right > .card { height: auto; }
+  .docs .raw { max-height: 34rem; }
+}
 .field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .85rem; }
 .field label { font-size: .82rem; color: var(--muted); }
 input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width: 100%; }
@@ -416,8 +483,10 @@ TEMPLATE = Template(
         $last
       </section>
 
-      $conversation
-      $cost
+      <div class="scroll">
+        $conversation
+        $cost
+      </div>
     </div>
 
     <div class="col right">
@@ -624,12 +693,15 @@ DOCUMENTS_TEMPLATE = Template(
     <a href="/">$back_to_the_talk</a>
   </header>
 
-  <div class="docs">
-    $notice
-    $form
-    $pair
-    $uploads
-    $sources
+  $notice
+
+  <div class="docs $docs_class">
+    <div class="col left">
+      $form
+      $uploads
+      $sources
+    </div>
+    $panes
   </div>
   </div>
 </main>
@@ -657,11 +729,24 @@ class Documents:
 
 
 def render_documents(view: Documents) -> str:
-    """The page of the documents: the glass, the same words, and the documents."""
+    """The page of the documents: the glass, the same words, and the documents.
+
+    The columns of the page are three: the way in, the original, and the pieces.
+    A column that is alone takes the whole width, and a column that has no
+    partner does not leave an empty one beside it.
+    """
     words = view.placeholders
-    pair = ""
-    if view.original or view.parsed:
-        pair = f'<div class="pair">{view.original}{view.parsed}</div>'
+    panes = ""
+    if view.original:
+        panes += f'<div class="col center">{view.original}</div>'
+    if view.parsed:
+        panes += f'<div class="col right">{view.parsed}</div>'
+    if view.original and view.parsed:
+        shape = "three"
+    elif panes:
+        shape = "two"
+    else:
+        shape = "one"
     return DOCUMENTS_TEMPLATE.substitute(
         style=STYLE,
         lang=escape(view.language),
@@ -669,7 +754,8 @@ def render_documents(view: Documents) -> str:
         collection=view.collection,
         notice=view.notice,
         form=view.form,
-        pair=pair,
+        docs_class=shape,
+        panes=panes,
         uploads=view.uploads,
         sources=view.sources,
         back_to_the_talk=escape(words.get("back_to_the_talk", "back to the talk")),
