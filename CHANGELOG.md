@@ -426,9 +426,9 @@ says where each of them came from.
 
 - **Every published version names its commit.** 0.6.0 was built from `70e943c`,
   0.6.1 from `53e3b85`, 0.6.2 from `2bb4973`, 0.6.3 from `f440d99` and 0.6.4
-  from `0c5f3ea`; 0.6.5 from `f48cba0`, 0.9.2 from `fffc19b`, and 0.9.3 from
-  `fbf374b`. The changelog, the plan and the design each write it down, so the
-  record does not live in one place only.
+  from `0c5f3ea`; 0.6.5 from `f48cba0`, 0.9.2 from `fffc19b`, 0.9.3 from
+  `fbf374b`, and 0.15.0 from `b9533df`. The changelog, the plan and the design
+  each write it down, so the record does not live in one place only.
 - **The one that never had a tag.** 0.6.0 was uploaded by hand, with a token of
   my own, before there was a workflow to publish it: the sdist on PyPI is the
   copy of that commit, byte for byte, and it was uploaded four minutes before
