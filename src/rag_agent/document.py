@@ -1,0 +1,49 @@
+"""A document of the disk: its words, and what the reader could not read of it.
+
+A reader is honest: a page that is a scan has no words to give, and a figure
+inside a page of words is not read by a reader of words. The words and the
+notices go together, so that nothing is lost on the way — the caller can say
+both what the document says and what it does not.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from rag_agent import scan, words
+
+
+@dataclass
+class Notice:
+    """Something the reader could not read: what it is, and where it stands."""
+
+    kind: str
+    """The road the page should have taken: a scan, or a figure."""
+
+    pages: list[int] = field(default_factory=list)
+    """The pages of the document: the reader says where they are."""
+
+
+@dataclass
+class Document:
+    """The words of a file of the disk, and the notices of what was not read."""
+
+    text: str
+    """The words of the document."""
+
+    notices: list[Notice] = field(default_factory=list)
+    """What could not be read: each notice says what, and where."""
+
+
+def notice_words(notice: Notice, language: str = "en") -> str:
+    """The words of a notice: what was not read, and what would read it.
+
+    A notice knows the road the page should have taken: the OCR program of a
+    scan, or the model that sees a picture. The tools of that road are named
+    with it, so the user knows what is missing.
+    """
+    pages = ", ".join(str(page) for page in notice.pages)
+    road = scan.road_of(notice.kind)
+    if road.kind == scan.SCAN:
+        return words.text("scan_notice", language).format(pages=pages, program=road.program, extra=road.extra)
+    return words.text("picture_notice", language).format(pages=pages, role=road.role)

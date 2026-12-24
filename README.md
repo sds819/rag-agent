@@ -408,6 +408,13 @@ says that it is there, and where: `[image (page 12)]` for a pdf, `[image]` and
 `[chart]` for the documents of the office. The letters of a chart are labels,
 not paragraphs: they do not become pieces of their own.
 
+Every page is judged before it is read, and then routed: a **scan** (almost no
+words, and a picture that covers the page) goes to the OCR program
+`tesseract` and the extra `rag-agent-lite[scan]` that rasterizes the page, and a
+**figure** inside a page of words goes to the role `vision` of the registry.
+Those readers are not written yet, so the pages that could not be read are
+said: which pages they are, and which tool would read them.
+
 ## The knobs
 
 The numbers of the search are worth turning, and worth remembering.

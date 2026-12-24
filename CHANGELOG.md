@@ -3,6 +3,33 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.11.0 — the page is judged, and then routed
+
+A page is not always a page of words. A scan is a picture of a page: the words
+of the document are inside the picture, and a reader of words finds nothing
+there. A picture inside a page of words is another thing: the words around it
+are words, and the picture is a mark.
+
+- **Every page is judged before it is read.** How many words it has, and how
+  much of it the pictures cover: a page with almost no words and a picture
+  that covers it is a scan; a page with words and a picture big enough to be a
+  figure is a figure; the rest are words.
+- **Every kind of page has a road.** The scan goes to the OCR program
+  (`tesseract`, with the extra `rag-agent-lite[scan]` that rasterizes the
+  page), the figure goes to the model that sees (the role `vision` of the
+  registry). The roads are named in `scan.py`, each with the tools it needs.
+- **A page that was not read is said.** The document comes back with its words
+  and with the notices of what was not read: which pages are scans, which
+  pages carry a picture that no reader of words can read. The command says them
+  at the end of the ingest, in the language of the user, and the page says them
+  when a document is read.
+- **`loader.read(path)` gives a document, not a string.** The words are in
+  `text`, the notices are in `notices` — so nothing that was not read can be
+  lost on the way.
+
+The OCR reader and the `vision` role come next: the routes are named, the
+tools are named, and what is missing is said.
+
 ## 0.10.0 — the documents that people really have
 
 The agent read markdown, text, rst and html, and a pdf if the extra was

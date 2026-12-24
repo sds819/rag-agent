@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rag_agent import compat, config, evaluate, fusion, index, migrate, report, suites, words
+from rag_agent import compat, config, document, evaluate, fusion, index, migrate, report, suites, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
@@ -232,6 +232,8 @@ def _ingest(args: Any, language: str) -> int:
     targets = [(primary, models)]
     failures: list[tuple[str, str]] = []
     """The documents that could not be read: said once, after every collection."""
+    notices: list[tuple[str, Any]] = []
+    """The pages that could not be read: said once, after every collection."""
     other = str(getattr(args, "also", "") or "").strip()
     if other:
         targets.append((other, _models_of_collection(args.db, other, args.embedding)))
@@ -267,6 +269,9 @@ def _ingest(args: Any, language: str) -> int:
         if not failures:
             """The documents that could not be read are the same in every collection."""
             failures = indexer.failures
+        if not notices:
+            """The pages that could not be read are the same in every collection."""
+            notices = indexer.notices
         read = len(files) - len(indexer.failures)
         print(words.text("indexed", language).format(pieces=pieces, documents=read))
         print(
@@ -287,6 +292,13 @@ def _ingest(args: Any, language: str) -> int:
         print(words.text("not_read", language).format(count=len(failures)))
         if len(files) == len(failures):
             return 4
+    if notices:
+        """The pages that were not read are said: a page of a scan has no words."""
+        pages = 0
+        for path, notice in notices:
+            print(f"{path}: {document.notice_words(notice, language)}")
+            pages += len(notice.pages)
+        print(words.text("pages_not_read", language).format(count=pages))
     return 0
 
 

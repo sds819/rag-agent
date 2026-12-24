@@ -29,7 +29,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
-from rag_agent import compat, config, fusion, loader, page, upload, words
+from rag_agent import compat, config, document, fusion, loader, page, upload, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
@@ -89,6 +89,15 @@ def _number(value: Any) -> float | None:
 def _escape(text: str) -> str:
     """The text of the user, as the browser may show it."""
     return page.escape(text)
+
+
+def _notices_of(read: Any, language: str) -> str:
+    """The notices of a document: the pages that were not read.
+
+    A page of a scan and a figure inside a page of words: the words are
+    there, the picture is not, and the page says which pages they are.
+    """
+    return "".join(page.note(_escape(document.notice_words(notice, language))) for notice in read.notices)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -701,7 +710,7 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
         try:
-            text = loader.read(path)
+            read = loader.read(path)
         except loader.LoaderError as error:
             return (
                 "",
@@ -711,6 +720,7 @@ class Handler(BaseHTTPRequestHandler):
                     "bad",
                 ),
             )
+        text = read.text
         items = []
         for piece in chunk_document(text, str(path)):
             for child in piece.children:
@@ -727,7 +737,7 @@ class Handler(BaseHTTPRequestHandler):
         return (
             page.original(text, said["the_original"]),
             page.parsed("".join(items), said["the_parsed"], said["the_ingest_costs"], action),
-            "",
+            _notices_of(read, language),
         )
 
     def _ingest(self, source: str) -> str:

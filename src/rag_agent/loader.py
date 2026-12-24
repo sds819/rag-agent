@@ -10,6 +10,9 @@ error says so. The office documents need the extra `rag-agent-lite[office]`,
 and the error says that too. The old formats of the office (`.doc`, `.ppt`)
 need the office itself — LibreOffice — which the agent looks for, and names
 when it is not there.
+
+What a reader cannot read is said too: a document comes back with its words
+and with the notices of what was not read of it.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import html.parser
 import io
 from pathlib import Path
 
-from rag_agent import office, pdf, table
+from rag_agent import document, office, pdf, table
 
 MARKDOWN = "markdown"
 TEXT = "text"
@@ -104,7 +107,7 @@ def _html(text: str) -> str:
     return "".join(parser.parts)
 
 
-def _pdf(path: Path) -> str:
+def _pdf(path: Path) -> document.Document:
     """The words of a pdf: its titles and its paragraphs.
 
     A pdf is a picture of a page, so the reader puts the lines back into the
@@ -165,28 +168,30 @@ def _csv(path: Path) -> str:
     return table.grid([[table.cell(value) for value in row] for row in rows if any(value.strip() for value in row)])
 
 
-def read(path: Path | str) -> str:
-    """The text of a file of the disk.
+def read(path: Path | str) -> document.Document:
+    """A document of the disk: its words, and what could not be read of it.
 
-    The text of a text file is its text. The text of an html file is its
-    words. The text of an office document is its words, marked the way the
+    The words of a text file are its text. The words of an html file are its
+    words. The words of an office document are its words, marked the way the
     chunker understands them. A file of a kind the agent does not know is an
     error with the name of the file in it.
+
+    The notices are the other half: a page of a pdf that is a scan, and a
+    figure that no reader of words can read, are named there.
     """
     path = Path(path)
     kind = kind_of(path)
     if kind == PDF:
         return _pdf(path)
     if kind == HTML:
-        raw = _plain(path)
-        return _html(raw)
+        return document.Document(_html(_plain(path)))
     if kind == CSV:
-        return _csv(path)
+        return document.Document(_csv(path))
     if kind in (MARKDOWN, TEXT, RST):
-        return _plain(path)
+        return document.Document(_plain(path))
     if kind in (WORD, EXCEL, POWERPOINT):
         try:
-            return office.read(path.suffix.lower(), path)
+            return document.Document(office.read(path.suffix.lower(), path))
         except office.OfficeError as error:
             raise LoaderError(str(error)) from error
     raise LoaderError(f"the agent cannot read '{path.name}': the kind '{path.suffix or 'none'}' is not known")

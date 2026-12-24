@@ -21,6 +21,12 @@ is silently joined to the text that follows it. The letters of a chart are
 letters like any other: they are small and they stand alone, so they are
 read as what they are — the labels of the chart — and they do not become
 paragraphs of their own.
+
+Every page is judged before it is read: a page with almost no words and a
+picture that covers it is a scan, and a scan goes to the reader of scans
+(`scan.py` says which road a page takes). The words of a scan are inside the
+picture, so the reader cannot give them — the page is named in the notices
+of the document instead.
 """
 
 from __future__ import annotations
@@ -28,6 +34,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+
+from rag_agent import document, scan
 
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
@@ -93,6 +101,8 @@ class _Page:
     lines: list[_Line] = field(default_factory=list)
     number: int = 0
     """The number of the page: a mark of a picture says where the picture is."""
+    kind: str = scan.TEXT
+    """The road the page takes: the words, the OCR program, or the model that sees."""
 
 
 def _is_cjk(character: str) -> bool:
@@ -202,6 +212,25 @@ def _pictures(page: Any, reader: Any) -> list[tuple[float, float, float, float]]
     return found
 
 
+def _area_of(page: Any) -> float:
+    """How big the page is: the area the pictures of it are measured against."""
+    try:
+        box = page.mediabox
+        return max(0.0, float(box.width)) * max(0.0, float(box.height))
+    except Exception:
+        return 0.0
+
+
+def _covered_of(pictures: list[tuple[float, float, float, float]], area: float) -> float:
+    """How much of the page the pictures cover: a part of the page, from 0 to 1."""
+    if not area:
+        return 0.0
+    covered = 0.0
+    for x0, y0, x1, y1 in pictures:
+        covered += max(0.0, x1 - x0) * max(0.0, y1 - y0)
+    return min(1.0, covered / area)
+
+
 def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     """The lines of a page: the words that stand on one height.
 
@@ -209,6 +238,10 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     it knows the width of every letter, so it knows where a space belongs.
     When the two do not agree, ours are used — the words are the same words,
     only the spaces are ours.
+
+    The page is judged too: a page with almost no words and a picture that
+    covers it is a scan, and it is marked as one — the words of a scan are
+    inside the picture, and no reader of words will find them there.
     """
     found = _fragments(page)
     heights: dict[float, list[_Fragment]] = {}
@@ -237,18 +270,29 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
             if line.joined == words.replace(" ", ""):
                 line.text = words.strip()
 
-    for _, _, _, top in _pictures(page, reader):
-        lines.append(
-            _Line(
-                x=0.0,
-                y=top,
-                size=0.0,
-                text=f"[image (page {number})]",
-                mark=True,
+    pictures = _pictures(page, reader)
+    kind = scan.judge(
+        sum(len(line.text) for line in lines),
+        _covered_of(pictures, _area_of(page)),
+    )
+    if kind == scan.SCAN:
+        # The page is a picture of a page: the words of it are in the picture,
+        # and the reader says that the page is a scan and not words.
+        top = max((picture[3] for picture in pictures), default=0.0)
+        lines.append(_Line(x=0.0, y=top, size=0.0, text=f"[scan (page {number})]", mark=True))
+    else:
+        for _, _, _, top in pictures:
+            lines.append(
+                _Line(
+                    x=0.0,
+                    y=top,
+                    size=0.0,
+                    text=f"[image (page {number})]",
+                    mark=True,
+                )
             )
-        )
     lines.sort(key=lambda line: line.y, reverse=True)
-    return _Page(lines, number)
+    return _Page(lines, number, kind)
 
 
 def _body_size(pages: list[_Page]) -> float:
@@ -423,11 +467,26 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
     return "\n\n".join(blocks)
 
 
-def read(path: Path | str) -> str:
+def _notices_of(pages: list[_Page]) -> list[document.Notice]:
+    """What could not be read: the pages that are scans, and the figures.
+
+    A scan page has no words to give — the words are inside the picture — and
+    a figure is not read by a reader of words. Both are named: the pages they
+    stand on, and the road they should have taken.
+    """
+    found: dict[str, list[int]] = {}
+    for page in pages:
+        if page.kind != scan.TEXT:
+            found.setdefault(page.kind, []).append(page.number)
+    return [document.Notice(kind, pages) for kind, pages in found.items()]
+
+
+def read(path: Path | str) -> document.Document:
     """The words of a pdf, as markdown: its titles and its paragraphs.
 
     The reader of a pdf is not always installed: the extra
-    `rag-agent-lite[pdf]` brings it, and the error says so.
+    `rag-agent-lite[pdf]` brings it, and the error says so. The notices of
+    the document say what could not be read of it.
     """
     try:
         from pypdf import PdfReader
@@ -442,4 +501,5 @@ def read(path: Path | str) -> str:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 
     body = _body_size(pages)
-    return _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
+    text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
+    return document.Document(text, _notices_of(pages))

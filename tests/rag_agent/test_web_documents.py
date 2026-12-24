@@ -19,6 +19,7 @@ import pytest
 from rag_agent import web
 from rag_agent.store import Store
 
+from .documents import pdf_placed
 from .fakes import FakeEmbedder
 
 BOUNDARY = "----rag-agent-boundary"
@@ -158,6 +159,17 @@ def test_a_path_of_this_machine_is_shown_and_cut(served, tmp_path):
     page = _post(address, "the-token", "/documents", fields={"path": str(path)})
     assert "The cat sleeps in the room of the context." in page
     assert "the document after the cut" in page
+
+
+def test_a_scan_that_was_not_read_is_said_on_the_page(served, tmp_path):
+    """A page of a scan has no words: the page says which pages they are."""
+    pytest.importorskip("pypdf")
+    _, address = served
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    assert "scan pages: 1" in page
+    assert "tesseract" in page
 
 
 def test_a_path_that_is_not_there_is_not_invented(served, tmp_path):

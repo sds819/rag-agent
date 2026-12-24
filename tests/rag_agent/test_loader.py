@@ -45,14 +45,14 @@ def test_a_text_file_is_its_own_text(tmp_path):
     path = tmp_path / "a.md"
     path.write_text("# The title\n\nThe words.", encoding="utf-8")
 
-    assert loader.read(path) == "# The title\n\nThe words."
+    assert loader.read(path).text == "# The title\n\nThe words."
 
 
 def test_the_mark_of_the_byte_order_is_not_a_word(tmp_path):
     path = tmp_path / "a.txt"
     path.write_text("﻿The words.", encoding="utf-8")
 
-    assert loader.read(path) == "The words."
+    assert loader.read(path).text == "The words."
 
 
 def test_an_html_file_is_read_as_its_words(tmp_path):
@@ -63,7 +63,7 @@ def test_an_html_file_is_read_as_its_words(tmp_path):
         encoding="utf-8",
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "The words." in text
     assert "<p>" not in text
@@ -88,7 +88,7 @@ def test_a_pdf_is_read_as_the_words_of_its_pages(tmp_path):
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_bytes(["The cat sleeps in the room.", "The window is a hole in the wall."]))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "The cat sleeps in the room." in text
     assert "The window is a hole in the wall." in text
@@ -100,7 +100,7 @@ def test_the_pages_of_a_pdf_keep_their_order(tmp_path):
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_bytes(["first page", "second page", "third page"]))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert text.index("first page") < text.index("second page") < text.index("third page")
 
@@ -111,7 +111,7 @@ def test_a_pdf_with_no_words_is_read_as_nothing(tmp_path):
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_bytes([]))
 
-    assert loader.read(path).strip() == ""
+    assert loader.read(path).text.strip() == ""
 
 
 def test_a_pdf_without_the_extra_says_what_to_install(tmp_path):
@@ -170,7 +170,7 @@ def test_a_file_of_commas_is_a_table(tmp_path):
     path = tmp_path / "a.csv"
     path.write_text("name,age\nAda,36\n", encoding="utf-8")
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "| name | age |" in text
     assert "| Ada | 36 |" in text
@@ -192,7 +192,7 @@ def test_a_word_document_is_read_as_the_markdown_of_its_words(tmp_path):
     path = tmp_path / "a.docx"
     document.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "# The title" in text
     assert "The words." in text
@@ -213,7 +213,7 @@ def test_a_sheet_is_read_as_the_markdown_of_its_rows(tmp_path):
     path = tmp_path / "a.xlsx"
     book.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "## Data" in text
     assert "| a | b |" in text
@@ -234,7 +234,7 @@ def test_a_slide_show_is_read_as_the_markdown_of_its_slides(tmp_path):
     path = tmp_path / "a.pptx"
     show.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "## The slide" in text
     assert "- one" in text
@@ -253,7 +253,7 @@ def test_a_sheet_of_the_old_format_is_read_the_same_way(tmp_path):
     path = tmp_path / "a.xls"
     book.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "## Data" in text
     assert "| a | b |" in text
@@ -272,7 +272,7 @@ def test_a_picture_of_a_word_document_is_marked(tmp_path):
     path = tmp_path / "a.docx"
     document.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "[image]" in text
     assert "Before the picture." in text
@@ -292,7 +292,7 @@ def test_a_picture_of_a_slide_is_marked(tmp_path):
     path = tmp_path / "a.pptx"
     show.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "[image]" in text
     assert "## The slide" in text
@@ -315,7 +315,7 @@ def test_a_chart_of_a_sheet_is_marked(tmp_path):
     path = tmp_path / "a.xlsx"
     book.save(str(path))
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "[chart]" in text
     assert "| a | b |" in text
@@ -361,7 +361,7 @@ def test_an_old_word_document_is_converted_by_the_office_and_read(tmp_path):
     document.save(str(source))
     convert.run(source, "doc", tmp_path)
 
-    text = loader.read(tmp_path / "a.doc")
+    text = loader.read(tmp_path / "a.doc").text
 
     assert "# The title" in text
     assert "The words." in text
@@ -381,7 +381,7 @@ def test_an_old_slide_show_is_converted_by_the_office_and_read(tmp_path):
     show.save(str(source))
     convert.run(source, "ppt", tmp_path)
 
-    text = loader.read(tmp_path / "a.ppt")
+    text = loader.read(tmp_path / "a.ppt").text
 
     assert "## The slide" in text
     assert "- one" in text

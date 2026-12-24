@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pytest
 
+from rag_agent import scan
+from rag_agent.document import Notice
 from rag_agent.index import Indexer, documents, owners, prune
 from rag_agent.store import Store
 from tests.rag_agent.fakes import FakeEmbedder
@@ -126,6 +128,18 @@ def test_an_empty_document_adds_nothing(tmp_path):
 
     assert Indexer(store, FakeEmbedder()).add_text("doc.md", "") == 0
     assert store.count() == 0
+
+
+def test_the_pages_that_were_not_read_are_remembered(tmp_path):
+    """The notices of a document are kept: they are said at the end of the ingest."""
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+
+    indexer.add_batch([("doc.pdf", "the words of the document", 0.0, 0, [Notice(scan.SCAN, [3])])])
+
+    assert indexer.notices
+    assert indexer.notices[0][0] == "doc.pdf"
+    assert indexer.notices[0][1].pages == [3]
 
 
 def test_a_document_that_is_read_twice_is_in_the_index_once(tmp_path):

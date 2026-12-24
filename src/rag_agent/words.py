@@ -356,6 +356,26 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "not read: {count} documents",
         "zh": "没有读进来：{count} 篇文档",
     },
+    "pages_not_read": {
+        "en": "not read: {count} pages",
+        "zh": "没有读出来：{count} 页",
+    },
+    "scan_notice": {
+        "en": (
+            "scan pages: {pages}. the words of them are inside a picture, and the agent "
+            "cannot read them yet. the OCR program {program} and the extra {extra} would read them"
+        ),
+        "zh": (
+            "扫描件：第 {pages} 页。它们的字在图片里，代理暂时还读不了。读它们要靠 OCR 程序 {program} 和 extra {extra}"
+        ),
+    },
+    "picture_notice": {
+        "en": (
+            "pictures not read: pages {pages}. the agent has no model that sees. "
+            "the model of the role {role} of the registry would read them"
+        ),
+        "zh": ("没有读出来的图片：第 {pages} 页。代理没有能看图的模型。读它们要靠注册表里角色 {role} 的模型"),
+    },
     "can_do": {
         "en": "can do",
         "zh": "能做的角色",

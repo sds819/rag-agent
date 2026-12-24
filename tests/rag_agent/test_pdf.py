@@ -11,7 +11,7 @@ import importlib.util
 
 import pytest
 
-from rag_agent import loader, pdf
+from rag_agent import loader, pdf, scan
 
 from .documents import pdf_placed
 
@@ -39,7 +39,7 @@ def test_the_lines_of_a_page_are_put_back_into_a_paragraph(tmp_path):
         )
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert text == "The first line of the paragraph the second line of the paragraph and the third one"
 
@@ -58,7 +58,7 @@ def test_an_indented_line_starts_a_new_paragraph(tmp_path):
         )
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert text.split("\n\n") == [
         "The first line of the paragraph and the second line",
@@ -78,7 +78,7 @@ def test_bigger_letters_are_a_title(tmp_path):
         )
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert text.startswith("# The title of the chapter")
     assert "The words of the page." in text
@@ -99,7 +99,7 @@ def test_a_title_that_stands_on_two_lines_is_one_title(tmp_path):
         )
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert text.startswith("# The title of the chapter")
     assert text.count("#") == 1
@@ -110,7 +110,7 @@ def test_the_words_of_a_page_keep_their_spaces(tmp_path):
     path = tmp_path / "a.pdf"
     path.write_bytes(_page([(70, 600, 20, "the cat sleeps")]))
 
-    assert loader.read(path) == "the cat sleeps"
+    assert loader.read(path).text == "the cat sleeps"
 
 
 def test_a_page_of_a_pdf_that_has_no_words_is_skipped(tmp_path):
@@ -118,7 +118,7 @@ def test_a_page_of_a_pdf_that_has_no_words_is_skipped(tmp_path):
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_placed([[], [(70, 600, 20, "The words of the page.")]]))
 
-    assert loader.read(path) == "The words of the page."
+    assert loader.read(path).text == "The words of the page."
 
 
 def test_a_picture_of_a_page_is_marked_where_it_stands(tmp_path):
@@ -134,18 +134,63 @@ def test_a_picture_of_a_page_is_marked_where_it_stands(tmp_path):
         )
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert "[image (page 2)]" in text
     assert text.index("The words of the page.") < text.index("[image (page 2)]")
 
 
-def test_a_page_of_a_picture_alone_says_where_the_picture_is(tmp_path):
-    """A page of a picture and of nothing else still says where it is."""
+def test_a_page_of_a_picture_alone_is_a_scan_and_says_where_it_is(tmp_path):
+    """A page that is a picture of a page is a scan: it says so."""
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
 
-    assert loader.read(path) == "[image (page 1)]"
+    assert loader.read(path).text == "[scan (page 1)]"
+
+
+def test_a_scan_is_named_in_the_notices_of_the_document(tmp_path):
+    """A scan has no words to give: the pages of it are said."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[], []], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    assert read.notices
+    assert read.notices[0].kind == scan.SCAN
+    assert read.notices[0].pages == [1]
+
+
+def test_a_figure_inside_a_page_of_words_is_named_too(tmp_path):
+    """A picture big enough to be a figure is a picture that was not read."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 600, 20, "The words of the page.")]],
+            pictures=[(0, 50, 100, 300, 300)],
+        )
+    )
+
+    read = loader.read(path)
+
+    assert "[image (page 1)]" in read.text
+    assert read.notices[0].kind == scan.PICTURE
+    assert read.notices[0].pages == [1]
+
+
+def test_a_small_picture_is_not_a_notice(tmp_path):
+    """A small picture is a mark: it is said where it stands, and nothing more."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 600, 20, "The words of the page.")]],
+            pictures=[(0, 100, 300, 200, 150)],
+        )
+    )
+
+    read = loader.read(path)
+
+    assert "[image (page 1)]" in read.text
+    assert read.notices == []
 
 
 def test_the_letters_of_a_chart_are_not_paragraphs_of_their_own(tmp_path):
@@ -165,7 +210,7 @@ def test_the_letters_of_a_chart_are_not_paragraphs_of_their_own(tmp_path):
         )
     )
 
-    text = loader.read(path)
+    text = loader.read(path).text
 
     assert text.count("\n\n") == 1
     assert "120 90 60" in text

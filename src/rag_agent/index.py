@@ -37,22 +37,26 @@ def _hidden(path: Path) -> bool:
     return any(part.startswith(".") and part not in (".", "..") for part in path.parts)
 
 
-def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int]:
+def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int, list[Any]]:
     """A text to be indexed: a source, the text, and what is known of the file."""
+    if len(item) >= 5:
+        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), list(item[4])
     if len(item) == 4:
-        return str(item[0]), str(item[1]), float(item[2]), int(item[3])
-    return str(item[0]), str(item[1]), 0.0, 0
+        return str(item[0]), str(item[1]), float(item[2]), int(item[3]), []
+    return str(item[0]), str(item[1]), 0.0, 0, []
 
 
-def _read(path: Path) -> tuple[str, str, float, int]:
+def _read(path: Path) -> tuple[str, str, float, int, list[Any]]:
     """A document of the disk: its text, and when it was last touched.
 
     The text comes from the loader: every kind of file has its own reader, and
     a kind the agent does not know is an error with the name of the file in it.
+    The notices of the document come with it: what the reader could not read
+    is said at the end of the ingest.
     """
-    text = read_file(path)
+    read = read_file(path)
     stat = path.stat()
-    return str(path), text, float(stat.st_mtime), int(stat.st_size)
+    return str(path), read.text, float(stat.st_mtime), int(stat.st_size), list(read.notices)
 
 
 def documents(paths: list[str]) -> list[Path]:
@@ -178,6 +182,12 @@ class Indexer:
         A document that cannot be read does not stop the others: the others are
         worth indexing, and the one that failed is said at the end.
         """
+        self.notices: list[tuple[str, Any]] = []
+        """The parts of the documents that could not be read, and which pages.
+
+        A page of a scan and a figure inside a page of words: the words are
+        there, the picture is not, and the pages are said at the end.
+        """
 
     def add_text(self, source: str, text: str, mtime: float = 0.0, size: int = 0) -> int:
         """A text goes into the index. The answer is how many pieces it became."""
@@ -196,7 +206,9 @@ class Indexer:
         pending = 0
         count = 0
         for item in items:
-            source, text, mtime, size = _item(item)
+            source, text, mtime, size, notices = _item(item)
+            for notice in notices:
+                self.notices.append((source, notice))
             fingerprint = digest(text)
             known = self.store.document(source)
             if not self.rebuild and known is not None and str(known["content_hash"]) == fingerprint:

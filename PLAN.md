@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.10.0（635 个测试通过）——M4–M29 全部落地
+- 现在：0.11.0（652 个测试通过）——M4–M30 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -47,6 +47,7 @@ uv run mypy src          # M6 起加入
 | **M27** | 选文档时先过滤：只给读得动的那些 | §7.2 | M26 | ✅ 选择器只给读得动的后缀；清单写在页面上 |
 | **M28** | pdf 按版面读：段落、标题、跨页 | §7.2 | M26 | ✅ 词是 pypdf 的，位置是我们的；块有标题，段落从句子头开始 |
 | **M29** | 图与表：图有记号，标签不成块 | §7.2 | M26 | ✅ 图在页上站哪儿就标在哪儿；图表的标签回到段落里 |
+| **M30** | 判断与路由：先判每一页，再走一条路 | §7.2 | M29 | ✅ 扫描件与图各自认出来；读不动的页说出来，并点名读它要靠什么 |
 
 **顺序上的硬约束**：
 
@@ -1331,6 +1332,55 @@ multipart 的解法、上传目录、名字的清理）、`page.py`（固定宽�
 `_charts_of()`）、`tests/rag_agent/test_pdf.py`（+3 个测试）、
 `tests/rag_agent/test_loader.py`（+3 个测试）、`tests/rag_agent/documents.py`
 （`pdf_placed` 的 pictures、`picture_bytes`）、`DESIGN.md` §7.2。
+
+---
+
+## M30 · 判断与路由：先判每一页，再走一条路
+
+**要什么**：不是每一页都是一页词。**扫描件**是"一页页的图片"，词在图片里面，读词的
+读法在那里找不到东西；词页里的**图**是另一回事——旁边的词是词，图是图。用户的设计是：
+先判断是不是扫描件，是就用扫描解析工具读出文字（tesseract 认字，pymupdf 把页面
+栅格化）；还有图片解析工具读不出来的，用小模型读出图片内容（DashScope 的 `vision`
+角色）。这一步**先做判断和路由**：判断和路由是零依赖、可离线测的那一半，读法是
+下一步的事。
+
+**怎么做**：
+
+1. **判断**（`scan.py`）：一页有几个词（不到 40 个字就算没有词），图盖住页面的多少
+   （`_pictures()` 的框 ÷ 页面面积）。盖住六成以上而且没有词 → **扫描件**；有词而且
+   图盖住一成以上 → **图**；其余 → **词页**。
+2. **路由表**（`scan.py`）：每条路连同它的工具一起命名——扫描件 → OCR 程序
+   `tesseract` 加 extra `rag-agent-lite[scan]`；图 → 注册表里的 `vision` 角色。
+   工具不在，路由就只是名字——所以路由表是**给读法用的**，不是给话用的。
+3. **通知**（`document.py`）：`Document` 是词和通知，`Notice` 是哪一页、是什么。
+   `loader.read(path)` 给的就是它：词在 `text` 里，通知在 `notices` 里。
+4. **说出来**：`index.Indexer.notices` 收下通知；命令在 ingest 之后说这些页，
+   页面在读文档的时候也说。话是两种语言都有的（`words.py`）。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 30.1 `scan.py` | 判断与路由 | 没有词且图盖住页面 → 扫描件；词页 → 词 |
+| 30.2 `document.py` | 词与通知 | `loader.read` 给的是文档，不是字符串 |
+| 30.3 `pdf.py` | 逐页判断 | 扫描页抽出 `[scan (page 1)]`，通知说第几页 |
+| 30.4 命令与页面 | 说读不动的页 | ingest 之后说，文档页也说 |
+| 30.5 门 | 离线测试 | 652 个测试通过，ruff、mypy 过 |
+
+**验收**：两本真实的书（《段永平传》《投资的本质》）的封面都被判成扫描件——ingest
+之后说 `scan pages: 1`，并点名读它要靠 `tesseract` 和 `rag-agent-lite[scan]`；
+词页里的大图说"没有读出来"，点名注册表里的 `vision` 角色；中英文两套话都在。
+
+**下一步（还没做）**：OCR 的读法（tesseract + pymupdf 栅格化，extra
+`rag-agent-lite[scan]`）、`vision` 角色（DashScope）。这两样一个要装程序，一个要
+花钱，所以先落判断与路由——判断与路由本身零依赖，离线就能测。
+
+**状态：已完成**（2026-12-24，652 个测试通过）。落地产物：`src/rag_agent/scan.py`
+（新）、`src/rag_agent/document.py`（新）、`src/rag_agent/pdf.py`（逐页判断与记号）、
+`src/rag_agent/loader.py`（`Document`）、`src/rag_agent/index.py`（`notices`）、
+`src/rag_agent/cli.py`（说读不动的页）、`src/rag_agent/web.py`（页面也说）、
+`src/rag_agent/words.py`（两套话）、`tests/rag_agent/test_scan.py`（新，7 个测试）、
+`tests/rag_agent/test_pdf.py`（+3 个测试）、`tests/rag_agent/test_index.py`
+（+1 个测试）、`tests/rag_agent/test_cli.py`（+2 个测试）、
+`tests/rag_agent/test_web_documents.py`（+1 个测试）、`DESIGN.md` §7.2 与 §16。
 
 ---
 
