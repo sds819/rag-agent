@@ -10,6 +10,7 @@ import pytest
 
 from rag_agent import cli, config, evaluate
 from rag_agent.store import Store
+from tests.rag_agent.documents import pdf_bytes, word_bytes
 from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker
 
 GOLDEN = Path(__file__).resolve().parents[2] / "eval" / "golden.yaml"
@@ -604,6 +605,36 @@ def test_a_model_that_does_not_answer_is_said_so(tmp_path, monkeypatch, capsys):
     out = capsys.readouterr().out
     assert code == 6
     assert "the key is not there" in out
+
+
+def test_a_pdf_and_a_word_document_go_into_the_index(tmp_path, monkeypatch, capsys):
+    """The kinds the agent reads are the kinds the index holds, words and all."""
+    pytest.importorskip("pypdf")
+    pytest.importorskip("docx")
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.pdf").write_bytes(pdf_bytes(["The cat sleeps in the room of the context."]))
+    (docs / "b.docx").write_bytes(word_bytes("The title", "The words of the document."))
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    assert code == 0
+    store = Store(db)
+    try:
+        sources = [row["source"] for row in store.sources()]
+        words = []
+        for source in sources:
+            words += [piece["text"] for piece in store.pieces_of(source)]
+    finally:
+        store.close()
+    assert any("a.pdf" in source for source in sources)
+    assert any("b.docx" in source for source in sources)
+    assert any("The cat sleeps in the room of the context." in text for text in words)
+    assert any("The words of the document." in text for text in words)
 
 
 def test_a_document_that_cannot_be_read_does_not_stop_the_others(tmp_path, monkeypatch, capsys):

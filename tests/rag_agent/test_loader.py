@@ -9,6 +9,8 @@ import pytest
 
 from rag_agent import convert, loader
 
+from .documents import pdf_bytes
+
 
 def _has(name: str) -> bool:
     """Whether the reader of an office document is installed."""
@@ -28,6 +30,8 @@ office_readers = pytest.mark.skipif(
     not all(_has(name) for name in ("docx", "openpyxl", "pptx")),
     reason="the readers of the office are not installed",
 )
+
+pdf_reader = pytest.mark.skipif(not _has("pypdf"), reason="the reader of the pdf is not installed")
 
 
 def test_a_text_file_is_its_own_text(tmp_path):
@@ -69,6 +73,38 @@ def test_a_file_of_a_kind_the_agent_does_not_know_is_an_error(tmp_path):
         loader.read(path)
 
     assert "a.xyz" in str(error.value)
+
+
+@pdf_reader
+def test_a_pdf_is_read_as_the_words_of_its_pages(tmp_path):
+    """A pdf is read: the words of every page, one page after the other."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_bytes(["The cat sleeps in the room.", "The window is a hole in the wall."]))
+
+    text = loader.read(path)
+
+    assert "The cat sleeps in the room." in text
+    assert "The window is a hole in the wall." in text
+
+
+@pdf_reader
+def test_the_pages_of_a_pdf_keep_their_order(tmp_path):
+    """The pages come one after the other, in the order of the document."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_bytes(["first page", "second page", "third page"]))
+
+    text = loader.read(path)
+
+    assert text.index("first page") < text.index("second page") < text.index("third page")
+
+
+@pdf_reader
+def test_a_pdf_with_no_words_is_read_as_nothing(tmp_path):
+    """A page of a pdf that has no words on it is not a mistake."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_bytes([]))
+
+    assert loader.read(path).strip() == ""
 
 
 def test_a_pdf_without_the_extra_says_what_to_install(tmp_path):

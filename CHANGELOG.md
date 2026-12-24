@@ -45,7 +45,11 @@ change.
   itself — a kind it does not know is named, with the file.
 - **The gates read the office too.** The CI installs the extras, so the
   readers of the office are covered by the tests instead of being code nobody
-  runs.
+  runs. The tests write the documents themselves — a pdf is written byte by
+  byte, a word document with the reader of the office — so a test needs no
+  tool that makes documents, and the words inside the file are known exactly:
+  a pdf is read into its words, page after page, and a pdf and a word
+  document go into the index with their words in them.
 
 ## 0.9.3 — the page of the documents is three columns from the start
 

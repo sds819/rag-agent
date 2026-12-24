@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.10.0（616 个测试通过）——M4–M27 全部落地
+- 现在：0.10.0（620 个测试通过）——M4–M27 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -1234,12 +1234,12 @@ multipart 的解法、上传目录、名字的清理）、`page.py`（固定宽�
 | 27.1 `loader.accept()` | 读得动的后缀清单 | 清单就是 `SUFFIXES` 的键，没有多余的 |
 | 27.2 `page.upload_form()` | `accept` 属性 + 脚注 | 页面上有 `accept="…"`，脚注列出清单 |
 | 27.3 `words.py` | 新词 `the_kinds_it_reads`，英中两种 | 页面中英两版都出现 |
-| 27.4 门 | 离线测试 | 616 个测试通过，ruff、mypy 过 |
+| 27.4 门 | 离线测试 | 620 个测试通过，ruff、mypy 过 |
 
 **验收**：文档页的文件输入带着 `accept`，里面有 `.md`、`.txt`、`.pdf`、`.doc`、
 `.xls`、`.ppt`；页面上写着代理读得动哪些；不认识的种类在后端仍然报错说文件名。
 
-**状态：已完成**（2026-12-24，616 个测试通过）。落地产物：`loader.py`
+**状态：已完成**（2026-12-24，620 个测试通过）。落地产物：`loader.py`
 （`accept()`）、`page.py`（`upload_form()` 的 `accept` 与脚注）、`web.py`
 （把 `loader.accept()` 交给页面）、`words.py`、`tests/rag_agent/test_loader.py`、
 `tests/rag_agent/test_web_documents.py`、`DESIGN_PAGE.md` §11.4。
