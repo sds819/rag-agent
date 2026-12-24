@@ -49,6 +49,45 @@ def pdf_bytes(pages: list[str]) -> bytes:
     return out
 
 
+def pdf_placed(pages: list[list[tuple[float, float, float, str]]]) -> bytes:
+    """A pdf whose lines stand where the test puts them.
+
+    A line is a place (x, y), a size of the letters and the words. The place
+    is what the reader uses: an indented line starts a paragraph, and bigger
+    letters are a title.
+    """
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
+    kids = " ".join(f"{3 + number * 2} 0 R" for number in range(len(pages)))
+    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode())
+    font = 3 + len(pages) * 2
+    for number, lines in enumerate(pages):
+        page = 3 + number * 2
+        content = page + 1
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 700] /Contents {content} 0 R "
+            f"/Resources << /Font << /F1 {font} 0 R >> >> >>".encode()
+        )
+        stream = ""
+        for x, y, size, words in lines:
+            stream += f"BT /F1 {size} Tf 1 0 0 1 {x} {y} Tm ({words}) Tj ET\n"
+        raw = stream.encode()
+        objects.append(b"<< /Length " + str(len(raw)).encode() + b" >>\nstream\n" + raw + b"\nendstream")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+
+    out = b"%PDF-1.4\n"
+    offsets: list[int] = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+    return out
+
+
 def word_bytes(title: str, words: str) -> bytes:
     """A word document: a heading, a paragraph, and nothing else."""
     import docx

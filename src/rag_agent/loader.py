@@ -19,7 +19,7 @@ import html.parser
 import io
 from pathlib import Path
 
-from rag_agent import office, table
+from rag_agent import office, pdf, table
 
 MARKDOWN = "markdown"
 TEXT = "text"
@@ -52,7 +52,7 @@ SUFFIXES: dict[str, str] = {
 }
 """The kind of every suffix the agent reads."""
 
-PDF_EXTRA = "pip install 'rag-agent-lite[pdf]'"
+PDF_EXTRA = pdf.EXTRA
 """The words that say how to get the reader of a pdf."""
 
 
@@ -105,20 +105,17 @@ def _html(text: str) -> str:
 
 
 def _pdf(path: Path) -> str:
-    """The words of a pdf: the pages, one after the other.
+    """The words of a pdf: its titles and its paragraphs.
 
-    The reader of a pdf is not always installed: the extra `rag-agent-lite[pdf]`
-    brings it, and the error says so instead of failing quietly.
+    A pdf is a picture of a page, so the reader puts the lines back into the
+    paragraphs the page meant. The reader of a pdf is not always installed:
+    the extra `rag-agent-lite[pdf]` brings it, and the error says so instead
+    of failing quietly.
     """
     try:
-        from pypdf import PdfReader
-    except ImportError as error:
-        raise LoaderError(f"a pdf needs the extra: {PDF_EXTRA}") from error
-    try:
-        reader = PdfReader(str(path))
-        return "\n\n".join(page.extract_text() or "" for page in reader.pages)
-    except Exception as error:
-        raise LoaderError(f"'{path.name}' is not a readable pdf: {error}") from error
+        return pdf.read(path)
+    except pdf.PdfError as error:
+        raise LoaderError(str(error)) from error
 
 
 def kind_of(path: Path | str) -> str:

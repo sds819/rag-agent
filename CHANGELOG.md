@@ -50,6 +50,18 @@ change.
   tool that makes documents, and the words inside the file are known exactly:
   a pdf is read into its words, page after page, and a pdf and a word
   document go into the index with their words in them.
+- **A pdf is read by its layout, not as a stream of letters.** A pdf is a
+  picture of a page: the words stand where the page says they stand. The
+  reader now puts the lines back into the paragraphs the page meant — an
+  indented line starts a paragraph, a bigger line is a title, and a paragraph
+  that a page break cut in half goes on on the next page. The words are
+  pypdf's own (it knows the width of every letter, so it knows where a space
+  belongs); the coordinates only say what the structure is. The result is
+  markdown, like every other kind of document, so the chunks of a pdf now
+  begin at the head of a paragraph and carry the title of the chapter they
+  came from — before, they began in the middle of a sentence and had no title
+  at all. Two real books were the proof: 《段永平传》 gives 44 headings and
+  its pdf has 44 bookmarks, 《投资的本质》 gives 69 and its pdf has 71.
 
 ## 0.9.3 — the page of the documents is three columns from the start
 

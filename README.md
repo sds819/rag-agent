@@ -396,6 +396,13 @@ agent finds it, asks it to write the new format, and reads the result. A file
 that cannot be read does not take the rest of the folder with it — it is named
 at the end, with the reason.
 
+A pdf is read by its **layout**: the words stand where the page says they
+stand, and the agent puts the lines back into the paragraphs the page meant —
+an indented line starts a paragraph, a bigger line is a title, and a paragraph
+that a page break cut in half goes on on the next page. So the pieces of a pdf
+begin at the head of a paragraph and carry the title of the chapter they came
+from.
+
 ## The knobs
 
 The numbers of the search are worth turning, and worth remembering.
