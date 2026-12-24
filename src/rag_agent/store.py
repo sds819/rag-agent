@@ -127,11 +127,25 @@ CREATE TABLE IF NOT EXISTS chunk_flag (
     rule     TEXT NOT NULL,
     at       REAL NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS talk (
+    collection TEXT NOT NULL,
+    session    TEXT NOT NULL,
+    body       TEXT NOT NULL DEFAULT '{}',
+    updated_at REAL NOT NULL,
+    PRIMARY KEY (collection, session)
+);
 """
 """The pieces that try to speak for themselves, and the rule that gave them away.
 
 The table is an addition, not a change: an index of the old shape has no flags,
 and a piece with no flag is a piece that is taken at its word.
+
+The talk is the conversation of a session: the turns of it and the state they
+leave. The run table is the account of the answers; the talk is the memory of
+the agent, and a memory that dies with the process is not a memory. The body is
+the text of the talk as the module of the talk writes it: the store holds it and
+does not know its shape.
 """
 
 
@@ -882,3 +896,35 @@ class Store:
             citations=_plain(row[10], []),
             answer=str(row[11] or ""),
         )
+
+    # ---- the talk ----
+
+    def talk(self, session: str) -> str:
+        """The talk of a session, as it was written down.
+
+        An empty text is a session that has not talked yet: the talk of a
+        session is read in this collection only, and a session of another
+        collection is not a session of this one.
+        """
+        row = self.conn.execute(
+            "SELECT body FROM talk WHERE collection = ? AND session = ?",
+            (self.collection, str(session or "")),
+        ).fetchone()
+        if row is None:
+            return ""
+        return str(row["body"] or "")
+
+    def write_talk(self, session: str, body: str) -> None:
+        """The talk of a session is written down.
+
+        The body is the text of the talk: the module of the talk writes it and
+        the store only holds it. Writing it again writes over it: a session
+        has one talk, and the newest of it is the true one.
+        """
+        self.conn.execute(
+            "INSERT INTO talk (collection, session, body, updated_at) VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(collection, session) DO UPDATE SET body = excluded.body,"
+            " updated_at = excluded.updated_at",
+            (self.collection, str(session or ""), str(body or ""), time.time()),
+        )
+        self.conn.commit()

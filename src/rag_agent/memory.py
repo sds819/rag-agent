@@ -21,6 +21,7 @@ said. Nothing of the talk is lost because a model did not answer.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -236,6 +237,50 @@ class Memory:
         if self.state:
             state = "\n\n".join(entry.as_text() for entry in self.state)
         return f"The state so far:\n{state}\n\nThe turns:\n{lines}" if state else f"The turns:\n{lines}"
+
+
+def as_json(talk: Memory) -> str:
+    """The talk, as it is written down.
+
+    The talk is written as data: the state as its entries, the turns as their
+    question and their answer. It is written down so that the talk of a
+    session is still there when the process that held it is gone.
+    """
+    data = {
+        "state": [{"kind": entry.kind, "words": entry.words} for entry in talk.state],
+        "turns": [{"question": turn.question, "answer": turn.answer} for turn in talk.turns],
+        "compressed": int(talk.compressed),
+    }
+    return json.dumps(data, ensure_ascii=False)
+
+
+def from_json(text: str) -> Memory:
+    """The talk, as it was written down.
+
+    A body that cannot be read is no talk: the memory starts empty rather than
+    with something broken. A talk that was written by another version of the
+    agent is read as far as it goes, and the rest is left out.
+    """
+    try:
+        data = json.loads(str(text or "") or "{}")
+    except (TypeError, ValueError):
+        return Memory()
+    if not isinstance(data, dict):
+        return Memory()
+    state: list[Entry] = []
+    for one in data.get("state") or []:
+        if not isinstance(one, dict):
+            continue
+        kind = kind_of(str(one.get("kind") or ""))
+        words = str(one.get("words") or "").strip()
+        if kind and words:
+            state.append(Entry(kind, words))
+    turns: list[Turn] = []
+    for one in data.get("turns") or []:
+        if not isinstance(one, dict):
+            continue
+        turns.append(Turn(str(one.get("question") or ""), str(one.get("answer") or "")))
+    return Memory(turns=turns, state=state, compressed=int(data.get("compressed") or 0))
 
 
 def parse(text: str) -> list[Entry]:
