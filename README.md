@@ -491,7 +491,7 @@ workflow runs and stops at the publish.
 The versions that are already on PyPI have no tag of their own: what is
 published cannot be taken back, and PyPI takes no second file of the same
 name. The source commit is the record, and `CHANGELOG.md` writes down which
-commit each of the six versions came from.
+commit each of the seven versions came from.
 
 ## The layout of this repository
 

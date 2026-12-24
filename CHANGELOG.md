@@ -24,6 +24,11 @@ Now each column scrolls on its own, and the screen stays where it is.
   of them empty.
 - **On a narrow screen the columns stand one under the other** and the area of
   the page scrolls as a whole — one scrollbar, not four.
+- **Where 0.9.2 came from.** The wheel and the sdist of 0.9.2 on PyPI were built
+  from the commit `fffc19b`, by the workflow, on its tag — every file of the
+  sdist is the copy of the file in that commit, byte for byte. That tag was
+  removed afterwards, so 0.9.2 has no tag of its own either: what is published
+  cannot be taken back, and PyPI takes no second file of the same name.
 
 ## 0.9.1 — the ways the page is stopped
 
@@ -144,7 +149,7 @@ says where each of them came from.
 
 - **Every published version names its commit.** 0.6.0 was built from `70e943c`,
   0.6.1 from `53e3b85`, 0.6.2 from `2bb4973`, 0.6.3 from `f440d99` and 0.6.4
-  from `0c5f3ea`; 0.6.5 from `f48cba0`. The
+  from `0c5f3ea`; 0.6.5 from `f48cba0`, and 0.9.2 from `fffc19b`. The
   changelog, the plan and the design each write it down, so the record does not
   live in one place only.
 - **The one that never had a tag.** 0.6.0 was uploaded by hand, with a token of
