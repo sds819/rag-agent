@@ -597,6 +597,7 @@ class Handler(BaseHTTPRequestHandler):
         said = [
             "bring_a_document",
             "choose_a_file",
+            "the_kinds_it_reads",
             "paste_the_text",
             "the_path_of_the_file",
             "the_name_of_the_document",
@@ -631,7 +632,7 @@ class Handler(BaseHTTPRequestHandler):
             language=self.language,
             collection=self._collection_chip(),
             notice=trouble or notice,
-            form=page.upload_form(self.token, said),
+            form=page.upload_form(self.token, said, loader.accept()),
             original=original,
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"]),

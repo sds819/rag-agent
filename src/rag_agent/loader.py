@@ -137,6 +137,16 @@ def kinds() -> dict[str, str]:
     return dict(SUFFIXES)
 
 
+def accept() -> str:
+    """The suffixes the agent reads, as the picker of a browser is told.
+
+    The browser filters the files it offers with this: the user chooses a
+    document the agent can read, instead of finding out afterwards that the
+    document cannot be read.
+    """
+    return ",".join(sorted(SUFFIXES))
+
+
 def _plain(path: Path) -> str:
     """The text of a file of words, without the mark of the byte order.
 

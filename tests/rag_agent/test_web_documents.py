@@ -121,6 +121,16 @@ def test_the_documents_page_has_the_three_ways_in(served):
     assert 'name="path"' in page
 
 
+def test_the_picker_offers_only_the_kinds_the_agent_reads(served):
+    """The browser is told what the agent can read: the choice is filtered."""
+    _, address = served
+    page = _get(address, "/documents")
+    assert 'accept="' in page
+    for suffix in (".md", ".txt", ".pdf", ".doc", ".xls", ".ppt", ".csv"):
+        assert suffix in page
+    assert "the agent reads these" in page
+
+
 def test_a_file_that_was_chosen_is_shown_and_cut(served):
     """The file is shown as it was, and as it was cut."""
     _, address = served

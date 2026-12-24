@@ -560,7 +560,7 @@ def recent_documents(self, limit: int = 5) -> list[dict[str, Any]]:
 
 | 字段 | 是什么 |
 | --- | --- |
-| `file` | `<input type="file">`，选了文件就用它 |
+| `file` | `<input type="file">`，带 `accept`，选了文件就用它 |
 | `text` | `<textarea>`，贴的文字 |
 | `path` | `<input type="text">`，本机文件路径 |
 | `name` | 文档的名字（选了文件就用文件名，没选就用这个） |
@@ -574,6 +574,12 @@ def recent_documents(self, limit: int = 5) -> list[dict[str, Any]]:
 - **路径**：`loader.read(路径)`；路径不在 → 页面说一句；后缀不认识 →
   `loader.LoaderError` → 页面说一句（**说出是哪个文件**，房规：不认识的
   文件类型要报错并说出文件名）。
+
+**选择器只给读得动的那些**：`accept` 里是代理读得动的后缀
+（`loader.accept()`：`.md .txt .rst .html .csv .tsv .pdf .docx .docm .doc
+.xlsx .xlsm .xls .pptx .ppt`）。浏览器的文件选择器据此过滤——用户挑的是一份
+读得动的文档，而不是挑完了才被告知读不动。页面在选择器下面把这份清单写出来
+（房规：用户看得见代理的边界）。
 
 **multipart 怎么解**：`email.parser.BytesParser` + `compat32` 策略，
 `get_payload(decode=True)` 取字节。不引第三方库——页面是标准库的。

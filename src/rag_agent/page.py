@@ -767,18 +767,28 @@ def render_documents(view: Documents) -> str:
     )
 
 
-def upload_form(token: str, words: dict[str, str]) -> str:
+def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
     """The three ways a document comes in: a file, a text, or a path.
 
     One form carries all three: the browser sends them the same way, and the
     server takes the first one that is there.
+
+    The `accept` is the list of the kinds the agent reads: the browser offers
+    only those files, so the user chooses a document that can be read instead
+    of finding out afterwards that it cannot.
     """
+    picker = f' accept="{escape(accept)}"' if accept else ""
+    kinds = " ".join(part for part in accept.split(",") if part)
+    note = ""
+    if kinds:
+        said = words.get("the_kinds_it_reads", "the agent reads these: {kinds}")
+        note = f'<p class="footnote">{escape(said.format(kinds=kinds))}</p>'
     body = (
         f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
         f'<form method="post" action="/documents" enctype="multipart/form-data">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<div class="field"><label for="file">{escape(words.get("choose_a_file", "choose a file"))}</label>'
-        '<input type="file" id="file" name="file"></div>'
+        f'<input type="file" id="file" name="file"{picker}>{note}</div>'
         f'<div class="field"><label for="text">{escape(words.get("paste_the_text", "paste the text"))}</label>'
         '<textarea id="text" name="text"></textarea></div>'
         f'<div class="field"><label for="path">{escape(words.get("the_path_of_the_file", "the path of a file"))}</label>'

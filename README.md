@@ -261,6 +261,9 @@ missing rerank model is said out loud in the answer.
   or the path of a file of this machine — the original and the pieces it was
   cut into, side by side; and one button writes it into the index, and that
   button is the one that costs
+- **offers only the documents it can read**: the picker of the page is told the
+  kinds the agent reads — md, txt, pdf, doc, xls, ppt and the rest — and the
+  list is written under it, so the border of the agent is visible
 
 The design of the agent is in [`DESIGN.md`](DESIGN.md) (in Chinese).
 

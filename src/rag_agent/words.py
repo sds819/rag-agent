@@ -600,6 +600,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "choose a file",
         "zh": "选一个文件",
     },
+    "the_kinds_it_reads": {
+        "en": "the agent reads these: {kinds}",
+        "zh": "代理读得动这些：{kinds}",
+    },
     "paste_the_text": {
         "en": "paste the text",
         "zh": "把文字贴在这里",

@@ -102,6 +102,20 @@ def test_the_kinds_the_agent_reads_are_told():
     assert kinds[".pptx"] == loader.POWERPOINT
 
 
+def test_the_picker_is_told_the_kinds_the_agent_reads():
+    """The suffixes of the picker are the ones the agent can read."""
+    accept = loader.accept()
+
+    assert ".md" in accept
+    assert ".txt" in accept
+    assert ".pdf" in accept
+    assert ".doc" in accept
+    assert ".xls" in accept
+    assert ".ppt" in accept
+    assert ".unknown" not in accept
+    assert accept == ",".join(sorted(loader.kinds()))
+
+
 def test_a_file_of_an_unknown_kind_is_not_supported():
     assert loader.supports("a.md") is True
     assert loader.supports("a.docx") is True

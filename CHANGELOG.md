@@ -37,6 +37,12 @@ change.
 - **A broken file says its name.** The errors of the libraries become the
   errors of the agent: `a.docx is not a readable docx: ...`, and the command
   says it in the language of the user.
+- **The picker offers only what the agent can read.** The file input of the
+  documents page carries the `accept` of the readable kinds, so the browser
+  filters the choice: a document that cannot be read is not chosen in the
+  first place. The page writes the list under the picker, so the user sees the
+  border of the agent instead of guessing it. The server still decides for
+  itself — a kind it does not know is named, with the file.
 - **The gates read the office too.** The CI installs the extras, so the
   readers of the office are covered by the tests instead of being code nobody
   runs.
