@@ -3,6 +3,24 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.9.3 — the page of the documents is three columns from the start
+
+The page of the documents was one column until a document was chosen, and three
+columns after: the page changed its shape under the user. Now the three columns
+are there from the first moment, and the two that have nothing yet say what is
+coming.
+
+- **The page of the documents takes the whole screen.** It is as wide as the
+  window, and no block of it scrolls sideways: what is too long scrolls down
+  inside its own card.
+- **The three columns are there from the first moment.** The way in (the form,
+  the files that were brought, the documents of the index) on the left, the
+  original in the middle, the pieces it was cut into on the right.
+- **The columns that wait say what is coming.** With no document chosen, the
+  middle column says "bring a document: its words will be here", and the right
+  one says where the pieces will be. An empty column that says so is better
+  than a page that changes its shape.
+
 ## 0.9.2 — every column scrolls, the screen does not
 
 The page scrolled as one long sheet: the whole screen moved to read one column.
