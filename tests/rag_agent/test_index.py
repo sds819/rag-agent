@@ -7,6 +7,7 @@ import pytest
 from rag_agent import index, scan
 from rag_agent.document import Notice
 from rag_agent.index import Indexer, documents, owners, prune
+from rag_agent.protocols import Usage
 from rag_agent.store import Store
 from tests.rag_agent.documents import picture_of
 from tests.rag_agent.fakes import FakeEmbedder, FakeVision
@@ -340,3 +341,17 @@ def test_a_document_that_cannot_be_read_does_not_stop_the_others(tmp_path):
     assert len(found.items) == 1
     assert len(found.failures) == 1
     assert "b.unknown" in found.failures[0][0]
+
+
+def test_the_notices_of_a_document_are_not_said_twice(tmp_path):
+    """The document is read once outside: its notice is one, not two."""
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder())
+    found = index.Documents()
+    found.items.append(("doc.pdf", "the words of the document", 0.0, 0, [Notice(scan.SCAN, [3])], Usage()))
+    found.notices.append(("doc.pdf", Notice(scan.SCAN, [3])))
+
+    indexer.add_documents(found)
+
+    assert len(indexer.notices) == 1
+    assert indexer.notices[0][1].pages == [3]

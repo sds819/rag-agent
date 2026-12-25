@@ -318,8 +318,10 @@ class Indexer:
 
         The reading was done once, outside: the same documents go into every
         collection, and every collection embeds them in its own space.
+
+        The notices of the documents are collected by the batch itself: a
+        notice that is said twice is a page that was read twice.
         """
-        self.notices.extend(documents.notices)
         return self.add_batch(documents.items)
 
     def add_paths(self, paths: list[Path]) -> int:

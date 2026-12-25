@@ -760,6 +760,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the state of the talk",
         "zh": "这场对话的状态",
     },
+    "the_same_name_twice": {
+        "en": "the two names are the same: a model cannot be compared with itself",
+        "zh": "两个名字是同一个：模型不能跟自己比",
+    },
     "the_talk_of_the_session": {
         "en": "the talk of the session {name}: it is written down, and the next talk goes on",
         "zh": "会话 {name} 的这场对话：它写下来了，下一场接着说",

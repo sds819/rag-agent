@@ -399,3 +399,39 @@ def test_a_vector_picture_is_asked_about_the_drawing(monkeypatch):
     assert words == "a drawing of a box"
     assert reason == ""
     assert model.calls == 1
+
+
+def test_a_drawing_that_the_office_could_not_draw_is_not_a_question(monkeypatch):
+    """The office is there, and it did not draw this picture."""
+    monkeypatch.setattr(vision.convert, "binary", lambda: "soffice")
+
+    def nothing(path, target, room, output=""):
+        """The office did not draw the picture."""
+        raise vision.convert.ConversionError("the office did not draw the picture")
+
+    monkeypatch.setattr(vision.convert, "run", nothing)
+
+    picture, mime, reason = vision.prepare(b"\x00\x01\x02", "image/emf")
+
+    assert picture == b""
+    assert mime == ""
+    assert reason == scan.NO_PICTURE
+
+
+def test_a_drawing_is_named_by_its_kind(monkeypatch):
+    """The office reads the name of the file: a wmf is a wmf."""
+    names: list[str] = []
+
+    def drawn(path, target, room, output=""):
+        """The office draws the picture: the name of the file is kept."""
+        names.append(path.name)
+        made = Path(room) / (output or "picture.png")
+        made.write_bytes(picture_of())
+        return made
+
+    monkeypatch.setattr(vision.convert, "binary", lambda: "soffice")
+    monkeypatch.setattr(vision.convert, "run", drawn)
+
+    vision.prepare(b"\x00\x01\x02", "image/wmf")
+
+    assert names == ["picture.wmf"]

@@ -315,6 +315,14 @@ def _ingest(args: Any, language: str) -> int:
         if indexer.flagged:
             print(words.text("flagged", language).format(count=indexer.flagged))
         print(f"{words.text('collection', language)}: {name}")
+        """What the writing cost is said: the reading of the documents and the embedding."""
+        if indexer.usage.priced:
+            print(
+                f"{words.text('cost', language)}: {indexer.usage.cost or 0.0:.6f}"
+                f"   {words.text('tokens', language)}: {indexer.usage.tokens}"
+            )
+        else:
+            print(f"{words.text('cost_unknown', language)}   {words.text('tokens', language)}: {indexer.usage.tokens}")
     if failures:
         """The documents that were not read are said: one of them is not worth the rest."""
         for path, reason in failures:
@@ -954,6 +962,8 @@ def _run_golden(
     language: str = "en",
     judge: Any = None,
     work: str = "",
+    documents: index.Documents | None = None,
+    cutter: index.Cutter | None = None,
 ) -> tuple[evaluate.Scores, list[evaluate.Item]]:
     """The golden set is asked with one model of the registry.
 
@@ -964,6 +974,9 @@ def _run_golden(
     the embeddings is in that folder, so the second run with the same model
     does not pay for the vectors of the corpus again. Two models that are
     two exits of one model are the same model, and they share the cache.
+
+    The corpus is read once too, when the caller reads it: the documents and
+    the cutter are given in, so two runs do not read the corpus twice either.
     """
     models = _models(embedding)
     try:
@@ -972,14 +985,17 @@ def _run_golden(
         print(words.text("no_model", language).format(role="embedding"))
         return evaluate.Scores(), []
     files = index.documents([args.corpus])
-    if not files:
+    if not files and documents is None:
         print(words.text("the_golden_is_empty", language))
         return evaluate.Scores(), []
     with contextlib.ExitStack() as stack:
         folder = work or stack.enter_context(tempfile.TemporaryDirectory())
         store = Store(Path(folder) / "eval.db", _eval_collection(embedding))
-        indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER)
-        indexer.add_paths(files)
+        indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER, cutter=cutter)
+        if documents is None:
+            indexer.add_paths(files)
+        else:
+            indexer.add_documents(documents)
         retriever = Retriever(store, embedder, models.reranker(), **_tuning(args))
         agent = RagAgent(retriever, models.chatter())
         items = run_golden(chosen, agent, store, judge)
@@ -1068,10 +1084,21 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
             """A model of the registry that is not there is said so."""
             print(words.text("no_such_model", language).format(name=name))
             return 1
+    if len(set(names)) != len(names):
+        """A model cannot be compared with itself: the two names are one."""
+        print(words.text("the_same_name_twice", language))
+        return 1
+    files = index.documents([args.corpus])
+    if not files:
+        print(words.text("the_golden_is_empty", language))
+        return 1
+    """The corpus is read once and cut once: the two runs share the work."""
+    documents = index.read_documents(files, _models(names[0]).vision_model())
+    cutter = index.Cutter()
     with tempfile.TemporaryDirectory() as work:
         for name in names:
             try:
-                scores, items = _run_golden(args, chosen, name, language, judge, work)
+                scores, items = _run_golden(args, chosen, name, language, judge, work, documents, cutter)
             except ModelFailure as error:
                 print(words.text("model_failed", language).format(what=str(error)))
                 return 6

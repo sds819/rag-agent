@@ -987,3 +987,92 @@ def test_the_documents_of_a_dual_write_are_read_once(tmp_path, monkeypatch):
 
     assert code == 0
     assert len(reads) == 1
+
+
+def test_the_ingest_says_what_it_cost(tmp_path, monkeypatch, capsys):
+    """Writing into the index asks the embedding model: it costs money."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    embedder = FakeEmbedder(cost=0.25)
+    models = FakeModels()
+    monkeypatch.setattr(models, "embedder", lambda: embedder)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": models)
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(document), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "0.25" in out
+
+
+def test_the_ingest_of_a_model_without_a_price_says_the_cost_is_unknown(tmp_path, monkeypatch, capsys):
+    """A model without a price has an unknown cost, not a cost of zero."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    embedder = FakeEmbedder(priced=False)
+    models = FakeModels()
+    monkeypatch.setattr(models, "embedder", lambda: embedder)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": models)
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(document), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "unknown" in out
+
+
+def test_a_model_cannot_be_compared_with_itself(tmp_path, monkeypatch, capsys):
+    """The two names are one: there is nothing to compare."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+
+    code = cli.main(["eval", "--compare", "A_CHAT,A_CHAT", "--golden", str(GOLDEN), "--subset", "full"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "same" in out
+
+
+def test_the_corpus_of_a_comparison_is_read_once(tmp_path, monkeypatch):
+    """Two runs, one corpus: the files are read once, and the pieces are cut once."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    reads: list[str] = []
+    real = index.read_file
+
+    def counted(path, model=None, root=""):
+        """The reading of a file: it is counted, and it goes on."""
+        reads.append(str(path))
+        return real(path, model, root)
+
+    monkeypatch.setattr(index, "read_file", counted)
+    corpus = len(index.documents([str(CORPUS)]))
+
+    code = cli.main(
+        [
+            "eval",
+            "--compare",
+            "B_EMBED,C_EMBED",
+            "--golden",
+            str(GOLDEN),
+            "--subset",
+            "full",
+            "--corpus",
+            str(CORPUS),
+        ]
+    )
+
+    assert code == 0
+    assert len(reads) == corpus
