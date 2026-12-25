@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.17.0（777 个测试通过）——M4–M38 全部落地
+- 现在：0.17.0（789 个测试通过）——M4–M39 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -56,6 +56,7 @@ uv run mypy src          # M6 起加入
 | **M36** | 页面上的多轮：对话有记忆，记忆落盘 | §4.4 `DESIGN_PAGE.md` §10 | M35 | ✅ 页面上的对话接着说；对话落盘，进程关了还在 |
 | **M37** | 压缩有它自己的模型 | §4.4 | M35 | ✅ 压缩的模型可以自己钉；没钉还是写答案的那个 |
 | **M38** | loader 是可插拔的 | §7 | M26 | ✅ 读取器是一张表；新家族加进去就能读 |
+| **M39** | markdown 与 html 的图也读出来 | §7.2 | M38 | ✅ `![a](x.png)` 与 `<img src>` 里的图走看图那条路；读不出来留记号和原因 |
 
 **顺序上的硬约束**：
 
@@ -1783,6 +1784,53 @@ cookie 是会话、第二问看得见第一问、中栏是整场对话、状态�
 （`Reader`、`READERS`、`register()` / `unregister()` / `reader_of()`、
 `kinds()` 跟着表走）、`src/rag_agent/index.py`（去掉 `SUFFIXES`）、
 `tests/rag_agent/test_loader.py`、`DESIGN.md` §7。
+
+---
+
+## M39 · markdown 与 html 的图也读出来
+
+**要什么**：pdf 的图、office 的图、表里的图都走"看图"那条路了，可是
+**markdown 和 html 的图没有路**：markdown 里的 `![一张图](a.png)` 原样留在
+文字里（连一句"这里有张图"都没有），html 里的 `<img>` 被**悄悄丢掉**。
+用户把一份带图的 markdown 交进来，索引里就没有那张图。
+
+**怎么做**：
+
+1. **一个入口，两处用**：`vision.of(model, picture, mime)` 问一张图，回
+   `(词, 用量, 原因)`。`office._Figures.say` 改成调它，两处不再各写一遍。
+2. **markdown 认出 `![alt](路径)`**：`loader.PICTURE_LINK` 找出图片的位置，
+   按**相对路径**找字节；`html` 认出 `<img src>`：`_Text` 多一个回调，
+   `<img>` 的位置就是那张图的位置。
+3. **图只能在用户给的那个文件夹里**：文档指向的路径要留在根目录之内，
+   否则**拒绝**——文档没有资格让代理把机器上的文件送给模型。理由照旧是
+   一句话（`no_picture`）。
+4. **读不出来就留记号和原因**：图不见了、不是图、没有能看图的模型，
+   位置上是 `[image]`，通知里是原因（`no_picture` / `no_model` /
+   `no_vision` / `no_tiny`），命令行在入库末尾照旧说出来。
+5. **根目录一路走到底**：`loader.read(path, model, root)` →
+   `Reader.read` → `index._read` → `Indexer.add_paths`，根目录是
+   `owners()` 给的（用户给了哪个文件夹，图就能读到那个文件夹里的）。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 39.1 `vision.py` | 问一张图的公共入口 | office 与 loader 走同一条路；理由还是那几个码 |
+| 39.2 `loader.py` | markdown 与 html 的图 | 图的词站在图站过的地方；读不出来留记号和原因 |
+| 39.3 `index.py` | 根目录一路传下去 | 用户给的文件夹是图的整个世界；外面的图不读 |
+
+**验收**：`tests/rag_agent/test_loader.py`（图的词、记号、原因、外面的图
+不读、钱随文档走）、`tests/rag_agent/test_index.py`（入库时图被读了）、
+`tests/rag_agent/test_cli.py`（入库末尾说出来）。
+
+**下一步（还没做）**：图表的**画法**读不出来（柱子的高低、线的走势）；
+矢量图（emf/wmf）没有栅格化器，读不了；docx/pptx 里嵌的图表只有记号，
+没有数字。
+
+**状态：已完成**（2026-12-25，789 个测试通过）。落地产物：`src/rag_agent/vision.py`
+（`MARK`、`KINDS`、`of()`）、`src/rag_agent/loader.py`（`_Pictures`、
+`_markdown()`、`_markup()`、`PICTURE_LINK`）、`src/rag_agent/office.py`
+（走同一个入口）、`src/rag_agent/index.py`（`_root_of()`）、
+`tests/rag_agent/test_loader.py`、`tests/rag_agent/test_index.py`、
+`tests/rag_agent/test_cli.py`、`DESIGN.md` §7.2。
 
 ---
 

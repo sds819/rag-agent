@@ -28,6 +28,22 @@ user may add to.
   place to look and one place to change.
 - **A reader that leaves is a reader that is gone.** `loader.unregister()`
   takes it out, and the reader that was there reads its files again.
+- **The pictures of a markdown and of an html file are read too.** A
+  markdown points at its pictures (`![a picture](a.png)`) and an html points
+  at them (`<img src="a.png">`): the agent finds the file, asks the model
+  that sees, and what it says stands where the picture stood. Before this,
+  the markdown kept the words of the picture as they were and the html
+  dropped the picture without a word.
+- **One place asks about a picture.** The office figures and the pictures of
+  a document go through the same door, and it answers with the words, the
+  money and the reason.
+- **A document does not get to send the files of the machine to a model.** A
+  picture is read inside the folder the user gave, and a path that points
+  outside of it is refused.
+- **A picture that could not be read keeps its mark.** The mark stays where
+  the picture was, and the reason — no picture, no model, no answer, too
+  small — is said at the end of the ingest, like every other thing that was
+  not read.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
