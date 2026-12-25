@@ -206,6 +206,14 @@ the office, and the two columns of a page.
   passage and of a field (`w:ins`, `w:fldSimple`) are words of the document.
 - **The words of a content control are read.** A control (`w:sdt`) holds
   words, and the words are the document's.
+- **The rule of a cell is read.** A sheet says what may be written in a
+  cell (`dataValidation`): the values that are allowed, and the words the
+  writer left for the person who writes it wrong.
+- **The words of an embedded object are read.** An object embedded in a
+  slide (`ppt/embeddings/…`) is a file of its own: an embedded sheet is
+  read as a sheet, an embedded document as a document. The chart of a
+  slide is often such an object, and the numbers of the chart live in
+  it.
 - **The table of a pdf is a table.** The tables of a pdf were read row by row,
   and a row of a table says nothing about the table. Now the cells are found
   by the spaces between them, the columns by the rows that stand in the same
