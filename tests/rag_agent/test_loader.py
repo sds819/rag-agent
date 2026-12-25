@@ -19,6 +19,7 @@ from .documents import (
     word_with_around,
     word_with_chart,
     word_with_comments,
+    word_with_content_control,
     word_with_formula,
     word_with_merged_table,
     word_with_nested_table,
@@ -997,3 +998,14 @@ def test_the_words_that_are_not_in_the_runs_are_read(tmp_path):
 
     assert "The inserted words." in text
     assert "3" in text
+
+
+@office_readers
+def test_the_words_of_a_content_control_are_read(tmp_path):
+    """The words of a content control are the words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_content_control("The words of the control."))
+
+    text = loader.read(path).text
+
+    assert "The words of the control." in text

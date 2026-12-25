@@ -452,7 +452,7 @@ def _hidden_of(paragraph: Any) -> str:
     if element is None:
         return ""
     words: list[str] = []
-    for kind in ("ins", "fldSimple"):
+    for kind in ("ins", "fldSimple", "sdt"):
         for part in element.findall(f"{WORD_NS}{kind}"):
             for run in part.findall(f"{WORD_NS}r"):
                 text = "".join(node.text or "" for node in run.findall(f"{WORD_NS}t")).strip()
@@ -730,6 +730,13 @@ def _docx(path: Path, figures: _Figures) -> str:
                 parts.extend(_paragraph(Paragraph(child, word), word.part, figures, counting))
             elif child.tag == WORD_NS + "tbl":
                 parts.append(table.grid(_rows_of_table(Table(child, word))))
+            elif child.tag == WORD_NS + "sdt":
+                """A content control holds words: they are not in the flow of
+                the body, they are in the control."""
+                for held in child.iter(f"{WORD_NS}p"):
+                    parts.extend(_paragraph(Paragraph(held, word), word.part, figures, counting))
+                for held in child.iter(f"{WORD_NS}tbl"):
+                    parts.append(table.grid(_rows_of_table(Table(held, word))))
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
     parts.extend(_around_of(word))

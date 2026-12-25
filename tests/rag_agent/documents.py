@@ -609,3 +609,26 @@ def word_with_tracked_words(before: str, inserted: str, field: str) -> bytes:
     room = io.BytesIO()
     document.save(room)
     return room.getvalue()
+
+
+def word_with_content_control(words: str) -> bytes:
+    """A word document with a paragraph inside a content control.
+
+    A content control is a box the document puts words in, and the words
+    are not in the flow of the body: they live in the control itself.
+    """
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("The words of the body.")
+    control = (
+        '<w:sdt xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:sdtPr/>"
+        "<w:sdtContent><w:p><w:r>"
+        f"<w:t>{words}</w:t>"
+        "</w:r></w:p></w:sdtContent></w:sdt>"
+    )
+    document.element.body.append(docx.oxml.parse_xml(control))
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()
