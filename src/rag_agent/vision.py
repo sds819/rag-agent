@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import base64
 import re
+import tempfile
 from io import BytesIO
+from pathlib import Path
 from typing import Any
 
-from rag_agent import scan
+from rag_agent import convert, scan
 from rag_agent.protocols import Usage
 
 ROLE = scan.VISION
@@ -41,8 +43,24 @@ KINDS = {
     ".bmp": "image/bmp",
     ".tif": "image/tiff",
     ".tiff": "image/tiff",
+    ".emf": "image/emf",
+    ".wmf": "image/wmf",
 }
 """The kind of every picture a file of the disk may be: the name says which."""
+
+DRAWN = 3000
+"""How many dots a side of the page the office draws on may have."""
+
+BIG = 'png:impress_png_Export:{"PixelWidth":{"type":"long","value":%d},"PixelHeight":{"type":"long","value":%d}}'
+"""The filter of the office that draws a picture on a page of a given size."""
+
+VECTORS = {"image/emf", "image/wmf"}
+"""The kinds of picture that are drawings and not dots.
+
+A vector picture is a list of lines and curves: a model cannot look at it.
+The office of the machine draws it, and what the office draws is a picture a
+model can look at.
+"""
 
 PROMPT = "Describe this picture: what it shows, and the words that are written in it."
 """The words the model is asked.
@@ -104,13 +122,88 @@ class VisionError(RuntimeError):
         self.reason = reason
 
 
+def drawn(picture: bytes) -> tuple[bytes, str]:
+    """The drawing of a vector picture, drawn as dots.
+
+    A vector picture is a list of lines and curves, and a model looks at
+    dots: so the office of the machine draws it, the same office that opens
+    the old formats of the documents. What the office draws is a page with
+    the drawing on it, and the white around the drawing is cut away — a
+    model that is asked about a mostly white page sees nothing.
+
+    The office is a program of the machine, not a package of the agent: when
+    it is not there, the picture is not read, and the reason is said.
+    """
+    try:
+        convert.binary()
+    except convert.ConversionError:
+        """There is no office on this machine: a drawing cannot be drawn."""
+        return b"", scan.NO_OFFICE
+    with tempfile.TemporaryDirectory() as work:
+        room = Path(work)
+        source = room / "picture.emf"
+        source.write_bytes(picture)
+        drawn_file = _drawn_by(source, room)
+        if drawn_file is None:
+            return b"", scan.NO_OFFICE
+        try:
+            drawn_picture = drawn_file.read_bytes()
+        except OSError:
+            return b"", scan.NO_PICTURE
+    return _cropped(drawn_picture), ""
+
+
+def _drawn_by(source: Path, room: Path) -> Path | None:
+    """The picture of the office, drawn on a page as big as it can.
+
+    The office draws the picture on a page, and the drawing is a part of the
+    page: the bigger the page, the bigger the drawing, and a drawing that is
+    small on the page is a drawing no model can read. An office that is too
+    old for the big page draws a small one, and a small one is better than
+    none.
+    """
+    try:
+        return convert.run(source, BIG % (DRAWN, DRAWN), room, "picture.png")
+    except convert.ConversionError:
+        """The office of this machine does not know the big page."""
+    try:
+        return convert.run(source, "png", room, "picture.png")
+    except convert.ConversionError:
+        """The office did not draw the picture."""
+        return None
+
+
+def _cropped(picture: bytes) -> bytes:
+    """The picture without the white around it: the drawing is what matters.
+
+    A picture that cannot be opened is left as it is: the reader of the
+    pictures is not always there, and a picture is a picture.
+    """
+    try:
+        from PIL import Image, ImageChops
+    except ImportError:
+        return picture
+    try:
+        with Image.open(BytesIO(picture)) as image:
+            dots = image.convert("RGB")
+            white = Image.new("RGB", dots.size, (255, 255, 255))
+            box = ImageChops.difference(dots, white).getbbox()
+            if box:
+                dots = dots.crop(box)
+            room = BytesIO()
+            dots.save(room, format="PNG")
+            return room.getvalue()
+    except Exception:  # noqa: BLE001 - a picture that cannot be opened is left as it is
+        return picture
+
+
 def prepare(picture: bytes, mime: str = "image/png") -> tuple[bytes, str, str]:
     """The picture as it goes to the model: smaller, and of a kind it can see.
 
     The picture of a document is not always a picture a model can look at: the
     office documents keep drawings and vectors of the old office, and a model
-    that is asked about one says no. Such a picture is not sent, and the
-    reason comes back with it.
+    that is asked about one says no. A vector is drawn first — by the office
+    of the machine — and what it draws is a picture a model can look at.
 
     A picture with too few dots is not sent either: it has nothing to say, and
     the call would be money for nothing. The picture that is sent is made
@@ -122,6 +215,12 @@ def prepare(picture: bytes, mime: str = "image/png") -> tuple[bytes, str, str]:
     if not picture:
         return b"", "", scan.NO_PICTURE
     kind = (mime or "").lower()
+    if kind in VECTORS:
+        """A drawing is drawn first: a model cannot look at a list of curves."""
+        picture, why = drawn(picture)
+        if not picture:
+            return b"", "", why
+        kind = "image/png"
     if kind and kind not in READABLE:
         return b"", "", scan.NO_PICTURE
     try:

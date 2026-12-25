@@ -83,6 +83,9 @@ NO_PICTURE = "no_picture"
 NO_TINY = "no_tiny"
 """The picture has too few dots to be read."""
 
+NO_OFFICE = "no_office"
+"""The office of the machine is not there: a drawing cannot be drawn."""
+
 
 @dataclass(frozen=True)
 class Road:

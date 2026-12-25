@@ -50,11 +50,16 @@ def binary() -> str:
     raise ConversionError(f"the office is not on this machine: it is LibreOffice, and it was looked for in {looked}")
 
 
-def run(path: Path, target: str, room: Path) -> Path:
+def run(path: Path, target: str, room: Path, output: str = "") -> Path:
     """The file converted into the new format: the `.docx` of a `.doc`.
 
     The office is called with a profile of its own, so that it does not fight
     with the office the user has open, and it is called without a window.
+
+    The target may say more than the format: the office takes the options of
+    the filter with it, the way it does on the command line. The name of the
+    file that is written is given by the caller, because the name of the
+    target is then not the name of a file.
     """
     office = binary()
     profile = (room / "profile").as_uri()
@@ -77,7 +82,7 @@ def run(path: Path, target: str, room: Path) -> Path:
         raise ConversionError(f"the office did not answer in {TIMEOUT} seconds") from error
     except OSError as error:
         raise ConversionError(f"the office could not be run: {error}") from error
-    found = room / f"{path.stem}.{target}"
+    found = room / (output or f"{path.stem}.{target}")
     if not found.is_file():
         raise ConversionError(f"the office did not write '{found.name}': {said(done.stderr)}")
     return found

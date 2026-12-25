@@ -428,6 +428,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the reason: the picture is too small to be read",
         "zh": "原因：图片太小，读不出来",
     },
+    "reason_no_office": {
+        "en": "the reason: the office of the machine is not there, and it is LibreOffice that draws",
+        "zh": "原因：机器上没有 office，画图的是 LibreOffice",
+    },
     "can_do": {
         "en": "can do",
         "zh": "能做的角色",

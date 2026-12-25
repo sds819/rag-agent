@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import base64
 import importlib.util
+from io import BytesIO
+from pathlib import Path
 
 import pytest
 
@@ -24,6 +26,9 @@ pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("PIL") is None,
     reason="the reader of the pictures is not installed",
 )
+
+if importlib.util.find_spec("PIL") is not None:
+    from PIL import Image
 
 office_readers = pytest.mark.skipif(
     not all(importlib.util.find_spec(name) is not None for name in ("docx", "pptx")),
@@ -302,9 +307,95 @@ def test_the_money_of_the_reading_of_a_word_document_travels_with_it(tmp_path):
 
 
 def test_a_picture_of_a_kind_that_no_model_can_see_is_not_a_question():
-    """A drawing of the old office is not a picture a model can look at."""
-    picture, mime, reason = vision.prepare(b"\x00\x01\x02", "image/x-emf")
+    """A picture of a kind no model looks at is not asked about."""
+    picture, mime, reason = vision.prepare(b"\x00\x01\x02", "image/x-something")
 
     assert picture == b""
     assert mime == ""
     assert reason == scan.NO_PICTURE
+
+
+def test_a_vector_picture_is_drawn_before_the_model_is_asked(monkeypatch):
+    """A drawing is not dots: the office draws it, and the model looks at that."""
+    monkeypatch.setattr(vision.convert, "binary", lambda: "soffice")
+
+    def drawn(path, target, room, output=""):
+        """The office draws the picture: a png of a few dots."""
+        made = Path(room) / (output or "picture.png")
+        made.write_bytes(picture_of())
+        return made
+
+    monkeypatch.setattr(vision.convert, "run", drawn)
+
+    picture, mime, reason = vision.prepare(b"\x00\x01\x02", "image/emf")
+
+    assert mime == "image/png"
+    assert reason == ""
+    assert picture
+
+
+def test_a_vector_picture_without_an_office_is_not_a_question(monkeypatch):
+    """There is no office on this machine: a drawing cannot be drawn."""
+
+    def nowhere():
+        """The office is not on this machine."""
+        raise vision.convert.ConversionError("the office is not on this machine")
+
+    monkeypatch.setattr(vision.convert, "binary", nowhere)
+
+    picture, mime, reason = vision.prepare(b"\x00\x01\x02", "image/emf")
+
+    assert picture == b""
+    assert mime == ""
+    assert reason == scan.NO_OFFICE
+
+
+def _has_office() -> bool:
+    """Whether the office of the machine is there: LibreOffice."""
+    try:
+        vision.convert.binary()
+    except vision.convert.ConversionError:
+        return False
+    return True
+
+
+office_there = pytest.mark.skipif(not _has_office(), reason="the office of the machine is not there")
+
+
+@office_there
+def test_the_office_of_the_machine_draws_a_vector_picture(tmp_path):
+    """The vector is drawn by the office, and the white around it is cut away."""
+    svg = tmp_path / "a.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="80">'
+        '<rect x="0" y="0" width="200" height="80" fill="#222222"/></svg>',
+        encoding="utf-8",
+    )
+    emf = vision.convert.run(svg, "emf", tmp_path, "a.emf")
+
+    picture, mime, reason = vision.prepare(emf.read_bytes(), "image/emf")
+
+    assert reason == ""
+    assert mime == "image/png"
+    with Image.open(BytesIO(picture)) as image:
+        assert image.width < 1000
+
+
+def test_a_vector_picture_is_asked_about_the_drawing(monkeypatch):
+    """The model is asked about the drawing, and not about the vector."""
+    monkeypatch.setattr(vision.convert, "binary", lambda: "soffice")
+
+    def drawn(path, target, room, output=""):
+        """The office draws the picture: a png of a few dots."""
+        made = Path(room) / (output or "picture.png")
+        made.write_bytes(picture_of())
+        return made
+
+    monkeypatch.setattr(vision.convert, "run", drawn)
+    model = FakeVision(answer="a drawing of a box")
+
+    words, usage, reason = vision.of(model, b"\x00\x01\x02", "image/emf")
+
+    assert words == "a drawing of a box"
+    assert reason == ""
+    assert model.calls == 1
