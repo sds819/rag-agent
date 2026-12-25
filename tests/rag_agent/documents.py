@@ -462,6 +462,31 @@ def _comments_of(remark: str) -> str:
     )
 
 
+def sheet_with_rule(values: str, prompt: str = "") -> bytes:
+    """A sheet with a rule in it: what may be written in a cell.
+
+    A rule is a part of the file of the sheet, and the reader of a sheet in
+    the read-only mode does not read it.
+    """
+    import io as _io
+
+    import openpyxl
+    from openpyxl.worksheet.datavalidation import DataValidation
+
+    book = openpyxl.Workbook()
+    book.active["A1"] = "a"
+    rule = DataValidation(type="list", formula1=f'"{values}"', allow_blank=True)
+    if prompt:
+        rule.promptTitle = "the writer"
+        rule.prompt = prompt
+        rule.showInputMessage = True
+    book.active.add_data_validation(rule)
+    rule.add("B2:B10")
+    room = _io.BytesIO()
+    book.save(room)
+    return room.getvalue()
+
+
 def sheet_with_comment(remark: str) -> bytes:
     """A sheet with a remark in the margin of one of its cells.
 
@@ -563,6 +588,73 @@ def slides_with_diagram(words: str) -> bytes:
                 body = body.decode("utf-8").replace("</Relationships>", f"{relation}</Relationships>").encode("utf-8")
             target.writestr(item, body)
         target.writestr("ppt/diagrams/data1.xml", data.encode())
+    return out.getvalue()
+
+
+def slides_with_embedded_sheet(words: str) -> bytes:
+    """A slide show with a sheet embedded in it.
+
+    An object embedded in a slide is a file of its own
+    (`ppt/embeddings/oleObject1.xlsx`), and the shape says which one it is
+    by the id of a relationship. The chart of a slide is often such an
+    object, and the numbers of the chart live in it.
+    """
+    import io as _io
+    import zipfile
+
+    import openpyxl
+    from pptx import Presentation
+
+    book = openpyxl.Workbook()
+    book.active["A1"] = words
+    sheet = _io.BytesIO()
+    book.save(sheet)
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    slide.shapes.title.text = "The title"
+    room = _io.BytesIO()
+    show.save(room)
+
+    frame = (
+        '<p:graphicFrame xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+        "<p:nvGraphicFramePr>"
+        '<p:cNvPr id="9" name="Object 8"/><p:cNvGraphicFramePr/><p:nvPr/>'
+        "</p:nvGraphicFramePr>"
+        '<p:xfrm><a:off xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" x="0" y="0"/>'
+        '<a:ext xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" cx="100" cy="100"/></p:xfrm>'
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        '<a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">'
+        '<p:oleObj xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'spid="_x0000_s1026" name="Object 8" r:id="rId91" progId="Excel.Sheet.12" showAsIcon="1">'
+        "<p:embed/>"
+        "</p:oleObj>"
+        "</a:graphicData></a:graphic></p:graphicFrame>"
+    )
+    relation = (
+        '<Relationship Id="rId91" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" '
+        'Target="../embeddings/oleObject1.xlsx"/>'
+    )
+    kinds = (
+        '<Override PartName="/ppt/embeddings/oleObject1.xlsx" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>'
+    )
+    out = _io.BytesIO()
+    with (
+        zipfile.ZipFile(_io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for item in source.infolist():
+            body = source.read(item.filename)
+            if item.filename == "ppt/slides/slide1.xml":
+                body = body.decode("utf-8").replace("</p:spTree>", f"{frame}</p:spTree>").encode("utf-8")
+            if item.filename == "ppt/slides/_rels/slide1.xml.rels":
+                body = body.decode("utf-8").replace("</Relationships>", f"{relation}</Relationships>").encode("utf-8")
+            if item.filename == "[Content_Types].xml":
+                body = body.decode("utf-8").replace("</Types>", f"{kinds}</Types>").encode("utf-8")
+            target.writestr(item, body)
+        target.writestr("ppt/embeddings/oleObject1.xlsx", sheet.getvalue())
     return out.getvalue()
 
 

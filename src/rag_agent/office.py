@@ -75,11 +75,41 @@ DRAWING_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 VML_NS = "{urn:schemas-microsoft-com:vml}"
 """The namespace of the old drawing of the office."""
 
+PRESENTATION_NS = "{http://schemas.openxmlformats.org/presentationml/2006/main}"
+"""The namespace of the xml of a slide show."""
+
+DEPTH = 2
+"""How deep the objects inside objects are read: a file that holds itself
+does not make the reader read forever."""
+
 IMAGE = vision.MARK
 """The mark of a picture: it has no words, and the reader says where it is."""
 
 CHART = "[chart]"
 """The mark of a chart: its numbers are read as the words of the page."""
+
+VALIDATIONS = {
+    "list": "the value must be one of",
+    "whole": "the number must be",
+    "decimal": "the number must be",
+    "date": "the date must be",
+    "time": "the time must be",
+    "textLength": "the length of the text must be",
+    "custom": "the value must follow the rule",
+}
+"""What a rule of a cell says, by the kind of the rule."""
+
+OPERATORS = {
+    "between": "between {} and {}",
+    "notBetween": "not between {} and {}",
+    "equal": "{}",
+    "notEqual": "not {}",
+    "greaterThan": "more than {}",
+    "lessThan": "less than {}",
+    "greaterThanOrEqual": "not less than {}",
+    "lessThanOrEqual": "not more than {}",
+}
+"""How a rule of a cell says it, by the way the rule compares."""
 
 
 class OfficeError(RuntimeError):
@@ -893,6 +923,87 @@ def _comments_of(path: Path) -> dict[str, dict[str, str]]:
     return found
 
 
+def _text_of(element: Any, name: str) -> str:
+    """The words of a node of the xml of the office."""
+    node = element.find(f"{{{SHEET_NS}}}{name}")
+    if node is None:
+        return ""
+    return (node.text or "").strip()
+
+
+def _said_of(element: Any, name: str) -> str:
+    """The words of a rule: they are an attribute of it, or a node of it."""
+    words = str(element.get(name) or "").strip()
+    if words:
+        return words
+    return _text_of(element, name)
+
+
+def _rule_of(validation: Any) -> str:
+    """The words of one rule of a cell: where it stands and what it says.
+
+    A rule says what may be written in a cell. The values it allows are
+    words of the sheet, and the words the writer left for the person who
+    writes it wrong are words too.
+    """
+    place = str(validation.get("sqref") or "")
+    kind = str(validation.get("type") or "")
+    operator = str(validation.get("operator") or "")
+    first = _text_of(validation, "formula1")
+    second = _text_of(validation, "formula2")
+    if kind == "list":
+        allowed = first.strip('"').replace(",", ", ")
+        rule = f"{allowed}" if allowed else ""
+    elif operator:
+        pattern = OPERATORS.get(operator, "{}")
+        rule = pattern.format(first, second) if "{}" in pattern else first
+    else:
+        rule = first
+    said = VALIDATIONS.get(kind, "the value must follow the rule")
+    words = f"- {place}: {said}"
+    if rule:
+        words = f"{words} {rule}"
+    messages: list[str] = []
+    for title_name, text_name in (("promptTitle", "prompt"), ("errorTitle", "error")):
+        title = _said_of(validation, title_name)
+        message = _said_of(validation, text_name)
+        if message:
+            messages.append(f"{title}: {message}" if title else message)
+    if messages:
+        words = f"{words} ({'; '.join(messages)})"
+    return words
+
+
+def _validations_of(path: Path) -> dict[str, list[str]]:
+    """The rules of the cells of every sheet, by the name of the sheet.
+
+    A rule lives in the part of the file that holds the sheet, and the
+    reader of a sheet in the read-only mode does not read it: it is read
+    here, and the sheet says what may be written in it.
+    """
+    found: dict[str, list[str]] = {}
+    try:
+        with zipfile.ZipFile(path) as room:
+            names = set(room.namelist())
+            book = ElementTree.fromstring(room.read("xl/workbook.xml"))
+            rels = _relationships(room, "xl/_rels/workbook.xml.rels")
+            for sheet in book.iter(f"{{{SHEET_NS}}}sheet"):
+                name = sheet.get("name", "")
+                target = rels.get(sheet.get(f"{{{REL_NS}}}id", ""), "")
+                part = _resolve(target, "xl/workbook.xml")
+                if part not in names:
+                    continue
+                root = ElementTree.fromstring(room.read(part))
+                rules = [
+                    words for words in (_rule_of(rule) for rule in root.iter(f"{{{SHEET_NS}}}dataValidation")) if words
+                ]
+                if rules:
+                    found[name] = rules
+    except Exception:  # noqa: BLE001 - a book without rules has no rules
+        return found
+    return found
+
+
 def _values_of(path: Path) -> dict[str, dict[tuple[int, int], str]]:
     """The values of the cells of a sheet: the numbers behind the formulas.
 
@@ -951,6 +1062,7 @@ def _xlsx(path: Path, figures: _Figures) -> str:
     values = _values_of(path)
     drawings = _drawings_of(path)
     remarks = _comments_of(path)
+    rules = _validations_of(path)
     parts: list[str] = []
     cells: chart.Cells = {}
     sheets: list[tuple[str, list[list[str]]]] = []
@@ -992,6 +1104,10 @@ def _xlsx(path: Path, figures: _Figures) -> str:
         parts.append(f"## {title}")
         if rows:
             parts.append(table.grid(rows))
+        if rules.get(title):
+            """The rules of the cells are words of the sheet: they say what
+            may be written in it."""
+            parts.append("### validations\n\n" + "\n".join(rules[title]))
         for part in drawings.get(title, _Drawings()).charts:
             words = chart.read(part, cells, title)
             parts.append(f"{CHART} {words}" if words else CHART)
@@ -1050,7 +1166,112 @@ def _rows_of_xls(path: Path) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def _pptx(path: Path, figures: _Figures) -> str:
+def _deeper(text: str) -> str:
+    """The words of a document that is said inside the words of another one.
+
+    The headings of the embedded document are deeper than they were, so
+    that they stay under the heading of the object.
+    """
+    levels = [len(match.group(1)) for match in re.finditer(r"^(#{1,6}) ", text, re.MULTILINE)]
+    if not levels:
+        return text
+    shift = max(0, 4 - min(levels))
+
+    def deeper(match: Any) -> str:
+        return "#" * min(6, len(match.group(1)) + shift) + " "
+
+    return re.sub(r"^(#{1,6}) ", deeper, text, flags=re.MULTILINE)
+
+
+def _object_of(shape: Any, part: Any) -> tuple[bytes, str] | None:
+    """The file of the object that a shape of a slide embeds.
+
+    An object embedded in a slide is a file of its own (`ppt/embeddings/…`),
+    and the shape says which one it is by the id of a relationship.
+    """
+    element = getattr(shape, "_element", None)
+    if element is None or part is None:
+        return None
+    ids: list[str] = []
+    for node in element.iter(f"{PRESENTATION_NS}oleObj"):
+        for source in (node, *list(node)):
+            value = str(source.get(f"{{{REL_NS}}}id", "") or "")
+            if value:
+                ids.append(value)
+    for identifier in ids:
+        try:
+            target = part.rels[identifier].target_part
+        except KeyError:
+            continue
+        if "embeddings" not in str(target.partname):
+            continue
+        return target.blob, str(target.content_type)
+    return None
+
+
+def _reader_of(kind: str) -> tuple[str, Any] | None:
+    """The reader of an object embedded in a slide, by the kind of the object.
+
+    The object is a file of its own, and the reader of its kind reads it: the
+    words of an embedded sheet are the words of a sheet.
+    """
+    if kind == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+        return ".xlsx", _xlsx
+    if kind == "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        return ".docx", _docx
+    if kind == "application/vnd.openxmlformats-officedocument.presentationml.presentation":
+        return ".pptx", _pptx
+    if kind == "application/vnd.ms-excel":
+        return ".xls", _xls
+    if kind == "application/vnd.ms-word":
+        return ".doc", _legacy
+    if kind == "application/vnd.ms-powerpoint":
+        return ".ppt", _legacy
+    return None
+
+
+def _words_of_object(blob: bytes, kind: str, figures: _Figures, depth: int) -> str:
+    """The words of the object a slide embeds.
+
+    An object that cannot be read is an object without words: the slide
+    around it is still read.
+    """
+    reader = _reader_of(kind)
+    if reader is None:
+        return ""
+    suffix, name = reader
+    with tempfile.TemporaryDirectory() as room:
+        path = Path(room) / f"object{suffix}"
+        path.write_bytes(blob)
+        try:
+            if name is _pptx:
+                return str(name(path, figures, depth + 1))
+            return str(name(path, figures))
+        except Exception:  # noqa: BLE001 - an object that cannot be read has no words
+            return ""
+
+
+def _embedded_of(slide: Any, figures: _Figures, depth: int) -> list[str]:
+    """The words of the objects a slide embeds.
+
+    A chart of a slide is often an object embedded in it, and the numbers of
+    the chart live in the object: the words of the object are the words of
+    the slide.
+    """
+    if depth >= DEPTH:
+        return []
+    found: list[str] = []
+    for shape in slide.shapes:
+        target = _object_of(shape, slide.part)
+        if target is None:
+            continue
+        words = _words_of_object(target[0], target[1], figures, depth)
+        if words:
+            found.append(words)
+    return found
+
+
+def _pptx(path: Path, figures: _Figures, depth: int = 0) -> str:
     """The words of a slide show: every slide is a heading, and its words a list.
 
     The title of the slide is the heading of its words; the words of the slide
@@ -1076,6 +1297,8 @@ def _pptx(path: Path, figures: _Figures) -> str:
         notes = _notes(slide)
         if notes:
             parts.append(f"### notes\n\n{notes}")
+        for words in _embedded_of(slide, figures, depth):
+            parts.append(f"### embedded\n\n{_deeper(words)}")
     return "\n\n".join(part for part in parts if part)
 
 

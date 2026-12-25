@@ -15,7 +15,9 @@ from .documents import (
     picture_of,
     sheet_with_comment,
     sheet_with_formula,
+    sheet_with_rule,
     slides_with_diagram,
+    slides_with_embedded_sheet,
     word_with_around,
     word_with_chart,
     word_with_comments,
@@ -1009,3 +1011,28 @@ def test_the_words_of_a_content_control_are_read(tmp_path):
     text = loader.read(path).text
 
     assert "The words of the control." in text
+
+
+@office_readers
+def test_the_rule_of_a_cell_is_read(tmp_path):
+    """What may be written in a cell is a word of the sheet."""
+    path = tmp_path / "a.xlsx"
+    path.write_bytes(sheet_with_rule("男,女", "Choose one of them."))
+
+    text = loader.read(path).text
+
+    assert "B2:B10" in text
+    assert "男, 女" in text
+    assert "Choose one of them." in text
+
+
+@office_readers
+def test_the_words_of_an_embedded_object_are_read(tmp_path):
+    """The words of an object a slide embeds are the words of the slide."""
+    path = tmp_path / "a.pptx"
+    path.write_bytes(slides_with_embedded_sheet("The words of the embedded sheet."))
+
+    text = loader.read(path).text
+
+    assert "The words of the embedded sheet." in text
+    assert "### embedded" in text
