@@ -580,3 +580,32 @@ def word_with_numbered_list(items: list[str]) -> bytes:
     room = io.BytesIO()
     document.save(room)
     return room.getvalue()
+
+
+def word_with_tracked_words(before: str, inserted: str, field: str) -> bytes:
+    """A word document with words that are not in the runs of a paragraph.
+
+    The words a writer inserted and left there, and the words a field shows
+    (the page number of a footer, the date of a letter), live in the
+    paragraph but not in its runs.
+    """
+    import docx
+
+    document = docx.Document()
+    paragraph = document.add_paragraph(before)
+    inserted_xml = (
+        '<w:ins xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'w:id="1" w:author="the writer">'
+        f"<w:r><w:t>{inserted}</w:t></w:r></w:ins>"
+    )
+    paragraph._p.append(docx.oxml.parse_xml(inserted_xml))
+    other = document.add_paragraph()
+    field_xml = (
+        '<w:fldSimple xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" '
+        'w:instr=" PAGE ">'
+        f"<w:r><w:t>{field}</w:t></w:r></w:fldSimple>"
+    )
+    other._p.append(docx.oxml.parse_xml(field_xml))
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()

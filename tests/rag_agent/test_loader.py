@@ -24,6 +24,7 @@ from .documents import (
     word_with_nested_table,
     word_with_numbered_list,
     word_with_text_box,
+    word_with_tracked_words,
 )
 from .fakes import FakeVision
 
@@ -984,3 +985,15 @@ def test_the_numbers_of_a_list_are_read(tmp_path):
 
     assert "1. The first item." in text
     assert "2. The second item." in text
+
+
+@office_readers
+def test_the_words_that_are_not_in_the_runs_are_read(tmp_path):
+    """The words a writer inserted, and the words a field shows, are words."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_tracked_words("Before the change.", "The inserted words.", "3"))
+
+    text = loader.read(path).text
+
+    assert "The inserted words." in text
+    assert "3" in text

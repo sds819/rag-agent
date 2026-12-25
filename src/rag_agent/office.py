@@ -437,6 +437,30 @@ def _fold(parts: list[str]) -> list[str]:
     return folded
 
 
+def _hidden_of(paragraph: Any) -> str:
+    """The words of a paragraph that are not in its runs.
+
+    A paragraph may hold words that are not in its runs: the words a writer
+    inserted and left there, and the words a field shows (the page number of
+    a footer, the date of a letter). A reader that looks only at the runs
+    misses them, and the document looks as if they had never been written.
+
+    The words that were taken away are not read: they are not in the
+    document any more.
+    """
+    element = getattr(paragraph, "_p", None)
+    if element is None:
+        return ""
+    words: list[str] = []
+    for kind in ("ins", "fldSimple"):
+        for part in element.findall(f"{WORD_NS}{kind}"):
+            for run in part.findall(f"{WORD_NS}r"):
+                text = "".join(node.text or "" for node in run.findall(f"{WORD_NS}t")).strip()
+                if text:
+                    words.append(text)
+    return " ".join(words)
+
+
 def _text_boxes_of(element: Any) -> list[str]:
     """The words of the text boxes of a paragraph.
 
@@ -509,7 +533,7 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures, counting: _Counting
     document is not a place for a picture of it. The numbers of a chart are
     words of the document too, and they are a block of their own.
     """
-    text = str(paragraph.text or "").strip()
+    text = " ".join(part for part in (str(paragraph.text or "").strip(), _hidden_of(paragraph)) if part)
     marks: list[str] = []
     said: list[str] = []
     for thing in _things_of(getattr(paragraph, "_p", None), part):
