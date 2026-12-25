@@ -92,6 +92,24 @@ that stand in the same places in the next line are the cells of a table.
 CELLS = 2
 """How many cells a row of a table must have to be a row of a table."""
 
+SEAM = 1.5
+"""How near a seam of a table stands to the space of a row, as a part of the
+em of the page.
+
+A seam is where the cells of two columns stand apart. The seam of a table is
+found where the space is the same again and again: the columns of a table
+stand in the same places in every row, and the space between them is the
+same space.
+"""
+
+LETTER = 1.0
+"""How wide the space of a seam must be, as a part of the em of the page.
+
+The space between two words is narrower than a letter: the words of a label
+are drawn one by one, and the white between them is a small white. The space
+between two cells of a table is a letter wide or more.
+"""
+
 ROUNDS = 3
 """How many times the reader reads the rows of a table to know its columns.
 
@@ -243,6 +261,15 @@ def _is_cjk(character: str) -> bool:
     """Whether the character is one of the CJK blocks."""
     code = ord(character)
     return any(low <= code <= high for low, high in CJK)
+
+
+def _says(text: str) -> bool:
+    """Whether a piece of text says something.
+
+    A cell of a table has words in it. A piece that says nothing is the
+    white between two words, and the white is not a cell.
+    """
+    return any(character.isalnum() for character in text)
 
 
 def _join(one: str, two: str) -> str:
@@ -626,20 +653,71 @@ def _rows_of(found: list[_Fragment]) -> list[list[_Fragment]]:
     return [sorted(heights[height], key=lambda fragment: fragment.x) for height in sorted(heights, reverse=True)]
 
 
-def _cells_of(row: list[_Fragment]) -> list[_Cell]:
+def _seams_of(rows: list[list[_Fragment]]) -> list[tuple[float, float]]:
+    """The places where the cells of a table stand apart, row after row.
+
+    The space between two cells of a table may be small: a table of numbers
+    has narrow columns, and the space between the number of one column and
+    the number of the next is narrower than two ems. One small space is
+    not a column — but the same small space comes again in the next row, and
+    a space that comes again and again is a column of the table.
+
+    Only the small spaces are seams: the wide ones are already known to be
+    spaces between two cells. A seam is between two cells, and a cell has
+    words in it: the small space of the words of a label is not a seam. A
+    seam is given as the ground it stands on: the middle of the spaces that
+    came together, from the first to the last.
+    """
+    middles: list[float] = []
+    for row in rows:
+        end: float | None = None
+        before = ""
+        for piece in row:
+            if (
+                end is not None
+                and piece.x > end
+                and LETTER * piece.em <= piece.x - end < GUTTER * piece.em
+                and _says(before)
+                and _says(piece.text)
+            ):
+                middles.append((end + piece.x) / 2)
+            end = max(end or piece.x, piece.x + piece.width)
+            before = piece.text
+    if len(middles) < 2:
+        return []
+    em = max(piece.em for row in rows for piece in row)
+    seams: list[list[float]] = []
+    for middle in sorted(middles):
+        if seams and middle - seams[-1][0] <= SEAM * em:
+            seams[-1][1] = middle
+            seams[-1][2] += 1
+        else:
+            seams.append([middle, middle, 1])
+    """A seam stands in more than half of the rows of the table: a space that
+    comes again in one row out of two is the indent of a caption, not the
+    column of a table."""
+    enough = len(rows) // 2 + 1
+    return [(seam[0], seam[1]) for seam in seams if seam[2] >= enough]
+
+
+def _cells_of(row: list[_Fragment], seams: list[tuple[float, float]] | None = None) -> list[_Cell]:
     """The cells of a row: the words of a cell stand together.
 
     A cell of a table and the cell next to it are apart by a space wider
     than the space between two words. The reader knows where a piece of text
     ends because the font says how wide a letter is, and a piece that ends
     and a piece that begins with a wide space between them are two cells.
+
+    A space that is not wide is a space between two words — unless the table
+    says otherwise: a seam of the table is a space between two cells, and
+    the reader takes it for one.
     """
     cells: list[_Cell] = []
     start = row[0]
     end = start.x + start.width
     text = start.text.strip()
     for piece in row[1:]:
-        if piece.x - end >= GUTTER * piece.em:
+        if _apart_of(end, piece, seams):
             cells.append(_Cell(start.x, end, text))
             start = piece
             text = piece.text.strip()
@@ -648,6 +726,22 @@ def _cells_of(row: list[_Fragment]) -> list[_Cell]:
         end = max(end, piece.x + piece.width)
     cells.append(_Cell(start.x, end, text))
     return cells
+
+
+def _apart_of(end: float, piece: _Fragment, seams: list[tuple[float, float]] | None) -> bool:
+    """Whether two pieces of a row stand apart: they are two cells.
+
+    A wide space is a space between two cells. A narrow space is a space
+    between two words, unless the table has a seam there: the cells of two
+    columns stand apart at the same place in every row, and a space that
+    stands at a seam of the table is a space between two cells.
+    """
+    if piece.x - end >= GUTTER * piece.em:
+        return True
+    if not seams:
+        return False
+    middle = (end + piece.x) / 2
+    return any(low - SEAM * piece.em <= middle <= high + SEAM * piece.em for low, high in seams)
 
 
 def _fits(cell: _Cell, columns: list[_Cell], index: int) -> bool:
@@ -817,6 +911,13 @@ def _tables_of(rows: list[list[_Fragment]]) -> tuple[list[_Table], set[int]]:
         while probe < len(rows) and len(cells[probe]) >= CELLS:
             run.append(probe)
             probe += 1
+        seams = _seams_of([rows[number] for number in run])
+        if seams:
+            """The columns of the table are known now: the rows are read again,
+            and the small spaces that stand at a seam are spaces between two
+            cells."""
+            for number in run:
+                cells[number] = _cells_of(rows[number], seams)
         shapes: dict[int, int] = {}
         for number in run:
             shapes[len(cells[number])] = shapes.get(len(cells[number]), 0) + 1

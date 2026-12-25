@@ -313,6 +313,67 @@ def test_a_drawing_that_the_model_could_not_read_keeps_its_mark(tmp_path):
     assert read.notices[0].reason == scan.NO_VISION
 
 
+def test_the_columns_of_a_table_that_stand_close_together(tmp_path):
+    """The columns of a table may stand close: they are told apart anyway.
+
+    The space between two cells of a table of numbers is narrower than two
+    letters. One small space is not a column — but the same small space comes
+    again in the next row, and that is what a column is.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (60, 580, 10, "Name"),
+                (140, 580, 10, "Qty"),
+                (220, 580, 10, "Price"),
+                (60, 560, 10, "Apple"),
+                (97, 560, 10, "3"),
+                (225, 560, 10, "1.50"),
+                (60, 540, 10, "Pear"),
+                (97, 540, 10, "7"),
+                (225, 540, 10, "2.25"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "| Name | Qty | Price |" in text
+    assert "| Apple | 3 | 1.50 |" in text
+    assert "| Pear | 7 | 2.25 |" in text
+
+
+def test_the_small_space_of_the_words_of_a_label_is_not_a_column(tmp_path):
+    """The words of a label stand close together: they are one cell.
+
+    The space between the words of a label is narrower than a letter, and it
+    is the same space in every label of the page. A reader that takes it for
+    a column cuts every label of the page into pieces.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (60, 580, 10, "Fig"),
+                (80, 580, 10, "1:"),
+                (200, 580, 10, "The first label"),
+                (60, 560, 10, "Fig"),
+                (80, 560, 10, "2:"),
+                (200, 560, 10, "The second label"),
+                (60, 540, 10, "Fig"),
+                (80, 540, 10, "3:"),
+                (200, 540, 10, "The third label"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "| Fig 1: | The first label |" in text
+    assert "| Fig | 1: |" not in text
+
+
 def test_the_cells_of_a_table_are_a_table(tmp_path):
     """The cells of a table stand apart: the reader says them as a table."""
     path = tmp_path / "a.pdf"
