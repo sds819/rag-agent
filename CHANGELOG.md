@@ -15,6 +15,13 @@ of the old office is drawn before the model looks at it, the later documents
 go into the other collection too, and the drawings of a pdf are found and
 seen.
 
+And then the readers of the documents were read from the top to the bottom
+once more, and the places where a word of the document could be lost
+silently were found and mended: the words around the words of a word
+document, the words of a text box, the cells that are merged, the tables in
+a cell, the groups of a slide, the numbers of a formula, the old sheets of
+the office, and the two columns of a page.
+
 - **The compression has a model of its own.** The compression is a job: it
   folds the older turns of a talk into its state, and that need not be the
   model that writes the answer. The user pins one with `config set compress
@@ -142,6 +149,45 @@ seen.
 - **A reason is said when the drawing cannot be seen.** The rasterizer of the
   machine is not there, the model does not answer, the picture is too small:
   the reason is said, like every other thing that was not read.
+
+- **The words around the words are read too.** A word document keeps its
+  header, its footer, its footnotes, its endnotes and the remarks in its
+  margins in parts of the file of their own — the way the chart of it is —
+  and they are words of the document. They are read, and they come last: they
+  are not part of the flow of the body.
+- **The words of a text box are words.** A text box is a shape, and the words
+  are in the shape, not in the paragraphs of the body.
+- **A merged cell is written once.** It is one cell, and the office gives it
+  back once for every column it covers.
+- **The tables in a cell are read with the cell.** The words of a table inside
+  a cell are the words of the cell that holds it.
+- **A slide show with macros is a slide show.** A `.pptm` is read like a
+  `.pptx`: it is the same thing with a different name.
+
+- **The number of a formula is read with the formula.** A cell that says
+  `=SUM(A1:A2)` says a number too — the number the file keeps of the last
+  time somebody opened it — and the number is the thing a reader looks for:
+  `42 (=SUM(A1:A2))`. The number first, the formula in brackets. A file that
+  a program wrote has no number, and then the formula stands alone.
+- **The old sheet goes through the office.** An `.xls` is opened by the office
+  of the machine and read as the new format, so the pictures and the charts
+  of an old sheet are read too. A machine without the office reads the rows
+  all the same.
+
+- **The two columns of a page are two rivers of words.** The words of a page
+  that stand in two places — the margin of the left column and the margin of
+  the right one — were joined into one line, so a page of two columns read as
+  one long sentence. The river has to be wide, the words on both sides have
+  to stand on the same lines, and the words may stand in no other places: a
+  table has words in more places than two, and an indented block stands on
+  few lines. The left column is read first, and then the right one.
+- **An indent is measured against its own column.** The words of the right
+  column are indented against the margin of the right column, not against the
+  margin of the page.
+
+- **The shapes of a group are the shapes of the slide.** A group is a shape
+  of shapes, and the words in it are the words of the slide. Before this, the
+  words of a group were lost without a word.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
