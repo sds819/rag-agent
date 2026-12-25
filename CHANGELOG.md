@@ -5,13 +5,15 @@ the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
 ## 0.17.0 — the charts, the drawings, and the work that is shared
 
-Eight things that were written down as not done are done: the compression of
+Ten things that were written down as not done are done: the compression of
 a talk has a model of its own, the loader is a list of readers that the user
 may add to, the pictures of a markdown and of an html file are read, the charts
 of a word and of a powerpoint have their numbers and their shape, the talk of
 the command line has a session, the two runs of a comparison share their work,
-the two collections of one ingest share the reading and the cut, and a drawing
-of the old office is drawn before the model looks at it.
+the two collections of one ingest share the reading and the cut, a drawing
+of the old office is drawn before the model looks at it, the later documents
+go into the other collection too, and the drawings of a pdf are found and
+seen.
 
 - **The compression has a model of its own.** The compression is a job: it
   folds the older turns of a talk into its state, and that need not be the
@@ -113,6 +115,33 @@ of the old office is drawn before the model looks at it.
   talk.
 - **The notes of a slide are read, and a test says so.** The notes of a
   slide were words of the document all along, and nothing was watching.
+
+- **The later documents go into the other collection too.** `rag-agent sync
+  --from blue --collection green` brings the second collection up to date: the
+  documents of the first that the second does not have are read from the disk
+  and written into it. A document that is there already — the same words —
+  is not read again, and not embedded again. The second collection keeps the
+  model its vectors were made with: the vectors of two models are not
+  comparable, and a sync that mixed them would be a lie.
+- **A collection is not synced with itself.** The command says so instead of
+  writing the collection into itself, and it says so when the collection it
+  would read from is not in the index.
+
+- **The drawings of a pdf are found and seen.** A chart drawn as curves, and
+  a page of a book whose letters are curves, have no bytes of their own: the
+  reader cannot take them out of the page like a picture. But the stream of
+  the page says where every curve stands — the points of it, and the matrix
+  it is drawn under — so the drawing of the page is found and marked, and the
+  model that sees is asked about it. The page is drawn for the model: a
+  drawing has no picture of its own, so the page it stands on is the picture.
+  Before this, the vector drawings of a pdf had no mark at all.
+- **A page of words is not a drawing.** The lines of a table and the letters
+  of a book are curves too, so the drawing of a page is only looked at when
+  the page is not a page of words. The money of a call is not spent on every
+  page that has a line in it.
+- **A reason is said when the drawing cannot be seen.** The rasterizer of the
+  machine is not there, the model does not answer, the picture is too small:
+  the reason is said, like every other thing that was not read.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
