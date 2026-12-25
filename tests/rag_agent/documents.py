@@ -22,6 +22,22 @@ as many as a real one has.
 """
 
 
+def _assemble(objects: list[bytes]) -> bytes:
+    """The bytes of a pdf: the objects, and the table that says where they are."""
+    out = b"%PDF-1.4\n"
+    offsets: list[int] = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
+    start = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode()
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
+    return out
+
+
 def pdf_bytes(pages: list[str]) -> bytes:
     """A pdf of a few pages, each with one line of words on it.
 
@@ -43,18 +59,7 @@ def pdf_bytes(pages: list[str]) -> bytes:
         objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
         objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
 
-    out = b"%PDF-1.4\n"
-    offsets: list[int] = []
-    for number, body in enumerate(objects, start=1):
-        offsets.append(len(out))
-        out += f"{number} 0 obj\n".encode() + body + b"\nendobj\n"
-    start = len(out)
-    out += f"xref\n0 {len(objects) + 1}\n".encode()
-    out += b"0000000000 65535 f \n"
-    for offset in offsets:
-        out += f"{offset:010d} 00000 n \n".encode()
-    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n".encode()
-    return out
+    return _assemble(objects)
 
 
 def pdf_placed(
@@ -765,6 +770,80 @@ def sheet_with_embedded_pdf(words: str) -> bytes:
         "xl/worksheets/_rels/sheet1.xml.rels",
         "../embeddings/oleObject1.pdf",
     )
+
+
+def pdf_with_characters(text: str) -> bytes:
+    """A pdf whose words are drawn with a font of characters.
+
+    The font is a Type0 font with an identity encoding: its codes say which
+    character of the font is drawn, and the file says nothing about what the
+    characters are. A reader that cannot ask the font has no words to give:
+    the codes are not words.
+    """
+    codes = "".join(f"{ord(character):04x}" for character in text)
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+    ]
+    stream = f"BT /F1 12 Tf 20 100 Td <{codes}> Tj ET".encode()
+    objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+    objects.append(
+        b"<< /Type /Font /Subtype /Type0 /BaseFont /AAAAAA+Characters /Encoding /Identity-H /DescendantFonts [6 0 R] >>"
+    )
+    objects.append(
+        b"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /AAAAAA+Characters "
+        b"/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> "
+        b"/FontDescriptor 7 0 R /DW 1000 /W [1 [500]] >>"
+    )
+    objects.append(
+        b"<< /Type /FontDescriptor /FontName /AAAAAA+Characters /Flags 4 /FontBBox [0 0 1000 1000] "
+        b"/ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >>"
+    )
+    return _assemble(objects)
+
+
+def pdf_with_note(text: str) -> bytes:
+    """A pdf with a note on its page.
+
+    A note stands beside the page, not on it: it is what a person wrote on
+    the page, and the words of it are words of the document all the same.
+    """
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>",
+    ]
+    stream = b"BT /F1 12 Tf 20 100 Td (The words of the page.) Tj ET"
+    objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objects.append(b"<< /Type /Annot /Subtype /Text /Rect [20 150 60 180] /Contents (" + text.encode() + b") >>")
+    return _assemble(objects)
+
+
+def pdf_with_field(name: str, value: str) -> bytes:
+    """A pdf with a form on its page, and something written in the form.
+
+    The value of a field stands in the file of the form, not in the words of
+    the page: the page shows the picture of the field, and the picture is
+    drawn by the program that opens the pdf.
+    """
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>",
+    ]
+    stream = b"BT /F1 12 Tf 20 100 Td (The words of the page.) Tj ET"
+    objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objects.append(
+        b"<< /Type /Annot /Subtype /Widget /FT /Tx /T (" + name.encode() + b") /V (" + value.encode() + b") "
+        b"/Rect [20 40 200 60] >>"
+    )
+    return _assemble(objects)
 
 
 def pdf_with_attachment(name: str, blob: bytes) -> bytes:

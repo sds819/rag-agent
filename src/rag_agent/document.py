@@ -22,6 +22,14 @@ It is not a page and it is not a picture: it is a file of its own that the
 document carries, and nobody could read it.
 """
 
+UNREADABLE = "unreadable"
+"""The notice of the words of a document that could not be read.
+
+Some words are codes and not letters: a font that does not say what its
+characters are. They are not words of the document, and the document says
+that they are missing — wrong words are worse than missing ones.
+"""
+
 
 @dataclass
 class Notice:
@@ -99,6 +107,9 @@ def notice_words(notice: Notice, language: str = "en") -> str:
         """The file the document carries could not be read: it is not a page,
         and it is not a picture."""
         text = words.text("embedded_notice", language).format(count=notice.count)
+    elif notice.kind == UNREADABLE:
+        """The words of the document that a font could not say."""
+        text = words.text("unreadable_notice", language).format(count=notice.count)
     else:
         road = scan.road_of(notice.kind)
         if road.kind == scan.SCAN:

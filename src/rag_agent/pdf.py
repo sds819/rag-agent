@@ -47,11 +47,21 @@ file of the pdf. A file that is a pdf is read by this reader, and its words
 are the words of the document that carries it. A file that is not one is said
 in the notices of the document: its words are out of reach, and the user has
 to know that they are there.
+
+A pdf carries words of its own that are not on its pages: the notes that
+people write on a page, and the values that stand in the fields of a form.
+They are read too, and they are said apart from the words of the pages.
+
+Not every word of a page is a word. A font of characters (a Type0 font) says
+which of its characters is drawn, and nothing more: when it does not say what
+those characters are, the codes are not letters, and the reader leaves them
+out and says that they are missing. Wrong words are worse than missing ones.
 """
 
 from __future__ import annotations
 
 import math
+import re
 import tempfile
 from dataclasses import dataclass, field
 from io import BytesIO
@@ -310,30 +320,71 @@ def _multiply(one: list[float], other: list[float]) -> list[float]:
     ]
 
 
-def _metrics_of(font: Any) -> dict[str, float]:
-    """How wide every letter of a font is, in thousandths of its size.
+@dataclass
+class _Font:
+    """A font of the document: how wide its letters are, and what it can say."""
 
-    A font of a pdf is a book of its own: it knows how wide each of its
-    letters is. pypdf reads that book, but it does not show it in public —
-    the house asks it once and keeps the answer.
+    resource: Any
+    """The font itself: pypdf reads the book of its letters."""
 
-    The answer is empty when the font cannot be read: an empty field is not
-    a value, and the reader then falls back on the guess of the em.
+    widths: dict[str, float] = field(default_factory=dict)
+    """How wide every letter of the font is, in thousandths of its size.
+
+    The book is empty when the font cannot be read: an empty field is not a
+    value, and the reader then falls back on the guess of the em.
+    """
+
+    known: set[str] | None = None
+    """The letters the font can say, when it does not say them all.
+
+    A simple font says every letter of its encoding. A font of characters
+    (a Type0 font) says only the letters its map knows: the codes the map
+    does not know are not letters, and the words that stand on them are not
+    words of the document.
+    """
+
+
+@dataclass
+class _Fonts:
+    """The fonts of a document: how wide their letters are, and what they can say."""
+
+    faces: dict[int, _Font] = field(default_factory=dict)
+    """The fonts that have been met, by their name while the object lives.
+
+    A number that names an object is only good while the object lives.
+    """
+
+    unreadable: int = 0
+    """The pieces of text whose font did not say what its codes mean."""
+
+
+def _font_of(font: Any) -> _Font:
+    """The font of the document: how wide its letters are, and what it can say.
+
+    The widths of a font are pypdf's book of it: it knows how wide each of
+    its letters is, and the reader asks it once and keeps the answer.
     """
     try:
         from pypdf.generic._font import Font
     except ImportError:
-        return {}
+        return _Font(font)
     try:
         face = Font.from_font_resource(font)
     except Exception:
-        return {}
+        return _Font(font)
     widths: dict[str, float] = {}
     for code, width in face.character_widths.items():
         character = face.character_map.get(code)
         if isinstance(character, str) and len(character) == 1:
             widths[character] = float(width)
-    return widths
+    known: set[str] | None = None
+    if not isinstance(face.encoding, dict):
+        """A font of characters: only its map says what its codes mean."""
+        known = set()
+        for character in face.character_map.values():
+            if isinstance(character, str):
+                known.update(character)
+    return _Font(font, widths, known)
 
 
 def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) -> float:
@@ -351,7 +402,7 @@ def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) 
     return total / 1000.0 * size * scale
 
 
-def _fragments(page: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> list[_Fragment]:
+def _fragments(page: Any, fonts: _Fonts) -> list[_Fragment]:
     """The pieces of text of a page, with the place each one stands in.
 
     The place is the text matrix times the matrix of the page: the text
@@ -362,6 +413,10 @@ def _fragments(page: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> lis
     told from a word of a line. The measures of a font are kept by the
     reader: a document has few fonts, and the reader does not read them
     twice.
+
+    A piece whose font does not say what its codes mean is not a piece of
+    words: it is left out, and the reader counts it, so that the document
+    can say that those words are missing.
     """
     found: list[_Fragment] = []
 
@@ -369,12 +424,17 @@ def _fragments(page: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> lis
         """The place of every piece of text of the page."""
         if not text.strip():
             return
-        place = _multiply([float(value) for value in tm], [float(value) for value in cm])
         key = id(font)
-        if key not in fonts:
+        if key not in fonts.faces:
             # The font is kept with its measures: a number that names an
             # object is only good while the object lives.
-            fonts[key] = (font, _metrics_of(font))
+            fonts.faces[key] = _font_of(font)
+        face = fonts.faces[key]
+        if face.known is not None and not set(text) - set(" \n\t\r") <= face.known:
+            """The font does not say what these codes mean: they are not words."""
+            fonts.unreadable += 1
+            return
+        place = _multiply([float(value) for value in tm], [float(value) for value in cm])
         scale = math.hypot(place[0], place[1])
         found.append(
             _Fragment(
@@ -382,7 +442,7 @@ def _fragments(page: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> lis
                 place[5],
                 float(size),
                 text,
-                _advance_of(text, fonts[key][1], float(size), scale),
+                _advance_of(text, face.widths, float(size), scale),
                 float(size) * scale,
             )
         )
@@ -994,7 +1054,7 @@ def _words_of(found: list[_Fragment]) -> list[_Line]:
     return lines
 
 
-def _lines_of(page: Any, number: int, reader: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> _Page:
+def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
     """The lines of a page: the words that stand on one height.
 
     The words are pypdf's own when its lines and ours are the same lines:
@@ -1532,6 +1592,87 @@ def _notices_of(pages: list[_Page]) -> list[document.Notice]:
     return [document.Notice(kind, pages, reasons.get(kind, "")) for kind, pages in found.items()]
 
 
+def _notes_of(reader: Any) -> list[str]:
+    """The notes of the pages: the words a person wrote on them.
+
+    A note stands beside the page, not on it: it says what the reader of the
+    page cannot see. The words of a note are words of the document all the
+    same, and the page they stand on is named with them.
+    """
+    found: list[str] = []
+    for number, page in enumerate(reader.pages, start=1):
+        for annot in page.get("/Annots") or []:
+            note = annot.get_object()
+            contents = note.get("/Contents")
+            if not contents:
+                continue
+            text = str(contents).strip()
+            if text:
+                found.append(f"- (page {number}) {text}")
+    return found
+
+
+def _fields_of(reader: Any, text: str) -> list[str]:
+    """The words of the forms: what was written in the fields of the document.
+
+    The value of a field stands in the file of the form, not in the words of
+    the page: the page shows the picture of the field, and that picture is
+    drawn by the program that opens the pdf. A form that was not flattened
+    keeps its words there, and nobody else reads them.
+
+    A value the page already says is not said again: the picture of the
+    field is the value itself, and the document says it once.
+    """
+    root = reader.trailer.get("/Root")
+    if root is None:
+        return []
+    form = root.get_object().get("/AcroForm")
+    if form is None:
+        return []
+    found: list[str] = []
+    for entry in form.get_object().get("/Fields") or []:
+        found.extend(_words_of_field(entry.get_object(), text))
+    return found
+
+
+def _words_of_field(field: Any, text: str) -> list[str]:
+    """The words of one field: its name, and what was written in it."""
+    found: list[str] = []
+    kids = field.get("/Kids")
+    if kids:
+        for kid in kids:
+            found.extend(_words_of_field(kid.get_object(), text))
+    value = field.get("/V")
+    if value is None:
+        return found
+    words = _value_of(value)
+    if not words or _said_already(words, text):
+        return found
+    name = field.get("/T")
+    label = str(name).strip() if name else ""
+    found.append(f"- {label}: {words}" if label else f"- {words}")
+    return found
+
+
+def _value_of(value: Any) -> str:
+    """The words of a value of a field: the lines of it, one after the other."""
+    if isinstance(value, list):
+        return " ".join(str(part).strip() for part in value if str(part).strip())
+    return str(value).strip()
+
+
+def _said_already(words: str, text: str) -> bool:
+    """Whether the page already says what the field says.
+
+    A value of three letters or more that the page says as a word is not said
+    again. A shorter value is a mark and not a word, and a mark is always
+    said: it may be the only place where the value is written down.
+    """
+    if len(words) < 3:
+        return False
+    return bool(re.search(rf"(?<!\w){re.escape(words)}(?!\w)", text))
+
+
 def _carried_of(reader: Any, model: Any, depth: int) -> tuple[str, int, Usage]:
     """The words of the files a pdf carries, how many were not read, and the cost.
 
@@ -1604,7 +1745,7 @@ def read(path: Path | str, model: Any = None, depth: int = 0) -> document.Docume
     path = Path(path)
     try:
         reader = PdfReader(str(path))
-        fonts: dict[int, tuple[Any, dict[str, float]]] = {}
+        fonts = _Fonts()
         pages = [_lines_of(page, number, reader, fonts) for number, page in enumerate(reader.pages, start=1)]
     except Exception as error:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
@@ -1622,6 +1763,15 @@ def read(path: Path | str, model: Any = None, depth: int = 0) -> document.Docume
     _normalize(pages, body)
     text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
     notices = _notices_of(pages)
+    if fonts.unreadable:
+        """The words a font could not say are not words: the document says so."""
+        notices.append(document.Notice(document.UNREADABLE, [], scan.NO_FONT, fonts.unreadable))
+    fields = _fields_of(reader, text)
+    notes = _notes_of(reader)
+    if notes:
+        text = f"{text}\n\n### notes\n\n" + "\n".join(notes)
+    if fields:
+        text = f"{text}\n\n### forms\n\n" + "\n".join(fields)
     carried, unreadable, spent = _carried_of(reader, model, depth)
     if carried:
         text = f"{text}\n\n### embedded\n\n{document.deeper(carried)}"

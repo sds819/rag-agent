@@ -13,7 +13,14 @@ import pytest
 
 from rag_agent import chunk, document, loader, pdf, scan
 
-from .documents import pdf_bytes, pdf_placed, pdf_with_attachment
+from .documents import (
+    pdf_bytes,
+    pdf_placed,
+    pdf_with_attachment,
+    pdf_with_characters,
+    pdf_with_field,
+    pdf_with_note,
+)
 from .fakes import FakeVision
 
 pytestmark = pytest.mark.skipif(
@@ -591,3 +598,66 @@ def test_a_file_the_pdf_carries_that_cannot_be_read_is_said(tmp_path):
     said = [notice for notice in notices if notice.kind == document.EMBEDDED]
     assert said
     assert said[0].count == 1
+
+
+def test_the_words_of_a_font_that_cannot_say_are_not_words(tmp_path):
+    """A font of characters that says nothing about its letters has no words.
+
+    The codes of such a font say which character of the font is drawn, and
+    nothing more. A reader that takes them for letters says words that the
+    document does not have, and the words of the document are then wrong.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_characters("Hello"))
+
+    read = loader.read(path)
+
+    assert "Hello" not in read.text
+    said = [notice for notice in read.notices if notice.kind == document.UNREADABLE]
+    assert said
+    assert said[0].count == 1
+
+
+def test_the_words_of_a_note_are_read(tmp_path):
+    """A note stands beside the page: its words are words of the document.
+
+    A note is what a person wrote on the page, and the reader of a document
+    reads it as well as the words that are printed there.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_note("the words of the note"))
+
+    text = loader.read(path).text
+
+    assert "the words of the note" in text
+    assert "### notes" in text
+
+
+def test_the_words_of_a_form_are_read(tmp_path):
+    """The value of a field stands in the file of the form, not on the page.
+
+    The page shows the picture of the field, and that picture is drawn by the
+    program that opens the pdf: a reader of words finds nothing there.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_field("the name of the field", "the value of the field"))
+
+    text = loader.read(path).text
+
+    assert "the value of the field" in text
+    assert "the name of the field" in text
+    assert "### forms" in text
+
+
+def test_the_value_of_a_field_the_page_already_says_is_not_said_twice(tmp_path):
+    """A form that was flattened shows its value on the page already.
+
+    The document says a word once: the picture of the field is the value
+    itself, and the value is not a second word.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_field("the name of the field", "The words of the page."))
+
+    text = loader.read(path).text
+
+    assert text.count("The words of the page.") == 1

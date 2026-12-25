@@ -89,6 +89,9 @@ NO_OFFICE = "no_office"
 NO_OBJECT = "no_object"
 """The object the document carries could not be read."""
 
+NO_FONT = "no_font"
+"""A font of the document did not say what its characters are."""
+
 
 @dataclass(frozen=True)
 class Road:

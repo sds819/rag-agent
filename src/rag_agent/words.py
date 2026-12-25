@@ -402,6 +402,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": ("objects of the document not read: {count} of them. they are files of their own"),
         "zh": ("文档里没有读出来的嵌入文件：{count} 个。它们是各自的文件"),
     },
+    "unreadable_notice": {
+        "en": ("words not read: {count} of them"),
+        "zh": ("没有读出来的词：{count} 处"),
+    },
     "ocr_notice": {
         "en": (
             "read by the OCR program {program}: pages {pages}. the words of them come from a picture, "
@@ -455,6 +459,10 @@ WORDS: dict[str, dict[str, str]] = {
     "reason_no_object": {
         "en": "the reason: the file the document carries could not be read",
         "zh": "原因：文档里带的那个文件读不出来",
+    },
+    "reason_no_font": {
+        "en": "the reason: a font of the document did not say what its characters are",
+        "zh": "原因：文档里的一个字体没说它的字符是什么",
     },
     "can_do": {
         "en": "can do",
