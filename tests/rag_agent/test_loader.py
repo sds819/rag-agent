@@ -16,6 +16,7 @@ from .documents import (
     sheet_with_formula,
     word_with_around,
     word_with_chart,
+    word_with_comments,
     word_with_merged_table,
     word_with_nested_table,
     word_with_text_box,
@@ -918,3 +919,14 @@ def test_the_words_of_a_table_in_a_cell_are_read(tmp_path):
     assert "The outer cell." in text
     assert "The inner cell." in text
     assert "The other inner cell." in text
+
+
+@office_readers
+def test_the_remarks_in_the_margin_are_read(tmp_path):
+    """The remarks of the margins are words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_comments("The remark of the writer."))
+
+    text = loader.read(path).text
+
+    assert "The remark of the writer." in text

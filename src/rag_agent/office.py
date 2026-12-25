@@ -433,20 +433,28 @@ def _around_of(word: Any) -> list[str]:
     return parts
 
 
-def _notes_of(path: Path) -> list[str]:
-    """The notes at the foot of the pages: the words of the footnotes.
+def _notes_of(path: Path) -> dict[str, list[str]]:
+    """The notes of a word document: the notes at the foot of the pages and
+    the remarks in the margins.
 
-    The notes of a word document are a part of the file of their own — the
-    way the chart of it is — and they are read from there. The notes that
-    are not notes (the separators of them) are left out.
+    They are parts of the file of their own — the way the chart of it is —
+    and they are read from there. The notes that are not notes (the
+    separators of them) are left out.
     """
-    found: list[str] = []
+    found: dict[str, list[str]] = {}
+    parts = (
+        ("word/footnotes.xml", "footnote", "notes"),
+        ("word/endnotes.xml", "endnote", "notes"),
+        ("word/comments.xml", "comment", "comments"),
+    )
     try:
         with zipfile.ZipFile(path) as room:
-            names = [name for name in room.namelist() if name in ("word/footnotes.xml", "word/endnotes.xml")]
-            for name in names:
+            names = room.namelist()
+            for name, tag, kind in parts:
+                if name not in names:
+                    continue
                 root = ElementTree.fromstring(room.read(name))
-                for note in root.iter(f"{WORD_NS}footnote") if "footnote" in name else root.iter(f"{WORD_NS}endnote"):
+                for note in root.iter(f"{WORD_NS}{tag}"):
                     if note.get(f"{WORD_NS}type"):
                         """The separator of the notes is not a note."""
                         continue
@@ -456,9 +464,9 @@ def _notes_of(path: Path) -> list[str]:
                         if text:
                             words.append(text)
                     if words:
-                        found.append(" ".join(words))
+                        found.setdefault(kind, []).append(" ".join(words))
     except Exception:  # noqa: BLE001 - a document without notes has no notes
-        return []
+        return {}
     return found
 
 
@@ -494,8 +502,8 @@ def _docx(path: Path, figures: _Figures) -> str:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
     parts.extend(_around_of(word))
     notes = _notes_of(path)
-    if notes:
-        parts.append("## notes\n\n" + "\n\n".join(notes))
+    for kind, words in notes.items():
+        parts.append(f"## {kind}\n\n" + "\n\n".join(words))
     return "\n\n".join(part for part in _fold(parts) if part)
 
 

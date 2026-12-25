@@ -390,3 +390,39 @@ def word_with_nested_table(inside: str) -> bytes:
     room = io.BytesIO()
     document.save(room)
     return room.getvalue()
+
+
+def word_with_comments(remark: str) -> bytes:
+    """A word document with a remark in the margin of it.
+
+    The remarks of the margins are a part of the file of their own, and they
+    are words of the document: the talk of the writer about the words.
+    """
+    import io as _io
+    import zipfile
+
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph("The words of the body.")
+    room = _io.BytesIO()
+    document.save(room)
+
+    out = _io.BytesIO()
+    with (
+        zipfile.ZipFile(_io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for item in source.infolist():
+            target.writestr(item, source.read(item.filename))
+        target.writestr("word/comments.xml", _comments_of(remark).encode())
+    return out.getvalue()
+
+
+def _comments_of(remark: str) -> str:
+    """The xml of the remarks in the margins of a word document."""
+    return (
+        '<w:comments xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        f'<w:comment w:id="1" w:author="the writer"><w:p><w:r><w:t>{remark}</w:t></w:r></w:p></w:comment>'
+        "</w:comments>"
+    )
