@@ -231,6 +231,20 @@ the office, and the two columns of a page.
   seam of two columns. A seam is wider than a letter (the words of a label
   stand closer than that) and has words on both sides (a cell has words in
   it). The statement of a broker reads its trades as eleven columns now.
+- **A file the document carries is a document too.** A pdf put into a slide
+  was dropped: the office only knew how to read the office kinds of an
+  embedded object. Now the kind of the object is asked of the file that
+  holds it, and a pdf is read by the reader of pdfs — the pictures in it
+  are seen by the model that sees, and what that costs is the cost of the
+  document that carries it.
+- **The files a word document and a sheet carry are read too.** The office
+  looked for the embedded files in the slides only. Now it looks where the
+  relationships of the file point: `word/embeddings/…` and `xl/embeddings/…`
+  are files of their own, and the reader of their kind reads them.
+- **A file that could not be read is said.** An embedded object that nobody
+  can read is not a silence: the notice of the document says how many there
+  were and why. The command no longer says "not read: 0 pages" when there
+  are no pages to count.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
