@@ -1,6 +1,7 @@
 """The command of the agent.
 
 rag-agent ingest PATH...     read documents into the index
+rag-agent sync              write the documents of one collection into another one
 rag-agent ask QUESTION       answer a question with the documents
 rag-agent talk               ask a question after a question: the talk is remembered
 rag-agent models             the models of the roles
@@ -105,6 +106,11 @@ def _parser() -> argparse.ArgumentParser:
     web.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"the port of the page ({DEFAULT_PORT})")
     web.add_argument("--db", default="", help="the file of the index")
     web.add_argument("--collection", default="", help=words.text("collection"))
+
+    sync = sub.add_parser("sync", help=words.text("sync"))
+    sync.add_argument("--from", dest="old", required=True, help="the collection the documents come from")
+    sync.add_argument("--db", default="", help=words.text("the_file_of_the_index"))
+    sync.add_argument("--collection", default="", help=words.text("collection"))
 
     move = sub.add_parser("migrate", help=words.text("migrate"))
     move.add_argument("--from", dest="old", required=True, help="the index of the old shape")
@@ -345,6 +351,98 @@ def _ingest(args: Any, language: str) -> int:
             """The pages that were read by guessing are said too."""
             for path, notice in guessed:
                 print(f"{path}: {document.notice_words(notice, language)}")
+    return 0
+
+
+def _sync(args: Any, language: str) -> int:
+    """The documents of one collection are written into another one.
+
+    The blue-green writes two collections at once with `--also`, but the
+    documents that come later go into one of them only. The sync brings the
+    other one up to date: the sources of the first are read, and the ones the
+    second does not have are written into it.
+
+    The words come from the disk, not from the other collection: a collection
+    is an index of the files, and the files are the truth. A document the
+    second collection already has, with the same words, is left alone — it
+    is not read again, and it is not embedded again.
+
+    The second collection keeps the model it was made with: the vectors of
+    two models are not comparable, and a sync that mixed them would be a
+    lie.
+    """
+    old = str(getattr(args, "old", "") or "").strip()
+    name = _collection(args)
+    if not old:
+        print(words.text("no_such_collection", language).format(name=old))
+        return 1
+    if old == name:
+        """A collection is not synced with itself."""
+        print(words.text("the_same_collection", language))
+        return 1
+    source = _store(args.db, old)
+    target = _store(args.db, name)
+    if not any(str(row["name"]) == old for row in source.collections()):
+        """There is no collection to take the documents from."""
+        source.close()
+        target.close()
+        print(words.text("no_such_collection", language).format(name=old))
+        return 1
+    models = _models_of_collection(args.db, name)
+    try:
+        embedder = models.embedder()
+    except MissingModelError:
+        source.close()
+        target.close()
+        print(words.text("no_model", language).format(role="embedding"))
+        return 2
+    files: list[Path] = []
+    owners: dict[str, str] = {}
+    already = 0
+    for row in source.documents():
+        known = target.document(str(row["source"]))
+        if known is not None and str(known["content_hash"]) == str(row["content_hash"]):
+            """The other collection has this document as it is: it is left alone."""
+            already += 1
+            continue
+        path = Path(str(row["path"] or ""))
+        if not path.is_file():
+            """The file is gone: there is nothing to read."""
+            continue
+        files.append(path)
+        owners[str(path)] = str(row["root"] or "")
+    source.close()
+    documents = index.read_documents(files, models.vision_model(), owners)
+    indexer = index.Indexer(
+        target,
+        embedder,
+        models.spec("embedding").model,
+        CHUNKER,
+        owners=owners,
+        vision=models.vision_model(),
+    )
+    try:
+        pieces = indexer.add_documents(documents)
+    except StoreMismatchError as error:
+        target.close()
+        print(words.text("collection_mismatch", language).format(name=name, what=str(error)))
+        return 5
+    except ModelFailure as error:
+        target.close()
+        print(words.text("model_failed", language).format(what=str(error)))
+        return 6
+    target.close()
+    if already:
+        print(words.text("the_collection_is_already", language).format(count=already))
+    print(
+        words.text("the_collection_is_synced", language).format(
+            pieces=pieces, documents=len(files) - len(documents.failures), name=name
+        )
+    )
+    for unread, reason in documents.failures:
+        print(words.text("cannot_read", language).format(what=f"{unread}: {reason}"))
+    if documents.failures and not documents.items:
+        return 4
     return 0
 
 
@@ -1152,6 +1250,8 @@ def main(argv: list[str] | None = None) -> int:
     language = words.language_of(args.lang)
     if args.command == "ingest":
         return _ingest(args, language)
+    if args.command == "sync":
+        return _sync(args, language)
     if args.command == "ask":
         return _ask(args, language)
     if args.command == "talk":

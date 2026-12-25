@@ -128,6 +128,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "ingest: read documents into the index",
         "zh": "ingest：把文档读进索引",
     },
+    "sync": {
+        "en": "sync: write the documents of one collection into another one",
+        "zh": "sync：把一个集合的文档写进另一个集合",
+    },
+    "the_collection_is_synced": {
+        "en": "synced into {name}: {pieces} pieces of {documents} documents",
+        "zh": "已同步进 {name}：{documents} 篇文档，共 {pieces} 块",
+    },
+    "the_collection_is_already": {
+        "en": "already there: {count} documents",
+        "zh": "那边已经有了：{count} 篇文档",
+    },
+    "the_same_collection": {
+        "en": "the two collections are the same: a collection is not synced with itself",
+        "zh": "两个集合是同一个：集合不跟自己同步",
+    },
     "models": {
         "en": "models: the models of the roles",
         "zh": "models：各角色的模型",

@@ -1126,3 +1126,119 @@ def test_the_eval_of_a_model_without_a_price_says_the_cost_is_unknown(tmp_path, 
     out = capsys.readouterr().out
     assert code == 0
     assert "unknown" in out
+
+
+def test_the_documents_of_one_collection_go_into_the_other(tmp_path, monkeypatch):
+    """The blue-green writes two at once; the sync brings the other up to date."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
+    green = Store(db, "green")
+    green.bind("C_EMBED-model", "token-160-800-40")
+    green.close()
+
+    code = cli.main(["ingest", str(docs), "--db", str(db), "--collection", "blue", "--embedding", "B_EMBED"])
+    assert code == 0
+
+    code = cli.main(["sync", "--from", "blue", "--db", str(db), "--collection", "green"])
+
+    assert code == 0
+    green = Store(db, "green")
+    assert green.count() > 0
+    green.close()
+
+
+def test_a_document_that_is_there_already_is_not_read_again(tmp_path, monkeypatch):
+    """The sync leaves alone what the other collection already has."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
+    green = Store(db, "green")
+    green.bind("C_EMBED-model", "token-160-800-40")
+    green.close()
+    cli.main(["ingest", str(docs), "--db", str(db), "--collection", "blue", "--embedding", "B_EMBED"])
+    cli.main(["sync", "--from", "blue", "--db", str(db), "--collection", "green"])
+    reads: list[str] = []
+    real = index.read_file
+
+    def counted(path, model=None, root=""):
+        """The reading of a file: it is counted, and it goes on."""
+        reads.append(str(path))
+        return real(path, model, root)
+
+    monkeypatch.setattr(index, "read_file", counted)
+
+    code = cli.main(["sync", "--from", "blue", "--db", str(db), "--collection", "green"])
+
+    assert code == 0
+    assert reads == []
+
+
+def test_a_collection_is_not_synced_with_itself(tmp_path, monkeypatch, capsys):
+    """A collection is not synced with itself: there is nothing to bring up to date."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+
+    code = cli.main(["sync", "--from", "blue", "--db", str(tmp_path / "index.db"), "--collection", "blue"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "same" in out
+
+
+def test_a_collection_that_is_not_there_cannot_be_synced(tmp_path, monkeypatch, capsys):
+    """There is no collection to take the documents from: the user is told."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+
+    code = cli.main(["sync", "--from", "blue", "--db", str(tmp_path / "index.db"), "--collection", "green"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "blue" in out
+
+
+def test_the_file_that_is_gone_is_not_synced(tmp_path, monkeypatch, capsys):
+    """A document whose file is gone has nothing to read: it is left out."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
+    green = Store(db, "green")
+    green.bind("C_EMBED-model", "token-160-800-40")
+    green.close()
+    cli.main(["ingest", str(docs), "--db", str(db), "--collection", "blue", "--embedding", "B_EMBED"])
+    (docs / "a.md").unlink()
+
+    code = cli.main(["sync", "--from", "blue", "--db", str(db), "--collection", "green"])
+
+    assert code == 0
+    green = Store(db, "green")
+    assert green.count() == 0
+    green.close()

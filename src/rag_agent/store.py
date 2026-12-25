@@ -458,18 +458,19 @@ class Store:
         without a root is a document nobody owns, and it is never taken away.
         """
         rows = self.conn.execute(
-            "SELECT source, metadata FROM document WHERE collection = ? ORDER BY source",
+            "SELECT source, content_hash, metadata FROM document WHERE collection = ? ORDER BY source",
             (self.collection,),
         ).fetchall()
         out: list[dict[str, Any]] = []
         for row in rows:
             try:
-                metadata = json.loads(str(row[1] or "{}")) or {}
+                metadata = json.loads(str(row[2] or "{}")) or {}
             except (TypeError, ValueError):
                 metadata = {}
             out.append(
                 {
                     "source": str(row[0]),
+                    "content_hash": str(row[1] or ""),
                     "root": str(metadata.get("root") or ""),
                     "path": str(metadata.get("path") or ""),
                 }
