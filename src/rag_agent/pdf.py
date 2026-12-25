@@ -41,11 +41,18 @@ The tables of a page are tables too: the cells of a row stand apart, and
 the cells of the next row stand in the same places. The reader says the
 rows of a table as a grid of markdown, and the chunker keeps a table whole
 — a table cut in half is a table that says nothing.
+
+A pdf may carry files of its own: the attachments of the pdf are files in the
+file of the pdf. A file that is a pdf is read by this reader, and its words
+are the words of the document that carries it. A file that is not one is said
+in the notices of the document: its words are out of reach, and the user has
+to know that they are there.
 """
 
 from __future__ import annotations
 
 import math
+import tempfile
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -53,6 +60,10 @@ from typing import Any
 
 from rag_agent import document, ocr, scan, table, vision
 from rag_agent.protocols import Usage
+
+DEPTH = 1
+"""How deep the files of a pdf are read: a file that carries a file that
+carries a file is too much for one reader."""
 
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
@@ -1521,7 +1532,59 @@ def _notices_of(pages: list[_Page]) -> list[document.Notice]:
     return [document.Notice(kind, pages, reasons.get(kind, "")) for kind, pages in found.items()]
 
 
-def read(path: Path | str, model: Any = None) -> document.Document:
+def _carried_of(reader: Any, model: Any, depth: int) -> tuple[str, int, Usage]:
+    """The words of the files a pdf carries, how many were not read, and the cost.
+
+    A pdf may carry files of its own: the attachments of the pdf are files in
+    the file of the pdf. A file that is a pdf is read by the reader of pdfs —
+    the words of it are the words of the document that carries it. A file that
+    is not one is not read, and it is said, so that its words are not lost in
+    silence.
+    """
+    if depth >= DEPTH:
+        return "", 0, Usage()
+    words = ""
+    unreadable = 0
+    usage = Usage()
+    for _, blob in _attachments_of(reader):
+        if not blob.startswith(b"%PDF"):
+            """A file that is not a pdf is a file the agent cannot read."""
+            unreadable += 1
+            continue
+        with tempfile.TemporaryDirectory() as room:
+            path = Path(room) / "attached.pdf"
+            path.write_bytes(blob)
+            try:
+                carried = read(path, model, depth + 1)
+            except Exception:  # noqa: BLE001 - a file that cannot be read has no words
+                unreadable += 1
+                continue
+            usage = usage + carried.usage
+            if carried.text:
+                words = f"{words}\n\n{carried.text}" if words else carried.text
+            else:
+                unreadable += 1
+    return words, unreadable, usage
+
+
+def _attachments_of(reader: Any) -> list[tuple[str, bytes]]:
+    """The files a pdf carries: the attachments of the pdf.
+
+    The name of the file is said with it: the user sees which file of the
+    document was not read.
+    """
+    try:
+        attachments = reader.attachments
+    except Exception:
+        return []
+    found: list[tuple[str, bytes]] = []
+    for name, parts in attachments.items():
+        for part in parts:
+            found.append((str(name), bytes(part)))
+    return found
+
+
+def read(path: Path | str, model: Any = None, depth: int = 0) -> document.Document:
     """The words of a pdf, as markdown: its titles and its paragraphs.
 
     The reader of a pdf is not always installed: the extra
@@ -1529,6 +1592,9 @@ def read(path: Path | str, model: Any = None) -> document.Document:
     document are read by the OCR program when it is there, and the figures of
     it are read by the model that sees when there is one; the notices of the
     document say what could not be read of it.
+
+    The files the pdf carries are read too: they are documents of their own,
+    and the depth says how deep that goes.
     """
     try:
         from pypdf import PdfReader
@@ -1555,4 +1621,10 @@ def read(path: Path | str, model: Any = None) -> document.Document:
     body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _body_size(pages)
     _normalize(pages, body)
     text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
-    return document.Document(text, _notices_of(pages), usage)
+    notices = _notices_of(pages)
+    carried, unreadable, spent = _carried_of(reader, model, depth)
+    if carried:
+        text = f"{text}\n\n### embedded\n\n{document.deeper(carried)}"
+    if unreadable:
+        notices.append(document.Notice(document.EMBEDDED, [], scan.NO_OBJECT, unreadable))
+    return document.Document(text, notices, usage + spent)

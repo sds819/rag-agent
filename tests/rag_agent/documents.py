@@ -767,6 +767,22 @@ def sheet_with_embedded_pdf(words: str) -> bytes:
     )
 
 
+def pdf_with_attachment(name: str, blob: bytes) -> bytes:
+    """A pdf with a file attached to it.
+
+    A pdf may carry files of its own: the attachments of the pdf are files in
+    the file of the pdf, and the reader of the kind reads them.
+    """
+    from pypdf import PdfWriter
+
+    writer = PdfWriter()
+    writer.append(io.BytesIO(pdf_bytes(["The words of the pdf."])))
+    writer.add_attachment(name, blob)
+    out = io.BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
 def word_with_numbered_list(items: list[str]) -> bytes:
     """A word document with a numbered list in it.
 

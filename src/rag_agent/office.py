@@ -788,7 +788,7 @@ def _docx(path: Path, figures: _Figures, depth: int = 0) -> str:
     for kind, words in notes.items():
         parts.append(f"## {kind}\n\n" + "\n\n".join(words))
     for carried in _carried_of(path, figures, depth):
-        parts.append(f"### embedded\n\n{_deeper(carried)}")
+        parts.append(f"### embedded\n\n{document.deeper(carried)}")
     return "\n\n".join(part for part in _fold(parts) if part)
 
 
@@ -1159,7 +1159,7 @@ def _xlsx(path: Path, figures: _Figures, depth: int = 0) -> str:
         for picture, mime in drawings.get(title, _Drawings()).pictures:
             parts.append(figures.say(_Thing(IMAGE, picture, mime)))
     for carried in _carried_of(path, figures, depth):
-        parts.append(f"### embedded\n\n{_deeper(carried)}")
+        parts.append(f"### embedded\n\n{document.deeper(carried)}")
     return "\n\n".join(part for part in parts if part)
 
 
@@ -1211,23 +1211,6 @@ def _rows_of_xls(path: Path) -> str:
         if rows:
             parts.append(table.grid(rows))
     return "\n\n".join(part for part in parts if part)
-
-
-def _deeper(text: str) -> str:
-    """The words of a document that is said inside the words of another one.
-
-    The headings of the embedded document are deeper than they were, so
-    that they stay under the heading of the object.
-    """
-    levels = [len(match.group(1)) for match in re.finditer(r"^(#{1,6}) ", text, re.MULTILINE)]
-    if not levels:
-        return text
-    shift = max(0, 4 - min(levels))
-
-    def deeper(match: Any) -> str:
-        return "#" * min(6, len(match.group(1)) + shift) + " "
-
-    return re.sub(r"^(#{1,6}) ", deeper, text, flags=re.MULTILINE)
 
 
 def _object_of(shape: Any, part: Any) -> tuple[bytes, str] | None:
@@ -1463,7 +1446,7 @@ def _pptx(path: Path, figures: _Figures, depth: int = 0) -> str:
         if notes:
             parts.append(f"### notes\n\n{notes}")
         for words in _objects_of(slide, figures, depth):
-            parts.append(f"### embedded\n\n{_deeper(words)}")
+            parts.append(f"### embedded\n\n{document.deeper(words)}")
     return "\n\n".join(part for part in parts if part)
 
 

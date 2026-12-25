@@ -11,9 +11,9 @@ import importlib.util
 
 import pytest
 
-from rag_agent import chunk, loader, pdf, scan
+from rag_agent import chunk, document, loader, pdf, scan
 
-from .documents import pdf_placed
+from .documents import pdf_bytes, pdf_placed, pdf_with_attachment
 from .fakes import FakeVision
 
 pytestmark = pytest.mark.skipif(
@@ -561,3 +561,33 @@ def test_the_picture_inside_a_form_is_a_picture_of_the_page(tmp_path):
     text = loader.read(path).text
 
     assert "[image (page 1)]" in text
+
+
+def test_the_words_of_a_file_the_pdf_carries_are_read(tmp_path):
+    """A pdf may carry a file of its own: the words of it are the words of it.
+
+    The attachment of a pdf is a pdf of its own, and the reader of pdfs reads
+    it: the words of the attached file are found by a search.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_attachment("inner.pdf", pdf_bytes(["The words of the attached pdf."])))
+
+    text = loader.read(path).text
+
+    assert "The words of the attached pdf." in text
+    assert "### embedded" in text
+
+
+def test_a_file_the_pdf_carries_that_cannot_be_read_is_said(tmp_path):
+    """A file that is not a pdf is a file the agent cannot read.
+
+    Its words are out of reach, and the user has to know that they are there.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_attachment("notes.txt", b"the words of a file that is not a pdf"))
+
+    notices = loader.read(path).notices
+
+    said = [notice for notice in notices if notice.kind == document.EMBEDDED]
+    assert said
+    assert said[0].count == 1

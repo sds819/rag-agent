@@ -8,7 +8,9 @@ both what the document says and what it does not.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
+from typing import Any
 
 from rag_agent import scan, words
 from rag_agent.protocols import Usage
@@ -64,6 +66,23 @@ class Document:
     and the money travels with the document: an empty field is not a value,
     and the cost of a model without a price is unknown, not zero.
     """
+
+
+def deeper(text: str) -> str:
+    """The words of a document that is said inside the words of another one.
+
+    The headings of the inner document are deeper than they were, so that they
+    stay under the heading of the object that carries it.
+    """
+    levels = [len(match.group(1)) for match in re.finditer(r"^(#{1,6}) ", text, re.MULTILINE)]
+    if not levels:
+        return text
+    shift = max(0, 4 - min(levels))
+
+    def push(match: Any) -> str:
+        return "#" * min(6, len(match.group(1)) + shift) + " "
+
+    return re.sub(r"^(#{1,6}) ", push, text, flags=re.MULTILINE)
 
 
 def notice_words(notice: Notice, language: str = "en") -> str:
