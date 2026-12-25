@@ -190,6 +190,18 @@ def read(path: Path | str, number: int) -> list[Line]:
     return lines_of(_run(picture), scale, height)
 
 
+def drawn(path: Path | str, number: int) -> bytes:
+    """The picture of a page: the page drawn, and nothing else.
+
+    The drawing is asked for when the page is a drawing and not words: the
+    model that sees wants to see the page, and not to read it. The program
+    of the machine is not asked — it reads letters, and a page of curves has
+    none.
+    """
+    picture, _scale, _height = _draw(path, number)
+    return picture
+
+
 def _draw(path: Path | str, number: int) -> tuple[bytes, float, float]:
     """The picture of a page: the page drawn, and how big the drawing is.
 

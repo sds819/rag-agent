@@ -29,6 +29,13 @@ picture, so the OCR program is asked for them: the page is drawn, the
 program reads the drawing, and the words go through the reader of this file
 like the words of any other page. A scan that the program cannot read keeps
 its mark, and the page is named in the notices of the document instead.
+
+A page may also be drawn and not typed: the bars of a chart and the letters
+of a book are curves. A curve has no bytes of its own, so it cannot be
+taken out of the page like a picture — but the page is drawn, and the model
+that sees is asked what is in it. The drawing of a page is found in the
+stream of the page: the points of the curves and the matrix they are drawn
+under say where the drawing stands.
 """
 
 from __future__ import annotations
@@ -52,6 +59,13 @@ INDENT = 0.5
 
 SMALL = 0.9
 """How much smaller than the body the letters of a label must be to be a label."""
+
+WHOLE = 0.95
+"""How much of a page a drawing must cover to be the page itself.
+
+The background of a page and the clip of a picture are drawn over the whole
+page: they are not drawings, and a page of them is a page of words.
+"""
 
 SHORT = 0.3
 """How much of the column a line must fall short of to be a label."""
@@ -116,6 +130,9 @@ class _Figure:
     y1: float
     reference: Any = None
     """The object of the picture in the file: the way to its bytes."""
+    drawing: bool = False
+    """Whether the thing is a drawing and not a picture: it has no bytes of
+    its own, and the page is drawn to show it."""
 
     def area(self) -> float:
         """How much of the page the picture covers."""
@@ -153,6 +170,9 @@ class _Page:
     """Why the page was not read, when the reader knows."""
     source: Any = None
     """The page itself: the pictures of it are taken out of it."""
+    drawing: _Figure | None = None
+    """The drawing of the page, when it has one: the curves of it, and the
+    place they stand in."""
 
 
 def _is_cjk(character: str) -> bool:
@@ -217,7 +237,42 @@ def _resources_of(page: Any) -> Any:
     return resources
 
 
-def _pictures(page: Any, reader: Any) -> list[_Figure]:
+def _operations_of(page: Any, reader: Any) -> list[tuple[str, Any, list[float]]]:
+    """The operations of the stream of a page, with the matrix of each one.
+
+    The matrix is the matrix of the page at that moment: a thing may be drawn
+    under a matrix of its own, and the place of it on the page is what the
+    matrix says. `q` saves the matrix and `Q` brings it back.
+
+    The stream is walked once: the pictures and the drawing of the page are
+    both in it, and walking it twice is walking the book twice.
+    """
+    try:
+        from pypdf.generic import ContentStream
+    except ImportError:
+        return []
+    try:
+        stream = ContentStream(page.get_contents(), reader)
+    except Exception:
+        return []
+
+    matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    stack: list[list[float]] = []
+    found: list[tuple[str, Any, list[float]]] = []
+    for operands, operator in stream.operations:
+        name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
+        if name == "q":
+            stack.append(list(matrix))
+        elif name == "Q":
+            if stack:
+                matrix = stack.pop()
+        elif name == "cm" and len(operands) == 6:
+            matrix = _multiply([float(value) for value in operands], matrix)
+        found.append((name, operands, list(matrix)))
+    return found
+
+
+def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]]) -> list[_Figure]:
     """The pictures of a page: where each one stands on the page.
 
     A picture is a thing of the page, and a reader that says nothing about it
@@ -226,10 +281,8 @@ def _pictures(page: Any, reader: Any) -> list[_Figure]:
     the picture is put, times the unit square of the picture.
 
     Only the pictures that are pictures (an image of the resources) are found.
-    The lines and the curves of a drawing are not: a page of a book is full
-    of them — the letters themselves are often drawn as curves — so a drawing
-    is not a picture, and a chart drawn as curves cannot be told apart from
-    the page around it.
+    The lines and the curves of a drawing are not: they are the drawing of
+    the page, and they are found on their own.
 
     The object of the picture goes with it: the bytes of the picture are in
     it, and the model that sees wants the picture and not the place of it.
@@ -240,30 +293,67 @@ def _pictures(page: Any, reader: Any) -> list[_Figure]:
     if not names:
         return []
 
-    from pypdf.generic import ContentStream
-
-    try:
-        stream = ContentStream(page.get_contents(), reader)
-    except Exception:
-        return []
-
     found: list[_Figure] = []
-    matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
-    stack: list[list[float]] = []
-    for operands, operator in stream.operations:
-        if operator == b"q":
-            stack.append(list(matrix))
-        elif operator == b"Q":
-            if stack:
-                matrix = stack.pop()
-        elif operator == b"cm":
-            matrix = _multiply([float(value) for value in operands], matrix)
-        elif operator == b"Do" and operands and operands[0] in names:
+    for name, operands, matrix in operations:
+        if name == "Do" and operands and operands[0] in names:
             x, y = matrix[4], matrix[5]
             width, height = abs(matrix[0]), abs(matrix[3])
             reference = (xobjects or {}).get(operands[0])
             found.append(_Figure(x, y, x + width, y + height, reference))
     return found
+
+
+def _place(pair: Any, matrix: list[float]) -> tuple[float, float]:
+    """Where a point of a curve stands on the page: the point times the matrix.
+
+    The matrix is the one of the page: a curve may be drawn under a matrix
+    of its own, and the place of it on the page is what the matrix says.
+    """
+    x, y = float(pair[0]), float(pair[1])
+    return (matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5])
+
+
+def _drawings_of(page: Any, operations: list[tuple[str, Any, list[float]]]) -> list[_Figure]:
+    """The drawing of a page: the curves that are drawn on it, and where.
+
+    A page of a pdf may be drawn and not typed: the bars of a chart and the
+    letters of a book are curves. A reader of words finds nothing there, and
+    a reader of pictures finds nothing either — a curve is not a picture, it
+    has no bytes of its own.
+
+    The stream of the page says where every curve stands: the points of it,
+    and the matrix they are drawn under. The drawing of the page is one box:
+    the bars of a chart are many boxes, and the chart is one thing.
+
+    A box that covers the whole page is a background or a clip, and not a
+    drawing: the page behind the words is not a picture of them.
+    """
+    points: list[tuple[float, float]] = []
+    for name, operands, matrix in operations:
+        if name in ("m", "l") and len(operands) >= 2:
+            points.append(_place(operands[:2], matrix))
+        elif name == "c" and len(operands) >= 6:
+            points.append(_place(operands[0:2], matrix))
+            points.append(_place(operands[2:4], matrix))
+            points.append(_place(operands[4:6], matrix))
+        elif name in ("v", "y") and len(operands) >= 4:
+            points.append(_place(operands[0:2], matrix))
+            points.append(_place(operands[2:4], matrix))
+        elif name == "re" and len(operands) == 4:
+            x, y, width, height = (float(one) for one in operands)
+            for corner in ((x, y), (x + width, y), (x, y + height), (x + width, y + height)):
+                points.append(_place(corner, matrix))
+    if not points:
+        return []
+
+    xs = [point[0] for point in points]
+    ys = [point[1] for point in points]
+    figure = _Figure(min(xs), min(ys), max(xs), max(ys), drawing=True)
+    area = _area_of(page)
+    if area and figure.area() >= area * WHOLE:
+        """The box of the whole page is the page behind the words, and not a drawing."""
+        return []
+    return [figure]
 
 
 def _area_of(page: Any) -> float:
@@ -275,12 +365,12 @@ def _area_of(page: Any) -> float:
         return 0.0
 
 
-def _covered_of(pictures: list[_Figure], area: float) -> float:
-    """How much of the page the pictures cover: a part of the page, from 0 to 1."""
+def _covered_of(figures: list[_Figure], area: float) -> float:
+    """How much of the page the figures cover: a part of the page, from 0 to 1."""
     if not area:
         return 0.0
     covered = 0.0
-    for figure in pictures:
+    for figure in figures:
         covered += figure.area()
     return min(1.0, covered / area)
 
@@ -296,6 +386,11 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     The page is judged too: a page with almost no words and a picture that
     covers it is a scan, and it is marked as one — the words of a scan are
     inside the picture, and no reader of words will find them there.
+
+    The drawing of the page is judged with it, but only when the page is not
+    a page of words: the curves of a table and the letters of a book are
+    curves too, and the money of a call is not spent on every page that has
+    a line in it.
     """
     found = _fragments(page)
     heights: dict[float, list[_Fragment]] = {}
@@ -324,18 +419,27 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
             if line.joined == words.replace(" ", ""):
                 line.text = words.strip()
 
-    pictures = _pictures(page, reader)
-    kind = scan.judge(
-        sum(len(line.text) for line in lines),
-        _covered_of(pictures, _area_of(page)),
-    )
+    operations = _operations_of(page, reader)
+    pictures = _pictures(page, operations)
+    letters = sum(len(line.text) for line in lines)
+    drawings: list[_Figure] = []
+    if letters < scan.WORDS:
+        """A page of words is judged by its pictures alone.
+
+        The curves of a table and the letters of a book are curves too, and
+        a page of words is not a drawing: the drawing of it is left alone,
+        and the money of a call is not spent on it.
+        """
+        drawings = _drawings_of(page, operations)
+    figures = pictures + drawings
+    kind = scan.judge(letters, _covered_of(figures, _area_of(page)))
     if kind == scan.SCAN:
         # The page is a picture of a page: the words of it are in the picture,
         # and the reader says that the page is a scan and not words.
-        top = max((figure.y1 for figure in pictures), default=0.0)
+        top = max((figure.y1 for figure in figures), default=0.0)
         lines.append(_Line(x=0.0, y=top, size=0.0, text=f"[scan (page {number})]", mark=True))
     else:
-        for figure in pictures:
+        for figure in figures:
             lines.append(
                 _Line(
                     x=0.0,
@@ -347,7 +451,7 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
                 )
             )
     lines.sort(key=lambda line: line.y, reverse=True)
-    return _Page(lines, number, kind, source=page)
+    return _Page(lines, number, kind, source=page, drawing=drawings[0] if drawings else None)
 
 
 def _line_of(line: ocr.Line) -> _Line:
@@ -430,7 +534,55 @@ def _picture_of(page: Any, figure: _Figure) -> tuple[bytes, str, str]:
     return b"", "", scan.NO_PICTURE
 
 
-def _figures_of(pages: list[_Page], model: Any) -> Usage:
+def _drawn_of(page: _Page, path: Path, model: Any) -> tuple[str, str, Usage]:
+    """The words of the model that sees of a page that is a drawing.
+
+    The page is drawn by the rasterizer of the machine, and the model that
+    sees is asked what is in it. The reason comes back with the words: the
+    rasterizer may not be there, and the model may not answer.
+    """
+    try:
+        picture = ocr.drawn(path, page.number)
+    except ocr.OcrError as error:
+        return "", error.reason, Usage()
+    ready, kind, why = vision.prepare(picture, "image/png")
+    if not ready:
+        return "", why, Usage()
+    try:
+        words, spent = vision.ask(model, ready, kind)
+    except vision.VisionError as error:
+        return "", error.reason, Usage()
+    if not words:
+        return "", scan.NO_VISION, Usage()
+    return words, "", spent
+
+
+def _seen_of(page: _Page, path: Path, model: Any) -> Usage:
+    """A page of curves that the OCR program could not read.
+
+    The program reads letters, and a page of curves has none: the page is
+    drawn, and the model that sees is asked what is in it. What it says
+    becomes the words of the page, and the page is a page that was seen.
+    """
+    if page.drawing is None:
+        """The page is a picture and not a drawing: the model looks at the
+        picture, and the page says that there is no model."""
+        return Usage()
+    words, reason, spent = _drawn_of(page, path, model)
+    if not words:
+        page.reason = page.reason or reason
+        return Usage()
+    for line in page.lines:
+        if line.mark:
+            line.text = f"[image (page {page.number})]"
+            line.words = words
+            break
+    page.kind = scan.SEEN
+    page.reason = ""
+    return spent
+
+
+def _figures_of(pages: list[_Page], path: Path, model: Any) -> Usage:
     """The figures are read by the model that sees, when there is one.
 
     A figure has no words: the model that sees is asked what is in it, and
@@ -438,11 +590,20 @@ def _figures_of(pages: list[_Page], model: Any) -> Usage:
     figure is a mark and not a question — a letter of the address of the
     publisher is not worth the money of a call.
 
+    A drawing has no bytes of its own: the page is drawn, and the model
+    that sees is asked about the page — the drawing is a part of the page,
+    and the page is what the model can see.
+
     A figure that the model could not read keeps its mark, and the reason is
     said: the tools that are missing, or what the model said.
     """
     usage = Usage()
     for page in pages:
+        if page.kind == scan.SCAN:
+            """A page of curves: the program of the machine did not read it,
+            and the model that sees is asked."""
+            usage = usage + _seen_of(page, path, model)
+            continue
         if page.kind != scan.PICTURE:
             continue
         area = _area_of(page.source)
@@ -454,6 +615,17 @@ def _figures_of(pages: list[_Page], model: Any) -> Usage:
                 continue
             if area and figure.area() < area * scan.FIGURE:
                 """A picture too small to be a figure is a mark, not a question."""
+                continue
+            if figure.drawing:
+                """A drawing is not a picture that can be taken out: the page
+                is drawn, and the model is asked about the page."""
+                words, why, spent = _drawn_of(page, path, model)
+                if not words:
+                    reason = reason or why
+                    continue
+                line.words = words
+                seen = True
+                usage = usage + spent
                 continue
             picture, mime, why = _picture_of(page.source, figure)
             if not picture:
@@ -726,7 +898,7 @@ def read(path: Path | str, model: Any = None) -> document.Document:
     _scans_of(pages, path)
     usage = Usage()
     if model is not None:
-        usage = _figures_of(pages, model)
+        usage = _figures_of(pages, path, model)
     else:
         for page in pages:
             if page.kind == scan.PICTURE:

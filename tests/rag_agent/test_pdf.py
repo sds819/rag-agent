@@ -14,6 +14,7 @@ import pytest
 from rag_agent import loader, pdf, scan
 
 from .documents import pdf_placed
+from .fakes import FakeVision
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("pypdf") is None,
@@ -245,3 +246,68 @@ def test_the_reader_of_a_pdf_is_its_own_module():
     """The pdf has a module of its own, like the office does."""
     assert pdf.EXTRA == "pip install 'rag-agent-lite[pdf]'"
     assert issubclass(pdf.PdfError, RuntimeError)
+
+
+def test_the_drawing_of_a_page_is_marked_where_it_stands(tmp_path):
+    """A chart drawn as curves is a drawing: the reader says that it is there."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 600, 20, "Chart")]], drawings=[(0, 50, 100, 400, 500)]))
+
+    read = loader.read(path)
+
+    assert "[image (page 1)]" in read.text
+    assert read.notices[0].kind == scan.PICTURE
+
+
+def test_the_model_is_asked_about_the_page_of_a_drawing(tmp_path):
+    """A drawing has no bytes of its own: the page is drawn, and the model is asked."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 600, 20, "Chart")]], drawings=[(0, 50, 100, 400, 500)]))
+    model = FakeVision(answer="a chart of the revenue by quarter")
+
+    read = loader.read(path, model)
+
+    assert "a chart of the revenue by quarter" in read.text
+    assert model.calls == 1
+
+
+def test_a_page_of_words_with_a_drawing_is_not_asked_about(tmp_path):
+    """A page of words is not a drawing: the money of a call is not spent on it."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 600, 20, "The words of the page are many enough to be a page.")]],
+            drawings=[(0, 50, 100, 400, 500)],
+        )
+    )
+    model = FakeVision()
+
+    read = loader.read(path, model)
+
+    assert "[image (page 1)]" not in read.text
+    assert model.calls == 0
+    assert read.notices == []
+
+
+def test_a_page_of_curves_that_the_program_could_not_read_is_looked_at(tmp_path):
+    """A page of curves has no letters: the model is asked about the page."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], drawings=[(0, 20, 40, 480, 660)]))
+    model = FakeVision(answer="a drawing of a house")
+
+    read = loader.read(path, model)
+
+    assert "a drawing of a house" in read.text
+    assert "[image (page 1)]" in read.text
+    assert read.notices[0].kind == scan.SEEN
+
+
+def test_a_drawing_that_the_model_could_not_read_keeps_its_mark(tmp_path):
+    """Without an answer the drawing keeps its mark, and the reason is said."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 600, 20, "Chart")]], drawings=[(0, 50, 100, 400, 500)]))
+
+    read = loader.read(path, FakeVision(fails=True))
+
+    assert "[image (page 1)]" in read.text
+    assert read.notices[0].reason == scan.NO_VISION

@@ -60,6 +60,7 @@ def pdf_bytes(pages: list[str]) -> bytes:
 def pdf_placed(
     pages: list[list[tuple[float, float, float, str]]],
     pictures: list[tuple[int, float, float, float, float]] = (),
+    drawings: list[tuple[int, float, float, float, float]] = (),
     side: int = PICTURE_SIDE,
 ) -> bytes:
     """A pdf whose lines stand where the test puts them.
@@ -72,6 +73,10 @@ def pdf_placed(
     thing of the page without words, and the reader has to say where it is.
     The `side` is how many dots a side of the picture has: a picture of one
     dot is a picture that no model can look at.
+
+    A drawing is a page and a box of it: the curves of the page are drawn
+    as a path, the way a chart of an old office is drawn. A drawing has no
+    bytes of its own: the page is drawn, and the model is asked about it.
     """
     objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
     kids = " ".join(f"{3 + number * 2} 0 R" for number in range(len(pages)))
@@ -82,6 +87,7 @@ def pdf_placed(
         page = 3 + number * 2
         content = page + 1
         of_page = [p for p in pictures if p[0] == number]
+        of_drawing = [d for d in drawings if d[0] == number]
         xobjects = " ".join(f"/Im{index} {first_picture + index} 0 R" for index, picture in enumerate(of_page))
         resources = f"/Font << /F1 {font} 0 R >>"
         if xobjects:
@@ -95,6 +101,8 @@ def pdf_placed(
             stream += f"BT /F1 {size} Tf 1 0 0 1 {x} {y} Tm ({words}) Tj ET\n"
         for index, (_, x, y, width, height) in enumerate(of_page):
             stream += f"q {width} 0 0 {height} {x} {y} cm /Im{index} Do Q\n"
+        for _, x0, y0, x1, y1 in of_drawing:
+            stream += f"{x0} {y0} m {x1} {y0} l {x1} {y1} l {x0} {y1} l S\n"
         raw = stream.encode()
         objects.append(b"<< /Length " + str(len(raw)).encode() + b" >>\nstream\n" + raw + b"\nendstream")
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
