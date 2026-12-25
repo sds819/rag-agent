@@ -245,6 +245,11 @@ the office, and the two columns of a page.
   can read is not a silence: the notice of the document says how many there
   were and why. The command no longer says "not read: 0 pages" when there
   are no pages to count.
+- **A pdf may carry files of its own.** The attachments of a pdf are files in
+  the file of the pdf, and their words were lost in silence. Now an
+  attachment that is a pdf is read by the reader of pdfs — its words are the
+  words of the document that carries it — and an attachment that is not one
+  is said in the notices of the document.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
