@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from rag_agent import web
+from rag_agent import memory, web
 from rag_agent.chunk import Chunk
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
@@ -262,3 +262,58 @@ def test_the_page_stops_when_the_shell_asks_it_to(monkeypatch, capsys):
 
     assert code == 0
     assert "页面停了" in capsys.readouterr().out
+
+
+def test_the_page_shows_the_name_of_the_talk(served):
+    """The name is there to be taken: the command line goes on with it."""
+    _, address = served
+
+    with urllib.request.urlopen(address, timeout=10) as response:
+        shown = response.read().decode("utf-8")
+
+    assert "session:" in shown
+
+
+def test_the_page_takes_the_name_of_the_talk(served):
+    """The user may name the talk, and the page keeps that name."""
+    _, address = served
+
+    with urllib.request.urlopen(address + "?session=work", timeout=10) as response:
+        shown = response.read().decode("utf-8")
+        cookie = response.headers.get("Set-Cookie", "")
+
+    assert "session: work" in shown
+    assert "rag-agent-session=work" in cookie
+
+
+def test_a_name_that_is_not_a_name_is_ignored(served):
+    """A name with surprises in it is not a name: the browser keeps its talk."""
+    _, address = served
+
+    with urllib.request.urlopen(address + "?session=" + urllib.parse.quote("a b;c"), timeout=10) as response:
+        shown = response.read().decode("utf-8")
+
+    assert "session: a b;c" not in shown
+
+
+def test_the_talk_of_the_command_line_is_the_talk_of_the_page(served, tmp_path):
+    """The same name and the same table: the page shows what the command wrote."""
+    _, address = served
+    store = Store(tmp_path / "index.db")
+    talk = memory.Memory(
+        turns=[
+            memory.Turn(
+                question="the question of the command line",
+                answer="the answer of the command line",
+                trace="t",
+            )
+        ]
+    )
+    store.write_talk("work", memory.as_json(talk))
+    store.close()
+
+    with urllib.request.urlopen(address + "?session=work", timeout=10) as response:
+        shown = response.read().decode("utf-8")
+
+    assert "the question of the command line" in shown
+    assert "the answer of the command line" in shown

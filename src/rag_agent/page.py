@@ -465,6 +465,7 @@ TEMPLATE = Template(
   <header class="glass head">
     <h1>rag-agent</h1>
     $collection
+    $session
     <a href="/documents">$the_documents_page</a>
   </header>
 
@@ -534,6 +535,8 @@ class View:
     before: str = ""
     language: str = "en"
     collection: str = ""
+    session: str = ""
+    """The name of the talk: the user may take it to the command line."""
     conversation: str = ""
     """The turns of the talk: the middle column of the page."""
     state: str = ""
@@ -565,6 +568,7 @@ def render(view: View) -> str:
         documents=escape(words.get("documents", "documents")),
         the_documents_page=escape(words.get("the_documents_page", "the documents")),
         collection=view.collection,
+        session=view.session,
         cost=view.cost,
         state=view.state,
         conversation=view.conversation,

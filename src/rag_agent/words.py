@@ -768,6 +768,14 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "cost of the judge unknown",
         "zh": "裁判的花费未知",
     },
+    "the_session_of_the_page": {
+        "en": "session: {name}",
+        "zh": "会话：{name}",
+    },
+    "the_session_of_the_page_hint": {
+        "en": "the talk of the command line goes on with this name: rag-agent talk --session {name}",
+        "zh": "命令行的对话用这个名字接着说：rag-agent talk --session {name}",
+    },
     "the_same_name_twice": {
         "en": "the two names are the same: a model cannot be compared with itself",
         "zh": "两个名字是同一个：模型不能跟自己比",

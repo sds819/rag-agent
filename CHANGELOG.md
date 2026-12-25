@@ -105,6 +105,15 @@ of the old office is drawn before the model looks at it.
   and it says the money and the tokens of the answers and of the judge. The
   rescore asks nobody, so it says no money: that run was run before.
 
+- **The talk of the page and the talk of the command line are one talk.** The
+  name of the session is in the head of the page, so it can be taken away:
+  `rag-agent talk --session NAME` goes on with the talk the page is having.
+  The page takes a name of its own with `?session=NAME`, and the two write
+  into the same table. The name is not a lock: whoever knows the name has the
+  talk.
+- **The notes of a slide are read, and a test says so.** The notes of a
+  slide were words of the document all along, and nothing was watching.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 

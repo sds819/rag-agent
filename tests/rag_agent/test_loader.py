@@ -735,3 +735,22 @@ def test_a_chart_without_numbers_keeps_its_title(tmp_path):
 
     assert "[chart] Revenue by quarter" in text
     assert "the highest is" not in text
+
+
+@office_readers
+def test_the_notes_of_a_slide_are_read(tmp_path):
+    """The notes of a slide are the words of the document."""
+    from pptx import Presentation
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    slide.shapes.title.text = "The title"
+    slide.notes_slide.notes_text_frame.text = "the words of the notes"
+    path = tmp_path / "a.pptx"
+    show.save(str(path))
+
+    text = loader.read(path).text
+
+    assert "## The title" in text
+    assert "### notes" in text
+    assert "the words of the notes" in text

@@ -16,6 +16,7 @@ agent is one agent with one home, and two faces of it must not disagree.
 from __future__ import annotations
 
 import errno
+import re
 import secrets
 import signal
 import socket
@@ -71,6 +72,13 @@ HISTORY = 20
 """How many answers the left column shows. The newest first."""
 
 SESSION_COOKIE = "rag-agent-session"
+
+SESSION_NAME = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+"""The name of a session that the user may choose: short, and no surprises.
+
+A name that is not of this shape is not a name: it is ignored, and the
+browser keeps the talk it had.
+"""
 """The name of the cookie that says which talk the browser is having.
 
 The cookie is not a secret: it says whose talk this is, and nothing else. The
@@ -198,13 +206,25 @@ class Handler(BaseHTTPRequestHandler):
     def session(self) -> str:
         """The talk this browser is having.
 
-        The name of the session comes from the cookie of the browser, and a
-        browser that has none is given one. The name is not a secret: it says
-        whose talk this is, and the talk of another browser is not read.
+        The name of the session comes from the query of the page
+        (`?session=`) or from the cookie of the browser, and a browser that
+        has neither is given a name of its own. The name is not a secret: it
+        says whose talk this is, and the talk of another browser is not read.
+
+        The user may name the talk, so that the page and the command line
+        have the same one: `rag-agent talk --session NAME` goes on with the
+        talk the page is having. On the machine of one person that is a
+        convenience, not a lock — whoever knows the name has the talk.
         """
         found = getattr(self, "_session", "")
         if found:
             return found
+        named = self._wanted_session()
+        if named:
+            self._session = named
+            self._new_session = True
+            """The cookie takes the name the user chose, so that it stays."""
+            return named
         headers = getattr(self, "headers", None)
         jar = SimpleCookie()
         try:
@@ -252,6 +272,16 @@ class Handler(BaseHTTPRequestHandler):
         """The document that the page of the documents is asked to show."""
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("document", [""])[0]).strip()
+
+    def _wanted_session(self) -> str:
+        """The name of the session the page is asked for, when it is a name.
+
+        A handler that was made without a request has no path: it has no
+        name either, and it keeps the talk it has.
+        """
+        query = parse_qs(urlsplit(str(getattr(self, "path", "") or "")).query)
+        found = str(query.get("session", [""])[0]).strip()
+        return found if SESSION_NAME.match(found) else ""
 
     def do_POST(self) -> None:
         """A question is asked, the models are chosen, or a document is brought."""
@@ -911,6 +941,7 @@ class Handler(BaseHTTPRequestHandler):
             before=before,
             language=language,
             collection=self._collection_chip(),
+            session=self._session_chip(),
             conversation=conversation,
             cost=cost,
             roles=self._roles(catalogue, collections),
@@ -969,6 +1000,18 @@ class Handler(BaseHTTPRequestHandler):
         """The collection the page reads, shown in its head."""
         said = words.text("the_collection_of_the_page", self.language) + ": " + self.collection
         return page.chip(page.escape(said))
+
+    def _session_chip(self) -> str:
+        """The name of the talk, shown in its head.
+
+        The name is there to be taken: the talk of the command line goes on
+        with it (`rag-agent talk --session NAME`), and the page takes a name
+        of the same shape with `?session=NAME`.
+        """
+        name = self.session()
+        said = words.text("the_session_of_the_page", self.language).format(name=name)
+        hint = words.text("the_session_of_the_page_hint", self.language).format(name=name)
+        return f'<span class="chip" title="{page.escape(hint)}">{page.escape(said)}</span>'
 
 
 class Server(ThreadingHTTPServer):
