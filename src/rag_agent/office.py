@@ -124,6 +124,9 @@ class _Thing:
     mime: str = ""
     """The kind of the picture it is."""
 
+    chart: bytes = b""
+    """The bytes of it, when it is a chart: the xml of the chart."""
+
 
 @dataclass
 class _Figures:
@@ -196,6 +199,20 @@ def _blob_of(part: Any, identifier: str) -> tuple[bytes, str]:
         return b"", ""
 
 
+def _chart_id_of(element: Any) -> str:
+    """The id of the relationship of a chart: the way to its part.
+
+    A chart of a word document is a part of the file of its own — `word/charts/…`
+    — and the paragraph says which one it is by the id of a relationship, the
+    same way a picture says it.
+    """
+    for node in element.findall(f".//{{{chart.CHART_NS}}}chart"):
+        found = str(node.get(f"{{{REL_NS}}}id", "") or "")
+        if found:
+            return found
+    return ""
+
+
 def _things_of(element: Any, part: Any) -> list[_Thing]:
     """The things of a paragraph that have no words.
 
@@ -210,7 +227,7 @@ def _things_of(element: Any, part: Any) -> list[_Thing]:
     for drawing in element.findall(f".//{DRAWING_NS}graphicData"):
         uri = drawing.get("uri", "")
         if uri == CHART_URI:
-            found.append(_Thing(CHART))
+            found.append(_Thing(CHART, chart=_blob_of(part, _chart_id_of(drawing))[0]))
         elif uri == PICTURE_URI:
             picture, mime = _blob_of(part, _id_of(drawing))
             found.append(_Thing(IMAGE, picture, mime))
@@ -218,6 +235,20 @@ def _things_of(element: Any, part: Any) -> list[_Thing]:
         picture, mime = _blob_of(part, _id_of(pict))
         found.append(_Thing(IMAGE, picture, mime))
     return found
+
+
+def _chart_words(thing: _Thing) -> str:
+    """The words of a chart: its title, its shape and its numbers.
+
+    The chart of a word document or of a slide is a part of the file of its
+    own, and it keeps a copy of its numbers — so the numbers are read, the
+    same way the numbers of a chart of a sheet are read. A chart that says
+    nothing keeps its mark.
+    """
+    if not thing.chart:
+        return CHART
+    words = chart.read(thing.chart, {})
+    return f"{CHART} {words}" if words else CHART
 
 
 def _plain(part: str) -> bool:
@@ -252,13 +283,17 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
 
     A picture that the model that sees read becomes a block of its own: what
     the model said about it is words of the document, and a paragraph of the
-    document is not a place for a picture of it.
+    document is not a place for a picture of it. The numbers of a chart are
+    words of the document too, and they are a block of their own.
     """
     text = str(paragraph.text or "").strip()
     marks: list[str] = []
     said: list[str] = []
     for thing in _things_of(getattr(paragraph, "_p", None), part):
-        words = figures.say(thing)
+        if thing.mark == CHART:
+            words = _chart_words(thing)
+        else:
+            words = figures.say(thing)
         if words == thing.mark:
             marks.append(words)
         else:
@@ -541,7 +576,8 @@ def _pptx(path: Path, figures: _Figures) -> str:
                 parts.append(table.grid(_rows_of_table(shape.table)))
                 continue
             if getattr(shape, "has_chart", False):
-                parts.append(f"- {CHART}")
+                words = _chart_words(_Thing(CHART, chart=_chart_of(shape)))
+                parts.append(f"- {words}" if words != CHART else f"- {CHART}")
                 continue
             if _is_picture(shape):
                 picture, mime = _picture_of(shape)
@@ -557,6 +593,19 @@ def _pptx(path: Path, figures: _Figures) -> str:
         if notes:
             parts.append(f"### notes\n\n{notes}")
     return "\n\n".join(part for part in parts if part)
+
+
+def _chart_of(shape: Any) -> bytes:
+    """The bytes of the xml of the chart of a shape of a slide.
+
+    The chart of a slide is a part of the file of its own, and it keeps a
+    copy of its numbers: the numbers are read the same way the numbers of a
+    chart of a sheet are read.
+    """
+    try:
+        return bytes(shape.chart.part.blob)
+    except Exception:  # noqa: BLE001 - a chart that cannot be found has no bytes
+        return b""
 
 
 def _picture_of(shape: Any) -> tuple[bytes, str]:

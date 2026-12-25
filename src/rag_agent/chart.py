@@ -32,6 +32,26 @@ MAIN_NS = "http://schemas.openxmlformats.org/drawingml/2006/main"
 CELL = re.compile(r"^\$?([A-Z]+)\$?([0-9]+)$")
 """A cell of a sheet: a column of letters and a row of numbers."""
 
+KINDS = {
+    "areaChart": "an area chart",
+    "barChart": "a bar chart",
+    "bubbleChart": "a bubble chart",
+    "doughnutChart": "a doughnut chart",
+    "lineChart": "a line chart",
+    "pieChart": "a pie chart",
+    "radarChart": "a radar chart",
+    "scatterChart": "a scatter chart",
+    "stockChart": "a stock chart",
+    "surfaceChart": "a surface chart",
+}
+"""The kind of a chart, by the name the xml of it uses."""
+
+DIRECTIONS = {"bar": "with bars", "col": "with columns"}
+"""The way the bars of a bar chart stand: up or lying down."""
+
+WAY = ("barChart", "lineChart", "areaChart")
+"""The kinds of chart whose numbers go up and down: a pie does not go up."""
+
 Cells = dict[str, dict[tuple[int, int], str]]
 """The cells of a book of sheets: the name of a sheet, and its cells by place.
 
@@ -205,12 +225,124 @@ def _table_of(series: list[_Series]) -> str:
     return table.grid(rows)
 
 
-def read(part: bytes, cells: Cells, sheet: str = "") -> str:
-    """The words of a chart: its title and its numbers.
+def _kind_of(root: ElementTree.Element) -> tuple[str, str]:
+    """The kind of a chart, and the way its bars stand.
 
-    The chart is a part of the file of its own, and the cells are the words of
-    the sheet it stands on. A chart that says nothing — no title, no numbers —
-    has no words, and the reader keeps the mark of it.
+    The xml says which kind of chart it is: a bar chart, a line chart, a pie
+    chart. The bars of a bar chart say which way they stand, and that is the
+    difference between a column chart and a bar chart.
+    """
+    for child in root.iter():
+        name = child.tag.rsplit("}", 1)[-1]
+        if name not in KINDS:
+            continue
+        words = KINDS[name]
+        if name == "barChart":
+            direction = child.find(f"{{{CHART_NS}}}barDir")
+            value = str(direction.get("val", "") or "") if direction is not None else ""
+            words = f"{words} {DIRECTIONS.get(value, '')}".strip()
+        return name, words
+    return "", ""
+
+
+def _names_of(one: _Series) -> list[str]:
+    """The name of the place of every number of a series."""
+    return list(one.categories) + [""] * max(0, len(one.values) - len(one.categories))
+
+
+def _number_of(value: str) -> float | None:
+    """The number a word of a chart is, when it is one."""
+    text = str(value or "").strip().replace(",", "").replace("%", "")
+    if not text:
+        return None
+    try:
+        return float(text)
+    except ValueError:
+        """The words of a chart are not always numbers."""
+        return None
+
+
+def _at(names: list[str], index: int, values: list[str]) -> str:
+    """The place of a number: the category it stands on, and the number."""
+    value = values[index] if index < len(values) else ""
+    if index < len(names) and names[index]:
+        return f"{names[index]} at {value}"
+    return str(value)
+
+
+def _way_of(one: _Series, way: bool) -> str:
+    """What the numbers of a series do: the highest, the lowest, the way.
+
+    The numbers of a chart are words, and this is said about the words: the
+    agent has not seen a picture, so it does not say what the chart looks
+    like. A chart with a broken axis does not look the way its numbers say,
+    and the agent does not claim to have seen it.
+    """
+    numbers: list[float] = []
+    for value in one.values:
+        number = _number_of(value)
+        if number is None:
+            """The numbers are not numbers: nothing is said about them."""
+            return ""
+        numbers.append(number)
+    if len(numbers) < 2:
+        """One number is not a way: there is nothing to say about it."""
+        return ""
+    names = _names_of(one)
+    highest = max(range(len(numbers)), key=lambda index: numbers[index])
+    lowest = min(range(len(numbers)), key=lambda index: numbers[index])
+    said = [
+        f"the highest is {_at(names, highest, one.values)}",
+        f"the lowest is {_at(names, lowest, one.values)}",
+    ]
+    if way:
+        said.append(_way(numbers))
+    """The name of the series says whose numbers these are."""
+    return f"{one.name}: " + ", ".join(said) if one.name else ", ".join(said)
+
+
+def _way(numbers: list[float]) -> str:
+    """The way the numbers go: up all the way, down all the way, or up and down.
+
+    Only what the numbers say is said: a chart that goes up and down twice
+    does not "rise all the way", and a chart that stands still does not rise
+    either.
+    """
+    pairs = list(zip(numbers, numbers[1:], strict=False))
+    if all(later > earlier for earlier, later in pairs):
+        return "the numbers rise all the way"
+    if all(later < earlier for earlier, later in pairs):
+        return "the numbers fall all the way"
+    if all(later == earlier for earlier, later in pairs):
+        return "the numbers do not change"
+    return "the numbers rise and fall"
+
+
+def _shape_of(root: ElementTree.Element, series: list[_Series]) -> str:
+    """The shape of a chart: what kind it is, and what its numbers do.
+
+    The shape is said about the numbers of the chart, because the numbers are
+    what the agent read. The kind of the chart is in the xml of it, and the
+    way the numbers go is in the numbers.
+    """
+    name, kind = _kind_of(root)
+    way = name in WAY
+    parts: list[str] = []
+    if kind:
+        parts.append(kind)
+    for one in series:
+        said = _way_of(one, way)
+        if said:
+            parts.append(said)
+    return ". ".join(parts)
+
+
+def read(part: bytes, cells: Cells, sheet: str = "") -> str:
+    """The words of a chart: its title, its shape and its numbers.
+
+    The chart is a part of the file of its own, and the cells are the words
+    of the sheet it stands on. A chart that says nothing — no title, no
+    numbers — has no words, and the reader keeps the mark of it.
     """
     try:
         root = ElementTree.fromstring(part)
@@ -218,9 +350,7 @@ def read(part: bytes, cells: Cells, sheet: str = "") -> str:
         return ""
     title = _title_of(root)
     series = _series_of(root, cells, sheet)
-    if not series:
-        return title
+    shape = _shape_of(root, series)
     numbers = _table_of(series)
-    if not numbers:
-        return title
-    return f"{title}\n\n{numbers}" if title else numbers
+    parts = [piece for piece in (title, shape, numbers) if piece]
+    return "\n\n".join(parts)

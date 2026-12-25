@@ -168,3 +168,84 @@ def word_bytes(title: str, words: str) -> bytes:
     room = io.BytesIO()
     document.save(room)
     return room.getvalue()
+
+
+CHART_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+ xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<c:chart><c:title><c:tx><c:rich><a:p><a:r><a:t>{title}</a:t></a:r></a:p></c:rich></c:tx></c:title>
+<c:plotArea><c:barChart><c:barDir val="col"/>
+<c:ser><c:idx val="0"/><c:order val="0"/>
+<c:tx><c:v>{name}</c:v></c:tx>
+<c:cat><c:strLit><c:ptCount val="{count}"/>{categories}</c:strLit></c:cat>
+<c:val><c:numLit><c:formatCode>General</c:formatCode><c:ptCount val="{count}"/>{values}</c:numLit></c:val>
+</c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>"""
+"""The xml of a chart of a word document: it keeps a copy of its numbers."""
+
+DRAWING = """<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+<w:r><w:drawing xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing">
+<wp:inline distT="0" distB="0" distL="0" distR="0">
+<wp:extent cx="5486400" cy="3200400"/><wp:docPr id="1" name="Chart 1"/>
+<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart">
+<c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+ xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rIdChart1"/>
+</a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"""
+"""The drawing of a chart in a word document: it says which chart it is."""
+
+
+def word_with_chart(title: str, name: str, categories: list[str], values: list[str]) -> bytes:
+    """A word document with a chart in it.
+
+    The chart is a part of the file of its own, and the paragraph says which
+    one it is by the id of a relationship — the same way a picture says it.
+    The chart keeps a copy of its numbers, the way a program that wrote the
+    file keeps it.
+    """
+    import zipfile
+
+    import docx
+
+    document = docx.Document()
+    document.add_heading("The title", level=1)
+    document.add_paragraph("Before the chart.")
+    room = io.BytesIO()
+    document.save(room)
+
+    points = "".join(f'<c:pt idx="{index}"><c:v>{value}</c:v></c:pt>' for index, value in enumerate(values))
+    names = "".join(f'<c:pt idx="{index}"><c:v>{value}</c:v></c:pt>' for index, value in enumerate(categories))
+    part = CHART_XML.format(
+        title=title,
+        name=name,
+        count=len(values),
+        categories=names,
+        values=points,
+    ).encode()
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename == "word/document.xml":
+                text = data.decode("utf-8")
+                data = text.replace("</w:body>", f"{DRAWING}</w:body>").encode("utf-8")
+            elif item.filename == "word/_rels/document.xml.rels":
+                text = data.decode("utf-8")
+                relation = (
+                    '<Relationship Id="rIdChart1" Type="http://schemas.openxmlformats.org'
+                    '/officeDocument/2006/relationships/chart" Target="charts/chart1.xml"/>'
+                )
+                data = text.replace("</Relationships>", f"{relation}</Relationships>").encode("utf-8")
+            elif item.filename == "[Content_Types].xml":
+                text = data.decode("utf-8")
+                override = (
+                    '<Override PartName="/word/charts/chart1.xml" ContentType="application'
+                    '/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>'
+                )
+                data = text.replace("</Types>", f"{override}</Types>").encode("utf-8")
+            target.writestr(item, data)
+        target.writestr("word/charts/chart1.xml", part)
+    return out.getvalue()

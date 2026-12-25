@@ -9,7 +9,7 @@ import pytest
 
 from rag_agent import convert, document, loader
 
-from .documents import pdf_bytes, picture_bytes, picture_of
+from .documents import pdf_bytes, picture_bytes, picture_of, word_with_chart
 from .fakes import FakeVision
 
 
@@ -674,3 +674,52 @@ def test_a_picture_written_down_in_a_block_of_code_is_not_a_picture(tmp_path):
     assert "![一张图](a.png)" in read.text
     assert model.calls == 0
     assert read.notices == []
+
+
+@office_readers
+def test_the_chart_of_a_word_document_is_read(tmp_path):
+    """The numbers of a chart of a word document are words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_chart("Revenue by quarter", "revenue", ["Q1", "Q2", "Q3"], ["100", "120", "90"]))
+
+    text = loader.read(path).text
+
+    assert "[chart] Revenue by quarter" in text
+    assert "| revenue | 100 | 120 | 90 |" in text
+
+
+@office_readers
+def test_the_shape_of_the_chart_of_a_word_document_is_said(tmp_path):
+    """The kind of the chart and what its numbers do are words of it."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_chart("Revenue by quarter", "revenue", ["Q1", "Q2", "Q3"], ["100", "120", "90"]))
+
+    text = loader.read(path).text
+
+    assert "a bar chart with columns" in text
+    assert "the highest is Q2 at 120" in text
+    assert "the numbers rise and fall" in text
+
+
+@office_readers
+def test_the_chart_of_a_slide_is_read(tmp_path):
+    """The numbers of a chart of a slide are words of the document."""
+    from pptx import Presentation
+    from pptx.chart.data import CategoryChartData
+    from pptx.enum.chart import XL_CHART_TYPE
+    from pptx.util import Inches
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    data = CategoryChartData()
+    data.categories = ["Q1", "Q2", "Q3"]
+    data.add_series("revenue", (100, 120, 90))
+    slide.shapes.add_chart(XL_CHART_TYPE.COLUMN_CLUSTERED, Inches(1), Inches(1), Inches(6), Inches(4), data)
+    path = tmp_path / "a.pptx"
+    show.save(str(path))
+
+    text = loader.read(path).text
+
+    assert "[chart]" in text
+    assert "| revenue | 100 | 120 | 90 |" in text
+    assert "the highest is Q2 at 120" in text
