@@ -61,6 +61,7 @@ def pdf_placed(
     pages: list[list[tuple[float, float, float, str]]],
     pictures: list[tuple[int, float, float, float, float]] = (),
     drawings: list[tuple[int, float, float, float, float]] = (),
+    forms: list[tuple[int, float, float, float, float]] = (),
     side: int = PICTURE_SIDE,
 ) -> bytes:
     """A pdf whose lines stand where the test puts them.
@@ -77,21 +78,28 @@ def pdf_placed(
     A drawing is a page and a box of it: the curves of the page are drawn
     as a path, the way a chart of an old office is drawn. A drawing has no
     bytes of its own: the page is drawn, and the model is asked about it.
+
+    A form is a page of its own inside the page: a form holds a picture, and
+    the picture of the form is a picture of the page.
     """
     objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
     kids = " ".join(f"{3 + number * 2} 0 R" for number in range(len(pages)))
     objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {len(pages)} >>".encode())
     font = 3 + len(pages) * 2
     first_picture = font + 1
+    first_form = first_picture + len(pictures)
+    first_form_picture = first_form + len(forms)
     for number, lines in enumerate(pages):
         page = 3 + number * 2
         content = page + 1
         of_page = [p for p in pictures if p[0] == number]
         of_drawing = [d for d in drawings if d[0] == number]
-        xobjects = " ".join(f"/Im{index} {first_picture + index} 0 R" for index, picture in enumerate(of_page))
+        of_form = [form for form in forms if form[0] == number]
+        xobjects = [f"/Im{index} {first_picture + index} 0 R" for index, _ in enumerate(of_page)]
+        xobjects += [f"/Fm{index} {first_form + index} 0 R" for index, _ in enumerate(of_form)]
         resources = f"/Font << /F1 {font} 0 R >>"
         if xobjects:
-            resources += f" /XObject << {xobjects} >>"
+            resources += f" /XObject << {' '.join(xobjects)} >>"
         objects.append(
             f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 700] /Contents {content} 0 R "
             f"/Resources << {resources} >> >>".encode()
@@ -101,12 +109,38 @@ def pdf_placed(
             stream += f"BT /F1 {size} Tf 1 0 0 1 {x} {y} Tm ({words}) Tj ET\n"
         for index, (_, x, y, width, height) in enumerate(of_page):
             stream += f"q {width} 0 0 {height} {x} {y} cm /Im{index} Do Q\n"
+        for index, (_, x, y, width, height) in enumerate(of_form):
+            stream += f"q {width} 0 0 {height} {x} {y} cm /Fm{index} Do Q\n"
         for _, x0, y0, x1, y1 in of_drawing:
             stream += f"{x0} {y0} m {x1} {y0} l {x1} {y1} l {x0} {y1} l S\n"
         raw = stream.encode()
         objects.append(b"<< /Length " + str(len(raw)).encode() + b" >>\nstream\n" + raw + b"\nendstream")
     objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
     for _ in pictures:
+        objects.append(
+            b"<< /Type /XObject /Subtype /Image /Width "
+            + str(side).encode()
+            + b" /Height "
+            + str(side).encode()
+            + b" /ColorSpace /DeviceGray /BitsPerComponent 8 /Length "
+            + str(side * side).encode()
+            + b" >>\nstream\n"
+            + b"\x80" * (side * side)
+            + b"\nendstream"
+        )
+
+    for index, (_, _x, _y, _width, _height) in enumerate(forms):
+        inner = b"q 1 0 0 1 0 0 cm /Im0 Do Q\n"
+        objects.append(
+            b"<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Im0 "
+            + str(first_form_picture + index).encode()
+            + b" 0 R >> >> /Length "
+            + str(len(inner)).encode()
+            + b" >>\nstream\n"
+            + inner
+            + b"\nendstream"
+        )
+    for _ in forms:
         objects.append(
             b"<< /Type /XObject /Subtype /Image /Width "
             + str(side).encode()

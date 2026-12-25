@@ -353,3 +353,13 @@ def test_an_indented_block_is_not_a_column(tmp_path):
     text = loader.read(path).text
 
     assert text.index("The indented line.") < text.index("The last line.")
+
+
+def test_the_picture_inside_a_form_is_a_picture_of_the_page(tmp_path):
+    """A form is a page of its own: the picture in it is a picture of the page."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], forms=[(0, 100.0, 100.0, 200.0, 200.0)]))
+
+    text = loader.read(path).text
+
+    assert "[image (page 1)]" in text

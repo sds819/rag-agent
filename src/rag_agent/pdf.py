@@ -256,32 +256,37 @@ def _operations_of(page: Any, reader: Any) -> list[tuple[str, Any, list[float]]]
     The stream is walked once: the pictures and the drawing of the page are
     both in it, and walking it twice is walking the book twice.
     """
+    return _operations_of_stream(page.get_contents(), reader, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+
+
+def _operations_of_stream(contents: Any, reader: Any, matrix: list[float]) -> list[tuple[str, Any, list[float]]]:
+    """The operations of a stream of a page, with the matrix of each one."""
     try:
         from pypdf.generic import ContentStream
     except ImportError:
         return []
     try:
-        stream = ContentStream(page.get_contents(), reader)
+        stream = ContentStream(contents, reader)
     except Exception:
         return []
 
-    matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    current = list(matrix)
     stack: list[list[float]] = []
     found: list[tuple[str, Any, list[float]]] = []
     for operands, operator in stream.operations:
         name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
         if name == "q":
-            stack.append(list(matrix))
+            stack.append(list(current))
         elif name == "Q":
             if stack:
-                matrix = stack.pop()
+                current = stack.pop()
         elif name == "cm" and len(operands) == 6:
-            matrix = _multiply([float(value) for value in operands], matrix)
-        found.append((name, operands, list(matrix)))
+            current = _multiply([float(value) for value in operands], current)
+        found.append((name, operands, list(current)))
     return found
 
 
-def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]]) -> list[_Figure]:
+def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]], reader: Any) -> list[_Figure]:
     """The pictures of a page: where each one stands on the page.
 
     A picture is a thing of the page, and a reader that says nothing about it
@@ -295,20 +300,64 @@ def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]]) -> list
 
     The object of the picture goes with it: the bytes of the picture are in
     it, and the model that sees wants the picture and not the place of it.
+
+    A form is a page of its own inside the page: the picture of a form is a
+    picture of the page, and the place of it is the place of the form times
+    the matrix of the form.
     """
     resources = _resources_of(page)
     xobjects = resources.get("/XObject", {}) if resources else {}
-    names = {name for name, reference in (xobjects or {}).items() if reference.get_object().get("/Subtype") == "/Image"}
-    if not names:
-        return []
-
     found: list[_Figure] = []
     for name, operands, matrix in operations:
-        if name == "Do" and operands and operands[0] in names:
+        if name != "Do" or not operands:
+            continue
+        reference = (xobjects or {}).get(operands[0])
+        if reference is None:
+            continue
+        thing = reference.get_object()
+        subtype = thing.get("/Subtype")
+        if subtype == "/Image":
             x, y = matrix[4], matrix[5]
             width, height = abs(matrix[0]), abs(matrix[3])
-            reference = (xobjects or {}).get(operands[0])
             found.append(_Figure(x, y, x + width, y + height, reference))
+        elif subtype == "/Form":
+            """A form is a page of its own: what is drawn in it is on the page."""
+            found.extend(_pictures_of_form(thing, matrix, reader))
+    return found
+
+
+def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figure]:
+    """The pictures of a form: the page that is drawn inside the page.
+
+    The form has a matrix of its own (the place of the form on the page) and
+    resources of its own (the picture it draws), so the walk goes on inside
+    it with the matrix of the form.
+    """
+    try:
+        own = [float(value) for value in form.get("/Matrix", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])]
+    except Exception:  # noqa: BLE001 - a form without a matrix stands where it is
+        own = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    if len(own) != 6:
+        own = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
+    inside = _multiply(own, matrix)
+    operations = _operations_of_stream(form.get_object(), reader, inside)
+    resources = form.get("/Resources") or {}
+    xobjects = resources.get("/XObject", {}) if resources else {}
+    found: list[_Figure] = []
+    for name, operands, place in operations:
+        if name != "Do" or not operands:
+            continue
+        reference = (xobjects or {}).get(operands[0])
+        if reference is None:
+            continue
+        thing = reference.get_object()
+        if thing.get("/Subtype") == "/Image":
+            x, y = place[4], place[5]
+            width, height = abs(place[0]), abs(place[3])
+            found.append(_Figure(x, y, x + width, y + height, reference))
+        elif thing.get("/Subtype") == "/Form":
+            """A form inside a form: the walk goes on."""
+            found.extend(_pictures_of_form(thing, place, reader))
     return found
 
 
@@ -512,7 +561,7 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
                 line.text = words.strip()
 
     operations = _operations_of(page, reader)
-    pictures = _pictures(page, operations)
+    pictures = _pictures(page, operations, reader)
     letters = sum(len(line.text) for line in lines)
     drawings: list[_Figure] = []
     if letters < scan.WORDS:
