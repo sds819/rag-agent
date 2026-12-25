@@ -11,7 +11,7 @@ import importlib.util
 
 import pytest
 
-from rag_agent import loader, pdf, scan
+from rag_agent import chunk, loader, pdf, scan
 
 from .documents import pdf_placed
 from .fakes import FakeVision
@@ -311,6 +311,143 @@ def test_a_drawing_that_the_model_could_not_read_keeps_its_mark(tmp_path):
 
     assert "[image (page 1)]" in read.text
     assert read.notices[0].reason == scan.NO_VISION
+
+
+def test_the_cells_of_a_table_are_a_table(tmp_path):
+    """The cells of a table stand apart: the reader says them as a table."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 620, 10, "The table of the page."),
+                (60, 580, 10, "Name"),
+                (200, 580, 10, "Qty"),
+                (320, 580, 10, "Price"),
+                (60, 560, 10, "Apple"),
+                (200, 560, 10, "3"),
+                (320, 560, 10, "1.50"),
+                (60, 540, 10, "Pear"),
+                (200, 540, 10, "7"),
+                (320, 540, 10, "2.25"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "| Name | Qty | Price |" in text
+    assert "| --- | --- | --- |" in text
+    assert "| Apple | 3 | 1.50 |" in text
+    assert "| Pear | 7 | 2.25 |" in text
+    assert "The table of the page." in text
+
+
+def test_the_words_of_a_table_are_not_a_paragraph(tmp_path):
+    """The cells of a table are not the words of a line."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (60, 580, 10, "Name"),
+                (200, 580, 10, "Qty"),
+                (320, 580, 10, "Price"),
+                (60, 560, 10, "Apple"),
+                (200, 560, 10, "3"),
+                (320, 560, 10, "1.50"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "Name Qty" not in text
+    assert "Apple 3" not in text
+
+
+def test_the_table_of_a_page_is_a_block_of_its_own(tmp_path):
+    """A table is not cut: the chunker keeps the whole of it."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (60, 580, 10, "Name"),
+                (200, 580, 10, "Qty"),
+                (320, 580, 10, "Price"),
+                (60, 560, 10, "Apple"),
+                (200, 560, 10, "3"),
+                (320, 560, 10, "1.50"),
+            ]
+        )
+    )
+
+    blocks = chunk.blocks_of(loader.read(path).text)
+
+    tables = [block for block in blocks if block.kind == "table"]
+    assert len(tables) == 1
+    assert "Apple" in tables[0].text
+
+
+def test_the_lines_of_a_page_are_not_a_table(tmp_path):
+    """The words of a line stand together: they are not a table."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 600, 10, "The first line of the paragraph"),
+                (70, 580, 10, "and the second line of it"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "|" not in text
+
+
+def test_a_citation_in_a_cell_does_not_hide_the_row(tmp_path):
+    """A cell that runs into the next column is still a row of the table."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (60, 580, 10, "Name"),
+                (200, 580, 10, "Qty"),
+                (320, 580, 10, "Price"),
+                (60, 560, 10, "Apple"),
+                (200, 560, 10, "3"),
+                (320, 560, 10, "1.50"),
+                (60, 540, 10, "Pear (Smith et al., 2020)"),
+                (200, 540, 10, "7"),
+                (320, 540, 10, "2.25"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "| Pear (Smith et al., 2020) | 7 | 2.25 |" in text
+
+
+def test_the_head_of_a_table_may_be_written_in_two_lines(tmp_path):
+    """The name of the first column may stand above the rest of the head."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (60, 600, 10, "Prompt Method"),
+                (200, 580, 10, "(EM)"),
+                (320, 580, 10, "(Acc)"),
+                (60, 560, 10, "Standard"),
+                (200, 560, 10, "28.7"),
+                (320, 560, 10, "57.1"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "| Prompt Method | (EM) | (Acc) |" in text
+    assert "| Standard | 28.7 | 57.1 |" in text
 
 
 def test_the_two_columns_of_a_page_are_two_flows_of_words(tmp_path):

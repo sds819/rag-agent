@@ -36,16 +36,22 @@ taken out of the page like a picture — but the page is drawn, and the model
 that sees is asked what is in it. The drawing of a page is found in the
 stream of the page: the points of the curves and the matrix they are drawn
 under say where the drawing stands.
+
+The tables of a page are tables too: the cells of a row stand apart, and
+the cells of the next row stand in the same places. The reader says the
+rows of a table as a grid of markdown, and the chunker keeps a table whole
+— a table cut in half is a table that says nothing.
 """
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from rag_agent import document, ocr, scan, vision
+from rag_agent import document, ocr, scan, table, vision
 from rag_agent.protocols import Usage
 
 TITLE = 1.15
@@ -72,6 +78,26 @@ COLUMN = 0.06
 
 CLOSE = 12.0
 """How near two places of words must be to be one place."""
+
+GUTTER = 2.0
+"""How wide the space between two cells of a table must be, as a part of the
+em of the page: the space between two words of a page is narrower than that.
+
+The house measured it: in the books of Chinese prose the widest space
+between two words is under three ems, and the space between two cells of a
+table is many ems wide. The reader asks for a wide space, and the words
+that stand in the same places in the next line are the cells of a table.
+"""
+
+CELLS = 2
+"""How many cells a row of a table must have to be a row of a table."""
+
+ROUNDS = 3
+"""How many times the reader reads the rows of a table to know its columns.
+
+A column of numbers is wider in one row than in the next one: the reader
+reads the table again, and the column grows to the width it needs.
+"""
 
 SHORT = 0.3
 """How much of the column a line must fall short of to be a label."""
@@ -124,6 +150,32 @@ class _Fragment:
     y: float
     size: float
     text: str
+    width: float = 0.0
+    """How wide the words stand: the font of the page says how wide a letter
+    is, and the reader asks the font."""
+    em: float = 0.0
+    """The em of the page: how tall a letter of the body stands. A page may
+    stretch its letters, and the reader measures the space between two words
+    in the em of the page, not in the em of the font."""
+
+
+@dataclass
+class _Cell:
+    """A cell of a row of a table: where it stands, and what it says."""
+
+    x0: float
+    x1: float
+    text: str
+
+
+@dataclass
+class _Table:
+    """A table of a page: its rows, and the words of every cell."""
+
+    y: float
+    x: float
+    size: float
+    rows: list[list[str]]
 
 
 @dataclass
@@ -164,6 +216,9 @@ class _Line:
     column: int = 0
     """The column of the page the line stands in: a page of two columns has
     two rivers of words, and they are read one after the other."""
+    rows: list[list[str]] = field(default_factory=list)
+    """The words of a table of the page: a line that is a table says the rows
+    of it, and the reader puts them in a grid."""
 
 
 @dataclass
@@ -217,11 +272,58 @@ def _multiply(one: list[float], other: list[float]) -> list[float]:
     ]
 
 
-def _fragments(page: Any) -> list[_Fragment]:
+def _metrics_of(font: Any) -> dict[str, float]:
+    """How wide every letter of a font is, in thousandths of its size.
+
+    A font of a pdf is a book of its own: it knows how wide each of its
+    letters is. pypdf reads that book, but it does not show it in public —
+    the house asks it once and keeps the answer.
+
+    The answer is empty when the font cannot be read: an empty field is not
+    a value, and the reader then falls back on the guess of the em.
+    """
+    try:
+        from pypdf.generic._font import Font
+    except ImportError:
+        return {}
+    try:
+        face = Font.from_font_resource(font)
+    except Exception:
+        return {}
+    widths: dict[str, float] = {}
+    for code, width in face.character_widths.items():
+        character = face.character_map.get(code)
+        if isinstance(character, str) and len(character) == 1:
+            widths[character] = float(width)
+    return widths
+
+
+def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) -> float:
+    """How wide a piece of text stands on the page.
+
+    The font says how wide a letter is, and the matrix of the page says how
+    much the letters are stretched. A font that says nothing leaves the
+    reader with the guess it has always used: a letter of the CJK is as wide
+    as it is tall, and a letter of the alphabet is about half as wide.
+    """
+    if widths:
+        total = sum(widths.get(character, 500.0) for character in text)
+    else:
+        total = sum(1000.0 if _is_cjk(character) else 500.0 for character in text)
+    return total / 1000.0 * size * scale
+
+
+def _fragments(page: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> list[_Fragment]:
     """The pieces of text of a page, with the place each one stands in.
 
     The place is the text matrix times the matrix of the page: the text
     matrix alone is not the page.
+
+    Every piece is also measured: the reader has to know where a piece ends
+    to know where the next one begins — that is how a cell of a table is
+    told from a word of a line. The measures of a font are kept by the
+    reader: a document has few fonts, and the reader does not read them
+    twice.
     """
     found: list[_Fragment] = []
 
@@ -230,7 +332,22 @@ def _fragments(page: Any) -> list[_Fragment]:
         if not text.strip():
             return
         place = _multiply([float(value) for value in tm], [float(value) for value in cm])
-        found.append(_Fragment(place[4], place[5], float(size), text))
+        key = id(font)
+        if key not in fonts:
+            # The font is kept with its measures: a number that names an
+            # object is only good while the object lives.
+            fonts[key] = (font, _metrics_of(font))
+        scale = math.hypot(place[0], place[1])
+        found.append(
+            _Fragment(
+                place[4],
+                place[5],
+                float(size),
+                text,
+                _advance_of(text, fonts[key][1], float(size), scale),
+                float(size) * scale,
+            )
+        )
 
     page.extract_text(visitor_text=visitor)
     return found
@@ -501,30 +618,271 @@ def _columns_of(found: list[_Fragment], width: float) -> list[list[_Fragment]]:
     return [left, right]
 
 
-def _words_of(found: list[_Fragment]) -> list[_Line]:
-    """The lines of a group of fragments: the words that stand on one height."""
+def _rows_of(found: list[_Fragment]) -> list[list[_Fragment]]:
+    """The fragments of a group, in the rows they stand in: the top row first."""
     heights: dict[float, list[_Fragment]] = {}
     for fragment in found:
         heights.setdefault(round(fragment.y, 1), []).append(fragment)
+    return [sorted(heights[height], key=lambda fragment: fragment.x) for height in sorted(heights, reverse=True)]
+
+
+def _cells_of(row: list[_Fragment]) -> list[_Cell]:
+    """The cells of a row: the words of a cell stand together.
+
+    A cell of a table and the cell next to it are apart by a space wider
+    than the space between two words. The reader knows where a piece of text
+    ends because the font says how wide a letter is, and a piece that ends
+    and a piece that begins with a wide space between them are two cells.
+    """
+    cells: list[_Cell] = []
+    start = row[0]
+    end = start.x + start.width
+    text = start.text.strip()
+    for piece in row[1:]:
+        if piece.x - end >= GUTTER * piece.em:
+            cells.append(_Cell(start.x, end, text))
+            start = piece
+            text = piece.text.strip()
+        else:
+            text = _join(text, piece.text.strip())
+        end = max(end, piece.x + piece.width)
+    cells.append(_Cell(start.x, end, text))
+    return cells
+
+
+def _fits(cell: _Cell, columns: list[_Cell], index: int) -> bool:
+    """Whether a cell stands in the column of a table.
+
+    A cell stands on its column: the head of a column may stand in the
+    middle of it, and the numbers of a column may stand against its right
+    end. What does not belong is a piece of a line of words — it is wider
+    than the column, and it is not a cell at all.
+
+    The place of a cell is the white ground between the columns around it.
+    A cell that fills that ground is not a cell: it is a box of a drawing,
+    and the words in it are the words of a picture.
+    """
+    band = columns[index]
+    if band.x0 - CLOSE <= cell.x0 <= band.x1 + CLOSE:
+        return True
+    if cell.x1 - cell.x0 > 2 * (band.x1 - band.x0) + CLOSE:
+        return False
+    before = columns[index - 1].x1 if index else band.x0
+    after = columns[index + 1].x0 if index + 1 < len(columns) else band.x1
+    middle = (cell.x0 + cell.x1) / 2
+    if not before - CLOSE <= middle <= after + CLOSE:
+        return False
+    return cell.x1 - cell.x0 <= after - before
+
+
+def _place_of(cells: list[_Cell], columns: list[_Cell]) -> list[int] | None:
+    """The column of every cell of a row.
+
+    Nothing when the row does not stand in the columns: such a row is not a
+    row of that table, and the table does not take it.
+    """
+    places: list[int] = []
+    index = 0
+    for cell in cells:
+        while index < len(columns) and not _fits(cell, columns, index):
+            index += 1
+        if index >= len(columns):
+            return None
+        places.append(index)
+        index += 1
+    return places
+
+
+def _cells_by_bands(row: list[_Fragment], bands: list[_Cell]) -> list[_Cell]:
+    """The cells of a row that the spaces alone did not split.
+
+    A row whose cells do not fit the shape of the table is a row whose cells
+    ran into each other: a citation in a cell is wider than the cell, and
+    the space that is left between the citation and the number next to it is
+    too small to be a space. The columns of the table are known from the
+    rows around it, and they say where the cells are.
+    """
+    cells: list[_Cell] = []
+    for piece in row:
+        middle = piece.x + piece.width / 2
+        place: int | None = None
+        for number, band in enumerate(bands):
+            if band.x0 - CLOSE <= middle <= band.x1 + CLOSE:
+                place = number
+                break
+        if place is None:
+            """A piece that no column holds belongs to the column it began
+            in: a citation that runs into the next column is still in the
+            column it began in."""
+            place = 0
+            for number, band in enumerate(bands):
+                if band.x0 <= piece.x:
+                    place = number
+        while len(cells) <= place:
+            cells.append(_Cell(piece.x, piece.x, ""))
+        cell = cells[place]
+        cells[place] = _Cell(
+            min(cell.x0, piece.x),
+            max(cell.x1, piece.x + piece.width),
+            _join(cell.text, piece.text.strip()),
+        )
+    return cells
+
+
+def _bands_of(run: list[int], cells: list[list[_Cell]], shape: int) -> list[_Cell]:
+    """The columns of a table: where the cells of a column stand.
+
+    The column is as wide as the widest of its cells: a column of numbers
+    holds a long number in one row and a short one in the next, and the
+    column is the ground that holds both.
+    """
+    columns: list[_Cell] = []
+    for place in range(shape):
+        pieces = [cells[number][place] for number in run if len(cells[number]) == shape]
+        if not pieces:
+            break
+        columns.append(_Cell(min(piece.x0 for piece in pieces), max(piece.x1 for piece in pieces), ""))
+    return columns
+
+
+def _grid_of(
+    run: list[int],
+    rows: list[list[_Fragment]],
+    cells: list[list[_Cell]],
+    columns: list[_Cell],
+    shape: int,
+) -> tuple[list[list[str]], set[int]]:
+    """The rows of a table, and the words of every cell.
+
+    The columns of the table are read once and then made wider: a column of
+    numbers is wider in one row than in the next one, and the reader learns
+    the width of a column from the rows it has read.
+    """
+    bands = list(columns)
+    grid: list[list[str]] = []
+    used: set[int] = set()
+    for _ in range(ROUNDS):
+        grid = []
+        used = set()
+        stands: dict[int, list[int]] = {}
+        for number in run:
+            if len(cells[number]) != shape:
+                split = _cells_by_bands(rows[number], bands)
+                if len(split) != shape:
+                    continue
+                cells[number] = split
+            stand = _place_of(cells[number], bands)
+            if stand is None:
+                continue
+            words = [""] * len(bands)
+            for place, cell in zip(stand, cells[number], strict=True):
+                words[place] = cell.text
+            grid.append(words)
+            used.add(number)
+            stands[number] = stand
+        if not used:
+            break
+        for number in used:
+            for place, cell in zip(stands[number], cells[number], strict=True):
+                band = bands[place]
+                bands[place] = _Cell(min(band.x0, cell.x0), max(band.x1, cell.x1), band.text)
+    return grid, used
+
+
+def _tables_of(rows: list[list[_Fragment]]) -> tuple[list[_Table], set[int]]:
+    """The tables of a group of fragments, and the rows that belong to them.
+
+    A table is a run of rows that stand in the same columns: the cells of
+    one row and the cells of the next stand in the same places, and they are
+    as many as each other. Words of a line do not do that — a line of a
+    book begins and ends where it begins and ends, and the line below it is
+    a new line, not a new row.
+
+    The shape of a table is the shape that most of its rows have: that is
+    how the columns of the table are found.
+
+    The rows of a table are not lines of the page: they are taken out of the
+    flow of the words, and the reader says them as a table.
+    """
+    cells = [_cells_of(row) for row in rows]
+    tables: list[_Table] = []
+    taken: set[int] = set()
+    index = 0
+    while index < len(rows):
+        if len(cells[index]) < CELLS:
+            index += 1
+            continue
+        run = [index]
+        probe = index + 1
+        while probe < len(rows) and len(cells[probe]) >= CELLS:
+            run.append(probe)
+            probe += 1
+        shapes: dict[int, int] = {}
+        for number in run:
+            shapes[len(cells[number])] = shapes.get(len(cells[number]), 0) + 1
+        shape = max(shapes, key=lambda count: (shapes[count], count))
+        seed = next(number for number in run if len(cells[number]) == shape)
+        grid, used = _grid_of(run, rows, cells, _bands_of(run, cells, shape), shape)
+        if len(grid) >= 2:
+            head = run[0] - 1
+            if head >= 0 and not grid[0][0] and len(cells[head]) == 1:
+                """The head of a table is sometimes written in two lines: the
+                name of the first column stands above the rest of the head."""
+                grid[0][0] = cells[head][0].text
+                used.add(head)
+            tables.append(
+                _Table(
+                    rows[seed][0].y,
+                    min(cell.x0 for cell in cells[seed]),
+                    max(piece.size for piece in rows[seed]),
+                    grid,
+                )
+            )
+            taken |= used
+        index = probe
+    return tables, taken
+
+
+def _words_of(found: list[_Fragment]) -> list[_Line]:
+    """The lines of a group of fragments: the words that stand on one height.
+
+    The rows of a table are not lines: they are taken out of the flow of the
+    words and said as a table, one line standing for the whole of it.
+    """
+    rows = _rows_of(found)
+    tables, taken = _tables_of(rows)
     lines: list[_Line] = []
-    for height in sorted(heights, reverse=True):
-        pieces = sorted(heights[height], key=lambda fragment: fragment.x)
+    for number, row in enumerate(rows):
+        if number in taken:
+            continue
         text = ""
-        for piece in pieces:
+        for piece in row:
             text = _join(text, piece.text.strip())
         lines.append(
             _Line(
-                x=pieces[0].x,
-                y=height,
-                size=max(piece.size for piece in pieces),
+                x=row[0].x,
+                y=round(row[0].y, 1),
+                size=max(piece.size for piece in row),
                 text=text,
                 joined=text.replace(" ", ""),
+            )
+        )
+    for found_table in tables:
+        words = " ".join(" ".join(row) for row in found_table.rows)
+        lines.append(
+            _Line(
+                x=found_table.x,
+                y=found_table.y,
+                size=found_table.size,
+                text=words,
+                joined=words.replace(" ", ""),
+                rows=found_table.rows,
             )
         )
     return lines
 
 
-def _lines_of(page: Any, number: int, reader: Any) -> _Page:
+def _lines_of(page: Any, number: int, reader: Any, fonts: dict[int, tuple[Any, dict[str, float]]]) -> _Page:
     """The lines of a page: the words that stand on one height.
 
     The words are pypdf's own when its lines and ours are the same lines:
@@ -545,7 +903,7 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
     curves too, and the money of a call is not spent on every page that has
     a line in it.
     """
-    found = _fragments(page)
+    found = _fragments(page, fonts)
     groups = _columns_of(found, _page_width_of(page))
 
     lines: list[_Line] = []
@@ -862,7 +1220,7 @@ def _left_of(lines: list[_Line], body: float) -> float:
     """Where the body of the page begins: the place most of its lines begin."""
     places: dict[float, int] = {}
     for line in lines:
-        if not line.mark and line.size <= body * TITLE:
+        if not line.mark and not line.rows and line.size <= body * TITLE:
             places[round(line.x, 1)] = places.get(round(line.x, 1), 0) + 1
     if not places:
         return 0.0
@@ -907,7 +1265,7 @@ def _width_of(line: _Line) -> float:
 
 def _column_of(lines: list[_Line], body: float) -> float:
     """How wide the column of the body is: the widest line of the body."""
-    widths = [_width_of(line) for line in lines if not line.mark and abs(line.size - body) < 0.05]
+    widths = [_width_of(line) for line in lines if not line.mark and not line.rows and abs(line.size - body) < 0.05]
     return max(widths) if widths else 0.0
 
 
@@ -951,7 +1309,7 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
         for line in page.lines:
             """The margin of every column of the page: the words of a column
             are indented against the margin of their own column."""
-            if line.mark:
+            if line.mark or line.rows:
                 continue
             if line.column not in edges or line.x < edges[line.column]:
                 edges[line.column] = line.x
@@ -964,6 +1322,14 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 first = True
                 last_column = line.column
             edge = edges.get(line.column, left)
+            if line.rows:
+                # A table is a table: the reader says the rows of it as a
+                # grid, and the words around it are paragraphs of their own.
+                close()
+                blocks.append(table.grid(line.rows))
+                previous = None
+                first = False
+                continue
             if line.mark:
                 # A picture has no words: the reader says where it is, and the
                 # mark rides with the words the picture belongs to.
@@ -1071,7 +1437,8 @@ def read(path: Path | str, model: Any = None) -> document.Document:
     path = Path(path)
     try:
         reader = PdfReader(str(path))
-        pages = [_lines_of(page, number, reader) for number, page in enumerate(reader.pages, start=1)]
+        fonts: dict[int, tuple[Any, dict[str, float]]] = {}
+        pages = [_lines_of(page, number, reader, fonts) for number, page in enumerate(reader.pages, start=1)]
     except Exception as error:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 
