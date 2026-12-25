@@ -723,3 +723,15 @@ def test_the_chart_of_a_slide_is_read(tmp_path):
     assert "[chart]" in text
     assert "| revenue | 100 | 120 | 90 |" in text
     assert "the highest is Q2 at 120" in text
+
+
+@office_readers
+def test_a_chart_without_numbers_keeps_its_title(tmp_path):
+    """A chart that says nothing about its numbers keeps the title it has."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_chart("Revenue by quarter", "revenue", [], []))
+
+    text = loader.read(path).text
+
+    assert "[chart] Revenue by quarter" in text
+    assert "the highest is" not in text

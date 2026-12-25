@@ -435,3 +435,31 @@ def test_a_drawing_is_named_by_its_kind(monkeypatch):
     vision.prepare(b"\x00\x01\x02", "image/wmf")
 
     assert names == ["picture.wmf"]
+
+
+def test_a_picture_that_is_empty_is_not_a_picture():
+    """There is nothing to look at: the model is not asked."""
+    picture, mime, reason = vision.prepare(b"", "image/png")
+
+    assert picture == b""
+    assert reason == scan.NO_PICTURE
+
+
+def test_a_model_that_says_nothing_is_not_an_answer():
+    """The model was asked, and it said nothing: the picture keeps its mark."""
+    words, usage, reason = vision.of(FakeVision(answer=""), picture_of(), "image/png")
+
+    assert words == ""
+    assert reason == scan.NO_VISION
+    assert usage.tokens == 0
+
+
+def test_a_long_answer_is_cut_at_a_word():
+    """The words of a picture are cut: a cut word is a word that is not there."""
+    long = " ".join(["word"] * 200)
+
+    one = vision.clean(long)
+
+    assert len(one) < len(long)
+    assert one.endswith("word")
+    assert "\n" not in one

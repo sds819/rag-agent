@@ -82,6 +82,26 @@ of the old office is drawn before the model looks at it.
   and the reason says that the office of the machine is not there — the same
   way the agent says that the OCR program is not there.
 
+- **The notices of a document are said once.** The documents are read outside
+  the indexer now, so that two collections may share the reading, and the
+  notices of the documents were said twice: once by the reading and once by
+  the writing. A page that was read once is now said once.
+- **A drawing that the office could not draw has its own reason.** The office
+  of the machine being there and the office of the machine failing to draw
+  this picture are two different things: the first is a machine without an
+  office, the second is a picture that could not be taken out of the
+  document.
+- **The two runs of a comparison share the reading too.** The corpus of the
+  two runs is read once and cut once, not once per run: the design said so
+  before the code did.
+- **A model is not compared with itself.** Two names that are one name are a
+  comparison of a run with itself, and the command says so instead of
+  running it.
+- **The writing says what it cost.** Writing into the index asks the
+  embedding model, and a document with a picture asks the model that sees:
+  the command says the money and the tokens at the end of the ingest. A
+  model without a price has an unknown cost, and that is what is said.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 
