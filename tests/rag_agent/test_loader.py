@@ -9,7 +9,15 @@ import pytest
 
 from rag_agent import convert, document, loader
 
-from .documents import pdf_bytes, picture_bytes, picture_of, word_with_chart
+from .documents import (
+    pdf_bytes,
+    picture_bytes,
+    picture_of,
+    word_with_around,
+    word_with_chart,
+    word_with_merged_table,
+    word_with_text_box,
+)
 from .fakes import FakeVision
 
 
@@ -754,3 +762,64 @@ def test_the_notes_of_a_slide_are_read(tmp_path):
     assert "## The title" in text
     assert "### notes" in text
     assert "the words of the notes" in text
+
+
+@office_readers
+def test_the_header_and_the_footer_of_a_word_document_are_read(tmp_path):
+    """The words around the pages are words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_around("The words of the body.", header="The header.", footer="The footer."))
+
+    text = loader.read(path).text
+
+    assert "The header." in text
+    assert "The footer." in text
+
+
+@office_readers
+def test_the_note_at_the_foot_of_a_page_is_read(tmp_path):
+    """The note at the foot of a page is a word of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_around("The words of the body.", note="The words of the note."))
+
+    text = loader.read(path).text
+
+    assert "The words of the note." in text
+
+
+@office_readers
+def test_the_words_of_a_text_box_are_read(tmp_path):
+    """A text box holds words, and they are words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_text_box("The words of the body.", "The words of the box."))
+
+    text = loader.read(path).text
+
+    assert "The words of the box." in text
+
+
+@office_readers
+def test_a_merged_cell_is_written_once(tmp_path):
+    """A cell that is merged into its neighbour is one cell, not three."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_merged_table("The merged head"))
+
+    text = loader.read(path).text
+
+    assert text.count("The merged head") == 1
+
+
+@office_readers
+def test_a_slide_show_with_macros_is_read(tmp_path):
+    """A `.pptm` is a slide show: the words of it are read like any other."""
+    from pptx import Presentation
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    slide.shapes.title.text = "The title"
+    path = tmp_path / "a.pptm"
+    show.save(str(path))
+
+    text = loader.read(path).text
+
+    assert "## The title" in text

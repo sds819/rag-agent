@@ -374,7 +374,7 @@ READERS: list[Reader] = [
     Reader(PDF, (".pdf",), _pdf),
     Reader(WORD, (".docx", ".docm", ".doc"), _office),
     Reader(EXCEL, (".xlsx", ".xlsm", ".xls"), _office),
-    Reader(POWERPOINT, (".pptx", ".ppt"), _office),
+    Reader(POWERPOINT, (".pptx", ".pptm", ".ppt"), _office),
 ]
 """The readers the agent ships with: one for every family of files it reads."""
 

@@ -278,6 +278,25 @@ def _fold(parts: list[str]) -> list[str]:
     return folded
 
 
+def _text_boxes_of(element: Any) -> list[str]:
+    """The words of the text boxes of a paragraph.
+
+    A text box is a shape that holds words: the words are in the shape, and
+    not in the paragraphs of the body. A reader that looks only at the
+    paragraphs misses them, and a document that loses them looks as if they
+    had never been written.
+    """
+    found: list[str] = []
+    if element is None:
+        return found
+    for box in element.findall(f".//{WORD_NS}txbxContent"):
+        for paragraph in box.findall(f"{WORD_NS}p"):
+            words = "".join(node.text or "" for node in paragraph.iter(f"{WORD_NS}t")).strip()
+            if words:
+                found.append(words)
+    return found
+
+
 def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
     """One paragraph of a word document, as the words of a markdown file.
 
@@ -298,7 +317,8 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
             marks.append(words)
         else:
             said.append(words)
-    if not text and not marks and not said:
+    boxes = _text_boxes_of(getattr(paragraph, "_p", None))
+    if not text and not marks and not said and not boxes:
         return []
     level = _level(paragraph.style)
     if text and level:
@@ -309,14 +329,28 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
         text = f"{text} {' '.join(marks)}".strip()
     parts = [text] if text else []
     parts.extend(said)
+    parts.extend(boxes)
     return parts
 
 
 def _rows_of_table(table_object: Any) -> list[list[str]]:
-    """The rows of cells of a table, as they are."""
+    """The rows of cells of a table, as they are.
+
+    A cell that is merged into its neighbour is one cell and not several:
+    the reader of the office gives it back once for every column it covers,
+    and the words of it are written once.
+    """
     rows: list[list[str]] = []
     for row in table_object.rows:
-        rows.append([table.cell(str(cell.text or "")) for cell in row.cells])
+        cells: list[str] = []
+        seen: list[Any] = []
+        for cell in row.cells:
+            if any(cell is other for other in seen):
+                """The cell is the one of the column before: it is written already."""
+                continue
+            seen.append(cell)
+            cells.append(table.cell(str(cell.text or "")))
+        rows.append(cells)
     return rows
 
 
@@ -333,12 +367,95 @@ def _value(value: Any) -> str:
     return str(value)
 
 
+def _words_of(part: Any) -> list[str]:
+    """The words of a part of the pages of a document: a header, a footer.
+
+    A part that is not there, or that is the one of the section before, has
+    no words of its own.
+    """
+    try:
+        if part.is_linked_to_previous:
+            """The part is the one of the section before: its words are read already."""
+            return []
+        found: list[str] = []
+        for paragraph in part.paragraphs:
+            words = str(paragraph.text or "").strip()
+            if words:
+                found.append(words)
+        return found
+    except Exception:  # noqa: BLE001 - a part that cannot be read has no words
+        return []
+
+
+def _around_of(word: Any) -> list[str]:
+    """The words around the words: the header, the footer and the notes.
+
+    A word document keeps the header and the footer of its pages in parts of
+    the file of their own, and the note at the foot of a page in a third
+    one. They are words of the document — the name of the chapter, the
+    address of the publisher — and a reader that looks only at the body of
+    the document misses them.
+
+    They are read once: the header of a document is one header, and not one
+    header for every page.
+    """
+    headers: list[str] = []
+    footers: list[str] = []
+    try:
+        for section in word.sections:
+            for header in (section.header, section.first_page_header, section.even_page_header):
+                headers.extend(_words_of(header))
+            for footer in (section.footer, section.first_page_footer, section.even_page_footer):
+                footers.extend(_words_of(footer))
+    except Exception:  # noqa: BLE001 - a document without sections has no words around it
+        return []
+    parts: list[str] = []
+    if headers:
+        parts.append("## header\n\n" + "\n\n".join(headers))
+    if footers:
+        parts.append("## footer\n\n" + "\n\n".join(footers))
+    return parts
+
+
+def _notes_of(path: Path) -> list[str]:
+    """The notes at the foot of the pages: the words of the footnotes.
+
+    The notes of a word document are a part of the file of their own — the
+    way the chart of it is — and they are read from there. The notes that
+    are not notes (the separators of them) are left out.
+    """
+    found: list[str] = []
+    try:
+        with zipfile.ZipFile(path) as room:
+            names = [name for name in room.namelist() if name in ("word/footnotes.xml", "word/endnotes.xml")]
+            for name in names:
+                root = ElementTree.fromstring(room.read(name))
+                for note in root.iter(f"{WORD_NS}footnote") if "footnote" in name else root.iter(f"{WORD_NS}endnote"):
+                    if note.get(f"{WORD_NS}type"):
+                        """The separator of the notes is not a note."""
+                        continue
+                    words: list[str] = []
+                    for paragraph in note.iter(f"{WORD_NS}p"):
+                        text = "".join(node.text or "" for node in paragraph.iter(f"{WORD_NS}t")).strip()
+                        if text:
+                            words.append(text)
+                    if words:
+                        found.append(" ".join(words))
+    except Exception:  # noqa: BLE001 - a document without notes has no notes
+        return []
+    return found
+
+
 def _docx(path: Path, figures: _Figures) -> str:
     """The words of a word document: the paragraphs, the lists and the tables.
 
     The paragraphs and the tables keep the order they have in the document: the
     chunker cuts the text where the structure says, and the structure is the
     order of the document.
+
+    The words around the words — the header, the footer and the notes at the
+    foot of the pages — come last: they are not part of the flow of the body,
+    and a document that is read from the top down says them at the end.
     """
     try:
         from docx import Document
@@ -359,6 +476,10 @@ def _docx(path: Path, figures: _Figures) -> str:
                 parts.append(table.grid(_rows_of_table(Table(child, word))))
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
+    parts.extend(_around_of(word))
+    notes = _notes_of(path)
+    if notes:
+        parts.append("## notes\n\n" + "\n\n".join(notes))
     return "\n\n".join(part for part in _fold(parts) if part)
 
 
@@ -694,7 +815,7 @@ def read(suffix: str, path: Path, model: Any = None) -> document.Document:
         text = _xlsx(path, figures)
     elif suffix == ".xls":
         text = _xls(path)
-    elif suffix == ".pptx":
+    elif suffix in (".pptx", ".pptm"):
         text = _pptx(path, figures)
     elif suffix == ".ppt":
         text = _legacy(path, figures)

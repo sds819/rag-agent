@@ -257,3 +257,84 @@ def word_with_chart(title: str, name: str, categories: list[str], values: list[s
             target.writestr(item, data)
         target.writestr("word/charts/chart1.xml", part)
     return out.getvalue()
+
+
+def word_with_around(words: str, header: str = "", footer: str = "", note: str = "") -> bytes:
+    """A word document with words around its words.
+
+    The header and the footer of a document are parts of the file of their
+    own, and so is the note at the foot of a page: they are words of the
+    document, and a reader that only looks at the body of it misses them.
+    """
+    import zipfile
+
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph(words)
+    if header:
+        document.sections[0].header.paragraphs[0].text = header
+    if footer:
+        document.sections[0].footer.paragraphs[0].text = footer
+    room = io.BytesIO()
+    document.save(room)
+
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for item in source.infolist():
+            target.writestr(item, source.read(item.filename))
+        if note:
+            target.writestr("word/footnotes.xml", _footnotes_of(note).encode())
+    return out.getvalue()
+
+
+def _footnotes_of(note: str) -> str:
+    """The xml of the notes at the foot of the pages of a word document."""
+    return (
+        '<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:footnote w:type="separator" w:id="-1"><w:p/></w:footnote>'
+        '<w:footnote w:type="continuationSeparator" w:id="0"><w:p/></w:footnote>'
+        f'<w:footnote w:id="1"><w:p><w:r><w:t>{note}</w:t></w:r></w:p></w:footnote>'
+        "</w:footnotes>"
+    )
+
+
+def word_with_text_box(words: str, inside: str) -> bytes:
+    """A word document with a text box in it.
+
+    A text box is a shape that holds words: the words are in the shape, not
+    in the paragraphs of the body.
+    """
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph(words)
+    box = (
+        '<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:pict xmlns:v="urn:schemas-microsoft-com:vml">'
+        "<v:shape><v:textbox><w:txbxContent>"
+        f"<w:p><w:r><w:t>{inside}</w:t></w:r></w:p>"
+        "</w:txbxContent></v:textbox></v:shape></w:pict></w:r>"
+    )
+    document.add_paragraph()._p.append(docx.oxml.parse_xml(box))
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()
+
+
+def word_with_merged_table(head: str) -> bytes:
+    """A word document with a table whose head is merged over three columns."""
+    import docx
+
+    document = docx.Document()
+    table = document.add_table(rows=2, cols=3)
+    table.cell(0, 0).merge(table.cell(0, 2)).text = head
+    table.cell(1, 0).text = "a"
+    table.cell(1, 1).text = "b"
+    table.cell(1, 2).text = "c"
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()
