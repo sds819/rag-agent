@@ -760,6 +760,14 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the state of the talk",
         "zh": "这场对话的状态",
     },
+    "the_cost_of_the_judge": {
+        "en": "cost of the judge",
+        "zh": "裁判的花费",
+    },
+    "the_cost_of_the_judge_is_unknown": {
+        "en": "cost of the judge unknown",
+        "zh": "裁判的花费未知",
+    },
     "the_same_name_twice": {
         "en": "the two names are the same: a model cannot be compared with itself",
         "zh": "两个名字是同一个：模型不能跟自己比",

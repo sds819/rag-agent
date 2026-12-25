@@ -419,20 +419,19 @@ def test_two_models_are_compared_side_by_side(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
     golden = evaluate.load_golden(GOLDEN)
     chosen = [golden[0]]
-    scores = evaluate.score(
-        [
-            evaluate.Item(
-                golden=chosen[0],
-                retrieved=["a"],
-                context=["a"],
-                relevant={"a"},
-                groups=[{"a"}],
-                cited=["a"],
-                valid=1,
-            )
-        ]
+    item = evaluate.Item(
+        golden=chosen[0],
+        retrieved=["a"],
+        context=["a"],
+        relevant={"a"},
+        groups=[{"a"}],
+        cited=["a"],
+        valid=1,
+        tokens=12,
+        cost=0.25,
     )
-    monkeypatch.setattr(cli, "_run_golden", lambda *args, **kwargs: (scores, ["item"]))
+    scores = evaluate.score([item])
+    monkeypatch.setattr(cli, "_run_golden", lambda *args, **kwargs: (scores, [item]))
 
     code = cli.main(["eval", "--compare", "A_CHAT,B_EMBED", "--golden", str(GOLDEN), "--subset", "full"])
 
@@ -1076,3 +1075,54 @@ def test_the_corpus_of_a_comparison_is_read_once(tmp_path, monkeypatch):
 
     assert code == 0
     assert len(reads) == corpus
+
+
+def test_the_eval_says_what_it_cost(tmp_path, monkeypatch, capsys):
+    """The run asks real models: what it cost is said."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    golden = evaluate.load_golden(GOLDEN)
+    item = evaluate.Item(
+        golden=golden[0],
+        retrieved=["a"],
+        context=["a"],
+        relevant={"a"},
+        groups=[{"a"}],
+        cited=["a"],
+        valid=1,
+        tokens=12,
+        cost=0.25,
+    )
+    monkeypatch.setattr(cli, "_run_golden", lambda *args, **kwargs: (evaluate.score([item]), [item]))
+
+    code = cli.main(["eval", "--golden", str(GOLDEN), "--subset", "full"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "0.25" in out
+
+
+def test_the_eval_of_a_model_without_a_price_says_the_cost_is_unknown(tmp_path, monkeypatch, capsys):
+    """A model without a price has an unknown cost, not a cost of zero."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    golden = evaluate.load_golden(GOLDEN)
+    item = evaluate.Item(
+        golden=golden[0],
+        retrieved=["a"],
+        context=["a"],
+        relevant={"a"},
+        groups=[{"a"}],
+        cited=["a"],
+        valid=1,
+        tokens=12,
+        cost=None,
+        priced=False,
+    )
+    monkeypatch.setattr(cli, "_run_golden", lambda *args, **kwargs: (evaluate.score([item]), [item]))
+
+    code = cli.main(["eval", "--golden", str(GOLDEN), "--subset", "full"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "unknown" in out

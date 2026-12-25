@@ -942,6 +942,36 @@ def _judge_for(args: Any, language: str) -> Any:
     return judge
 
 
+def _say_the_cost(items: list[evaluate.Item], language: str) -> None:
+    """What the run cost is said: the money of the answers, and of the judge.
+
+    A model without a price has an unknown cost, and that is what is said.
+    The tokens are said either way: the tokens are comparable, the money is
+    not.
+    """
+    tokens = sum(one.tokens for one in items)
+    if all(one.priced for one in items):
+        money = sum(one.cost or 0.0 for one in items)
+        print(f"{words.text('cost', language)}: {money:.6f}   {words.text('tokens', language)}: {tokens}")
+    else:
+        print(f"{words.text('cost_unknown', language)}   {words.text('tokens', language)}: {tokens}")
+    judged = [one for one in items if one.judge_tokens]
+    if not judged:
+        return
+    judge_tokens = sum(one.judge_tokens for one in judged)
+    if all(one.judge_cost is not None for one in judged):
+        money = sum(one.judge_cost or 0.0 for one in judged)
+        print(
+            f"{words.text('the_cost_of_the_judge', language)}: {money:.6f}"
+            f"   {words.text('tokens', language)}: {judge_tokens}"
+        )
+    else:
+        print(
+            f"{words.text('the_cost_of_the_judge_is_unknown', language)}"
+            f"   {words.text('tokens', language)}: {judge_tokens}"
+        )
+
+
 def _eval_collection(embedding: str) -> str:
     """The collection of a run of the golden set.
 
@@ -1036,6 +1066,7 @@ def _eval(args: Any, language: str) -> int:
     print(words.text("the_run_is_over", language).format(count=len(items)))
     print(words.text("the_scores", language))
     print(evaluate.table(scores))
+    _say_the_cost(items, language)
     _say_judge(items, language)
     if args.json:
         evaluate.write_json(
@@ -1107,6 +1138,7 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
             print(words.text("the_run_is_over", language).format(count=len(items)))
             print(f"{name}")
             print(evaluate.table(scores))
+            _say_the_cost(items, language)
             runs.append((name, scores))
     print(words.text("the_comparison", language))
     print(evaluate.comparison_table(runs))

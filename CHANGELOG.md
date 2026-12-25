@@ -101,6 +101,9 @@ of the old office is drawn before the model looks at it.
   embedding model, and a document with a picture asks the model that sees:
   the command says the money and the tokens at the end of the ingest. A
   model without a price has an unknown cost, and that is what is said.
+- **The measurement says what it cost too.** The eval asks the real models,
+  and it says the money and the tokens of the answers and of the judge. The
+  rescore asks nobody, so it says no money: that run was run before.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
