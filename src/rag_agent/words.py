@@ -398,6 +398,10 @@ WORDS: dict[str, dict[str, str]] = {
         ),
         "zh": ("由看图的模型读出：{count} 张图片。它们的字来自图片，图片是靠猜读的，所以可能认错了"),
     },
+    "embedded_notice": {
+        "en": ("objects of the document not read: {count} of them. they are files of their own"),
+        "zh": ("文档里没有读出来的嵌入文件：{count} 个。它们是各自的文件"),
+    },
     "ocr_notice": {
         "en": (
             "read by the OCR program {program}: pages {pages}. the words of them come from a picture, "
@@ -447,6 +451,10 @@ WORDS: dict[str, dict[str, str]] = {
     "reason_no_office": {
         "en": "the reason: the office of the machine is not there, and it is LibreOffice that draws",
         "zh": "原因：机器上没有 office，画图的是 LibreOffice",
+    },
+    "reason_no_object": {
+        "en": "the reason: the file the document carries could not be read",
+        "zh": "原因：文档里带的那个文件读不出来",
     },
     "can_do": {
         "en": "can do",

@@ -12,7 +12,7 @@ import pytest
 from rag_agent import cli, config, evaluate, index, memory
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
-from tests.rag_agent.documents import pdf_bytes, pdf_placed, picture_of, word_bytes
+from tests.rag_agent.documents import pdf_bytes, pdf_placed, picture_of, slides_with_embedded_thing, word_bytes
 from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker, FakeVision
 from tests.rag_agent.programs import on_the_path, program, table
 
@@ -668,6 +668,29 @@ def test_a_document_that_cannot_be_read_does_not_stop_the_others(tmp_path, monke
     assert store.count() > 0
     assert "b.pdf" in out
     store.close()
+
+
+def test_the_objects_of_a_document_that_were_not_read_are_said(tmp_path, monkeypatch, capsys):
+    """A file the document carries and nobody could read is said.
+
+    It is not a silence, and it is not a page either: the number of the pages
+    that were not read stays out of it.
+    """
+    pytest.importorskip("pptx")
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.pptx").write_bytes(slides_with_embedded_thing())
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "objects of the document not read" in out
+    assert "not read: 0 pages" not in out
 
 
 def test_the_pages_of_a_scan_that_were_not_read_are_said(tmp_path, monkeypatch, capsys):

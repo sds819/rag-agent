@@ -591,29 +591,61 @@ def slides_with_diagram(words: str) -> bytes:
     return out.getvalue()
 
 
-def slides_with_embedded_sheet(words: str) -> bytes:
-    """A slide show with a sheet embedded in it.
+def _embedded_in(source: bytes, part: str, blob: bytes, kind: str, rels_of: str, target: str) -> bytes:
+    """An office file with a file of its own embedded in it.
 
-    An object embedded in a slide is a file of its own
-    (`ppt/embeddings/oleObject1.xlsx`), and the shape says which one it is
-    by the id of a relationship. The chart of a slide is often such an
-    object, and the numbers of the chart live in it.
+    The object is a part of the file of its own (`word/embeddings/…`), and a
+    relationship of the file says which part it is. The kind of the part is
+    said too, in the file that holds the parts.
     """
-    import io as _io
     import zipfile
 
-    import openpyxl
-    from pptx import Presentation
+    relation = (
+        '<Relationship Id="rId91" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" '
+        f'Target="{target}"/>'
+    )
+    kinds = f'<Override PartName="/{part}" ContentType="{kind}"/>'
+    out = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(source)) as room,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as written,
+    ):
+        names = set(room.namelist())
+        for item in room.infolist():
+            body = room.read(item.filename)
+            if item.filename == rels_of:
+                body = body.decode("utf-8").replace("</Relationships>", f"{relation}</Relationships>").encode("utf-8")
+            if item.filename == "[Content_Types].xml":
+                body = body.decode("utf-8").replace("</Types>", f"{kinds}</Types>").encode("utf-8")
+            written.writestr(item, body)
+        if rels_of not in names:
+            """The file had no relations of its own: they are written now."""
+            written.writestr(
+                rels_of,
+                '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                f"{relation}</Relationships>",
+            )
+        written.writestr(part, blob)
+    return out.getvalue()
 
-    book = openpyxl.Workbook()
-    book.active["A1"] = words
-    sheet = _io.BytesIO()
-    book.save(sheet)
+
+def _slides_with_embedded(name: str, blob: bytes, kind: str, prog: str) -> bytes:
+    """A slide show with an object embedded in one of its slides.
+
+    An object embedded in a slide is a file of its own (`ppt/embeddings/…`),
+    and the shape says which one it is by the id of a relationship. The chart
+    of a slide is often such an object, and the numbers of the chart live in
+    it.
+    """
+    import zipfile
+
+    from pptx import Presentation
 
     show = Presentation()
     slide = show.slides.add_slide(show.slide_layouts[5])
     slide.shapes.title.text = "The title"
-    room = _io.BytesIO()
+    room = io.BytesIO()
     show.save(room)
 
     frame = (
@@ -626,36 +658,113 @@ def slides_with_embedded_sheet(words: str) -> bytes:
         '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
         '<a:graphicData uri="http://schemas.openxmlformats.org/presentationml/2006/ole">'
         '<p:oleObj xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-        'spid="_x0000_s1026" name="Object 8" r:id="rId91" progId="Excel.Sheet.12" showAsIcon="1">'
+        f'spid="_x0000_s1026" name="Object 8" r:id="rId91" progId="{prog}" showAsIcon="1">'
         "<p:embed/>"
         "</p:oleObj>"
         "</a:graphicData></a:graphic></p:graphicFrame>"
     )
-    relation = (
-        '<Relationship Id="rId91" '
-        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" '
-        'Target="../embeddings/oleObject1.xlsx"/>'
-    )
-    kinds = (
-        '<Override PartName="/ppt/embeddings/oleObject1.xlsx" '
-        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"/>'
-    )
-    out = _io.BytesIO()
+    out = io.BytesIO()
     with (
-        zipfile.ZipFile(_io.BytesIO(room.getvalue())) as source,
-        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+        zipfile.ZipFile(io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as written,
     ):
         for item in source.infolist():
             body = source.read(item.filename)
             if item.filename == "ppt/slides/slide1.xml":
                 body = body.decode("utf-8").replace("</p:spTree>", f"{frame}</p:spTree>").encode("utf-8")
-            if item.filename == "ppt/slides/_rels/slide1.xml.rels":
-                body = body.decode("utf-8").replace("</Relationships>", f"{relation}</Relationships>").encode("utf-8")
-            if item.filename == "[Content_Types].xml":
-                body = body.decode("utf-8").replace("</Types>", f"{kinds}</Types>").encode("utf-8")
-            target.writestr(item, body)
-        target.writestr("ppt/embeddings/oleObject1.xlsx", sheet.getvalue())
-    return out.getvalue()
+            written.writestr(item, body)
+    return _embedded_in(
+        out.getvalue(),
+        f"ppt/embeddings/{name}",
+        blob,
+        kind,
+        "ppt/slides/_rels/slide1.xml.rels",
+        f"../embeddings/{name}",
+    )
+
+
+def slides_with_embedded_sheet(words: str) -> bytes:
+    """A slide show with a sheet embedded in it.
+
+    An object embedded in a slide is a file of its own
+    (`ppt/embeddings/oleObject1.xlsx`), and the shape says which one it is
+    by the id of a relationship. The chart of a slide is often such an
+    object, and the numbers of the chart live in it.
+    """
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active["A1"] = words
+    sheet = io.BytesIO()
+    book.save(sheet)
+    return _slides_with_embedded(
+        "oleObject1.xlsx",
+        sheet.getvalue(),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "Excel.Sheet.12",
+    )
+
+
+def slides_with_embedded_pdf(words: str) -> bytes:
+    """A slide show with a pdf embedded in it.
+
+    A pdf put into a slide is a file of its own (`ppt/embeddings/oleObject1.pdf`),
+    and the reader of pdfs reads it: the words of the pdf are the words of
+    the slide that carries it.
+    """
+    return _slides_with_embedded("oleObject1.pdf", pdf_bytes([words]), "application/pdf", "Acrobat.Document.DC")
+
+
+def slides_with_embedded_thing() -> bytes:
+    """A slide show with an object of a kind the agent does not know in it.
+
+    Such an object is an object without words: the notice of the document
+    says that it is there, and that it was not read.
+    """
+    return _slides_with_embedded(
+        "oleObject1.bin",
+        b"\xd0\xcf\x11\xe0",
+        "application/vnd.openxmlformats-officedocument.oleObject",
+        "Package",
+    )
+
+
+def word_with_embedded_pdf(words: str) -> bytes:
+    """A word document with a pdf embedded in it.
+
+    The object is a part of the file of its own (`word/embeddings/oleObject1.pdf`),
+    and the relationship of the document says which part it is.
+    """
+    return _embedded_in(
+        word_bytes("The title", "The words of the document."),
+        "word/embeddings/oleObject1.pdf",
+        pdf_bytes([words]),
+        "application/pdf",
+        "word/_rels/document.xml.rels",
+        "embeddings/oleObject1.pdf",
+    )
+
+
+def sheet_with_embedded_pdf(words: str) -> bytes:
+    """A sheet with a pdf embedded in it.
+
+    The object is a part of the file of its own (`xl/embeddings/oleObject1.pdf`),
+    and the relationship of the sheet says which part it is.
+    """
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active["A1"] = "The words of the sheet."
+    room = io.BytesIO()
+    book.save(room)
+    return _embedded_in(
+        room.getvalue(),
+        "xl/embeddings/oleObject1.pdf",
+        pdf_bytes([words]),
+        "application/pdf",
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        "../embeddings/oleObject1.pdf",
+    )
 
 
 def word_with_numbered_list(items: list[str]) -> bytes:

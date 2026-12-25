@@ -346,7 +346,10 @@ def _ingest(args: Any, language: str) -> int:
             for path, notice in unread:
                 print(f"{path}: {document.notice_words(notice, language)}")
                 pages += len(notice.pages)
-            print(words.text("pages_not_read", language).format(count=pages))
+            if pages:
+                """The number of the pages that were not read is said — and only
+                when there are pages: a file that was not read is not a page."""
+                print(words.text("pages_not_read", language).format(count=pages))
         if guessed:
             """The pages that were read by guessing are said too."""
             for path, notice in guessed:

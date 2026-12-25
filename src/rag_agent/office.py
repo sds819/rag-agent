@@ -18,6 +18,11 @@ The old binary formats (`.doc`, `.ppt`) are read by the office itself: it
 opens the file and writes the new one, and the reader of the new one reads
 the result. What the office does to the tables of an old document is the
 office's business.
+
+A document may carry files of their own: a sheet in a word document, a pdf in
+a slide. The reader of the kind of the file reads it, and the words of the
+object are the words of the document that carries it. An object that cannot be
+read is said: it is not a silence.
 """
 
 from __future__ import annotations
@@ -32,7 +37,7 @@ from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from rag_agent import chart, convert, document, scan, table, vision
+from rag_agent import chart, convert, document, pdf, scan, table, vision
 from rag_agent.protocols import Usage
 
 OFFICE_EXTRA = "pip install 'rag-agent-lite[office]'"
@@ -340,6 +345,13 @@ class _Figures:
 
     seen: int = 0
     """How many of them the model that sees read."""
+
+    unreadable: int = 0
+    """The objects the document carries that could not be read.
+
+    An object that cannot be read is not a silence: the notice of the
+    document says how many there were.
+    """
 
     def say(self, thing: _Thing) -> str:
         """The words of a thing, or its mark when there are no words."""
@@ -731,7 +743,7 @@ def _notes_of(path: Path) -> dict[str, list[str]]:
     return found
 
 
-def _docx(path: Path, figures: _Figures) -> str:
+def _docx(path: Path, figures: _Figures, depth: int = 0) -> str:
     """The words of a word document: the paragraphs, the lists and the tables.
 
     The paragraphs and the tables keep the order they have in the document: the
@@ -740,7 +752,9 @@ def _docx(path: Path, figures: _Figures) -> str:
 
     The words around the words — the header, the footer and the notes at the
     foot of the pages — come last: they are not part of the flow of the body,
-    and a document that is read from the top down says them at the end.
+    and a document that is read from the top down says them at the end. The
+    files the document carries come last too: they are not in the flow of the
+    body either.
     """
     try:
         from docx import Document
@@ -773,6 +787,8 @@ def _docx(path: Path, figures: _Figures) -> str:
     notes = _notes_of(path)
     for kind, words in notes.items():
         parts.append(f"## {kind}\n\n" + "\n\n".join(words))
+    for carried in _carried_of(path, figures, depth):
+        parts.append(f"### embedded\n\n{_deeper(carried)}")
     return "\n\n".join(part for part in _fold(parts) if part)
 
 
@@ -835,12 +851,41 @@ def _drawings_of(path: Path) -> dict[str, _Drawings]:
     return sheets
 
 
-def _relationships(room: zipfile.ZipFile, part: str) -> dict[str, str]:
-    """The relationships of a part of the file: what every id points at."""
+def _relations_of(room: zipfile.ZipFile, part: str) -> dict[str, dict[str, str]]:
+    """Every relationship of a part of the file: what it says about its target.
+
+    A relationship says where a part of the file is, whether the target is
+    inside the file or outside it, and what kind of part it is.
+    """
+    found: dict[str, dict[str, str]] = {}
     if part not in room.namelist():
-        return {}
-    root = ElementTree.fromstring(room.read(part))
-    return {relation.get("Id", ""): relation.get("Target", "") for relation in root if relation.get("Id")}
+        return found
+    try:
+        root = ElementTree.fromstring(room.read(part))
+    except Exception:
+        return found
+    for relation in root:
+        identifier = relation.get("Id", "")
+        if identifier:
+            found[identifier] = {
+                "target": relation.get("Target", ""),
+                "mode": relation.get("TargetMode", ""),
+                "type": relation.get("Type", ""),
+            }
+    return found
+
+
+def _relationships(room: zipfile.ZipFile, part: str) -> dict[str, str]:
+    """The relationships of a part of the file: what every id points at.
+
+    A target that is outside the file is not a part of the file, so it is not
+    here.
+    """
+    return {
+        identifier: relation["target"]
+        for identifier, relation in _relations_of(room, part).items()
+        if relation["mode"] != "External"
+    }
 
 
 def _drawings_of_sheet(room: zipfile.ZipFile, names: set[str], part: str) -> _Drawings:
@@ -1037,7 +1082,7 @@ def _values_of(path: Path) -> dict[str, dict[tuple[int, int], str]]:
     return values
 
 
-def _xlsx(path: Path, figures: _Figures) -> str:
+def _xlsx(path: Path, figures: _Figures, depth: int = 0) -> str:
     """The words of a sheet: every sheet is a heading, and its rows a table.
 
     A formula is read with the number it stands for: the value of a formula
@@ -1113,10 +1158,12 @@ def _xlsx(path: Path, figures: _Figures) -> str:
             parts.append(f"{CHART} {words}" if words else CHART)
         for picture, mime in drawings.get(title, _Drawings()).pictures:
             parts.append(figures.say(_Thing(IMAGE, picture, mime)))
+    for carried in _carried_of(path, figures, depth):
+        parts.append(f"### embedded\n\n{_deeper(carried)}")
     return "\n\n".join(part for part in parts if part)
 
 
-def _xls(path: Path, figures: _Figures) -> str:
+def _xls(path: Path, figures: _Figures, depth: int = 0) -> str:
     """The words of a sheet of the old format: the same shape as the new one.
 
     The office of the machine opens the old sheet and writes the new one, and
@@ -1129,7 +1176,7 @@ def _xls(path: Path, figures: _Figures) -> str:
     try:
         with tempfile.TemporaryDirectory(prefix="rag-agent-office-") as room:
             found = convert.run(path, "xlsx", Path(room))
-            return _xlsx(found, figures)
+            return _xlsx(found, figures, depth)
     except (convert.ConversionError, OfficeError):
         """The office did not open it: the reader of the old format reads the rows."""
         return _rows_of_xls(path)
@@ -1210,10 +1257,11 @@ def _object_of(shape: Any, part: Any) -> tuple[bytes, str] | None:
 
 
 def _reader_of(kind: str) -> tuple[str, Any] | None:
-    """The reader of an object embedded in a slide, by the kind of the object.
+    """The reader of an object embedded in a document, by the kind of the object.
 
     The object is a file of its own, and the reader of its kind reads it: the
-    words of an embedded sheet are the words of a sheet.
+    words of an embedded sheet are the words of a sheet, and the words of an
+    embedded pdf are the words of a pdf.
     """
     if kind == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
         return ".xlsx", _xlsx
@@ -1227,14 +1275,110 @@ def _reader_of(kind: str) -> tuple[str, Any] | None:
         return ".doc", _legacy
     if kind == "application/vnd.ms-powerpoint":
         return ".ppt", _legacy
+    if kind == "application/pdf":
+        return ".pdf", _pdf
     return None
 
 
-def _words_of_object(blob: bytes, kind: str, figures: _Figures, depth: int) -> str:
-    """The words of the object a slide embeds.
+def _pdf(path: Path, figures: _Figures, depth: int = 0) -> str:
+    """The words of a pdf that an office document carries.
 
-    An object that cannot be read is an object without words: the slide
-    around it is still read.
+    A pdf is a file of its own, and the reader of pdfs reads it. The pictures
+    of it are read by the model that sees, the same way they are read when
+    the pdf stands on its own, and what that costs is the cost of the document
+    that carries it.
+
+    The depth is the depth of the objects inside the pdf: a pdf holds none
+    that are read here.
+    """
+    paper = pdf.read(path, figures.model)
+    figures.usage = figures.usage + paper.usage
+    return paper.text
+
+
+@dataclass
+class _Kinds:
+    """The kinds of the parts of a file: what each part of it is.
+
+    The file says it: the parts that have a kind of their own are named, and
+    the parts that share a kind are told by their suffix.
+    """
+
+    by_name: dict[str, str] = field(default_factory=dict)
+    """The kind of the parts that are named: the charts, the embeddings."""
+
+    by_suffix: dict[str, str] = field(default_factory=dict)
+    """The kind of the parts that share a suffix: the pictures, the sheets."""
+
+    def of(self, part: str) -> str:
+        """The kind of a part of the file: by its name, or by its suffix."""
+        kind = self.by_name.get(part)
+        if kind:
+            return kind
+        return self.by_suffix.get(Path(part).suffix.lower().lstrip("."), "")
+
+    @classmethod
+    def of_file(cls, room: zipfile.ZipFile) -> _Kinds:
+        """The kinds of the parts of a file, as the file says them."""
+        found = cls()
+        try:
+            root = ElementTree.fromstring(room.read("[Content_Types].xml"))
+        except Exception:
+            return found
+        for node in root:
+            tag = node.tag.rpartition("}")[2]
+            if tag == "Override":
+                name = node.get("PartName", "").lstrip("/")
+                kind = node.get("ContentType", "")
+                if name and kind:
+                    found.by_name[name] = kind
+            elif tag == "Default":
+                suffix = node.get("Extension", "").lower()
+                kind = node.get("ContentType", "")
+                if suffix and kind:
+                    found.by_suffix[suffix] = kind
+        return found
+
+
+def _embeddings_of(path: Path) -> list[tuple[bytes, str]]:
+    """The objects that the office document carries: the files of their own.
+
+    An object embedded in a document is a file of its own (`word/embeddings/…`,
+    `xl/embeddings/…`), and a relationship of the document says which file it
+    is. The reader of the kind of the file reads it.
+    """
+    found: list[tuple[bytes, str]] = []
+    seen: set[str] = set()
+    try:
+        with zipfile.ZipFile(path) as room:
+            names = set(room.namelist())
+            kinds = _Kinds.of_file(room)
+            for name in sorted(names):
+                if not name.endswith(".rels"):
+                    continue
+                folder, _, base = name.rpartition("/")
+                if not folder.endswith("_rels"):
+                    continue
+                part = f"{folder[: -len('/_rels')]}/{base[: -len('.rels')]}"
+                for relation in _relations_of(room, name).values():
+                    if relation["mode"] == "External":
+                        continue
+                    target = _resolve(relation["target"], part)
+                    if "/embeddings/" not in f"/{target}" or target not in names or target in seen:
+                        continue
+                    seen.add(target)
+                    found.append((room.read(target), kinds.of(target)))
+    except Exception:
+        return found
+    return found
+
+
+def _words_of_object(blob: bytes, kind: str, figures: _Figures, depth: int) -> str:
+    """The words of the object a document carries.
+
+    An object that cannot be read is an object without words: the document
+    around it is still read, and the notice of the document says that the
+    object was there.
     """
     reader = _reader_of(kind)
     if reader is None:
@@ -1244,15 +1388,34 @@ def _words_of_object(blob: bytes, kind: str, figures: _Figures, depth: int) -> s
         path = Path(room) / f"object{suffix}"
         path.write_bytes(blob)
         try:
-            if name is _pptx:
-                return str(name(path, figures, depth + 1))
-            return str(name(path, figures))
+            return str(name(path, figures, depth + 1))
         except Exception:  # noqa: BLE001 - an object that cannot be read has no words
             return ""
 
 
-def _embedded_of(slide: Any, figures: _Figures, depth: int) -> list[str]:
-    """The words of the objects a slide embeds.
+def _carried_of(path: Path, figures: _Figures, depth: int) -> list[str]:
+    """The words of the files the document carries.
+
+    A word document may carry a sheet, a slide may carry a pdf: the words of
+    such a file are the words of the document that carries it. The files are
+    found by the relationships of the document — the office looks in the
+    slides for the objects a shape points at, and everywhere else for the
+    files the document carries.
+    """
+    if depth >= DEPTH:
+        return []
+    found: list[str] = []
+    for blob, kind in _embeddings_of(path):
+        words = _words_of_object(blob, kind, figures, depth)
+        if words:
+            found.append(words)
+        else:
+            figures.unreadable += 1
+    return found
+
+
+def _objects_of(slide: Any, figures: _Figures, depth: int) -> list[str]:
+    """The words of the objects a slide carries.
 
     A chart of a slide is often an object embedded in it, and the numbers of
     the chart live in the object: the words of the object are the words of
@@ -1268,6 +1431,8 @@ def _embedded_of(slide: Any, figures: _Figures, depth: int) -> list[str]:
         words = _words_of_object(target[0], target[1], figures, depth)
         if words:
             found.append(words)
+        else:
+            figures.unreadable += 1
     return found
 
 
@@ -1297,7 +1462,7 @@ def _pptx(path: Path, figures: _Figures, depth: int = 0) -> str:
         notes = _notes(slide)
         if notes:
             parts.append(f"### notes\n\n{notes}")
-        for words in _embedded_of(slide, figures, depth):
+        for words in _objects_of(slide, figures, depth):
             parts.append(f"### embedded\n\n{_deeper(words)}")
     return "\n\n".join(part for part in parts if part)
 
@@ -1412,7 +1577,7 @@ def _notes(slide: Any) -> str:
     return str(frame.text or "").strip()
 
 
-def _legacy(path: Path, figures: _Figures) -> str:
+def _legacy(path: Path, figures: _Figures, depth: int = 0) -> str:
     """The words of an old document: the office opens it, the reader reads it.
 
     The office turns the `.doc` into a `.docx` and the `.ppt` into a `.pptx`,
@@ -1430,8 +1595,8 @@ def _legacy(path: Path, figures: _Figures) -> str:
         except convert.ConversionError as error:
             raise OfficeError(str(error)) from error
         if target == "docx":
-            return _docx(found, figures)
-        return _pptx(found, figures)
+            return _docx(found, figures, depth)
+        return _pptx(found, figures, depth)
 
 
 def _notices_of(figures: _Figures) -> list[document.Notice]:
@@ -1439,6 +1604,10 @@ def _notices_of(figures: _Figures) -> list[document.Notice]:
 
     A picture that the model that sees read is named too: it was read, but the
     words of it come from a picture, and a picture is read by guessing.
+
+    The objects the document carries that could not be read are named too:
+    they are words of the document that are out of reach, and the user has to
+    know that they are there.
     """
     notices: list[document.Notice] = []
     if figures.seen:
@@ -1446,6 +1615,8 @@ def _notices_of(figures: _Figures) -> list[document.Notice]:
     missing = figures.asked - figures.seen
     if missing:
         notices.append(document.Notice(scan.PICTURE, [], figures.reason, missing))
+    if figures.unreadable:
+        notices.append(document.Notice(document.EMBEDDED, [], scan.NO_OBJECT, figures.unreadable))
     return notices
 
 

@@ -86,6 +86,9 @@ NO_TINY = "no_tiny"
 NO_OFFICE = "no_office"
 """The office of the machine is not there: a drawing cannot be drawn."""
 
+NO_OBJECT = "no_object"
+"""The object the document carries could not be read."""
+
 
 @dataclass(frozen=True)
 class Road:

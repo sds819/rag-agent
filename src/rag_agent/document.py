@@ -13,6 +13,13 @@ from dataclasses import dataclass, field
 from rag_agent import scan, words
 from rag_agent.protocols import Usage
 
+EMBEDDED = "embedded"
+"""The notice of an object the document carries that could not be read.
+
+It is not a page and it is not a picture: it is a file of its own that the
+document carries, and nobody could read it.
+"""
+
 
 @dataclass
 class Notice:
@@ -69,20 +76,25 @@ def notice_words(notice: Notice, language: str = "en") -> str:
     picture, and a picture is read by guessing.
     """
     pages = ", ".join(str(page) for page in notice.pages)
-    road = scan.road_of(notice.kind)
-    if road.kind == scan.SCAN:
-        text = words.text("scan_notice", language).format(pages=pages, program=road.program, extra=road.extra)
-    elif road.kind == scan.READ:
-        text = words.text("ocr_notice", language).format(pages=pages, program=road.program)
-    elif road.kind == scan.SEEN:
-        if notice.count:
-            text = words.text("pictures_seen", language).format(count=notice.count, role=road.role)
-        else:
-            text = words.text("seen_notice", language).format(pages=pages, role=road.role)
-    elif notice.count:
-        text = words.text("pictures_not_read", language).format(count=notice.count, role=road.role)
+    if notice.kind == EMBEDDED:
+        """The file the document carries could not be read: it is not a page,
+        and it is not a picture."""
+        text = words.text("embedded_notice", language).format(count=notice.count)
     else:
-        text = words.text("picture_notice", language).format(pages=pages, role=road.role)
+        road = scan.road_of(notice.kind)
+        if road.kind == scan.SCAN:
+            text = words.text("scan_notice", language).format(pages=pages, program=road.program, extra=road.extra)
+        elif road.kind == scan.READ:
+            text = words.text("ocr_notice", language).format(pages=pages, program=road.program)
+        elif road.kind == scan.SEEN:
+            if notice.count:
+                text = words.text("pictures_seen", language).format(count=notice.count, role=road.role)
+            else:
+                text = words.text("seen_notice", language).format(pages=pages, role=road.role)
+        elif notice.count:
+            text = words.text("pictures_not_read", language).format(count=notice.count, role=road.role)
+        else:
+            text = words.text("picture_notice", language).format(pages=pages, role=road.role)
     if notice.reason:
         """The reason is a code of the house: it has words in both languages."""
         key = f"reason_{notice.reason}"

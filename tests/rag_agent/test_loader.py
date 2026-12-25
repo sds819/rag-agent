@@ -14,14 +14,18 @@ from .documents import (
     picture_bytes,
     picture_of,
     sheet_with_comment,
+    sheet_with_embedded_pdf,
     sheet_with_formula,
     sheet_with_rule,
     slides_with_diagram,
+    slides_with_embedded_pdf,
     slides_with_embedded_sheet,
+    slides_with_embedded_thing,
     word_with_around,
     word_with_chart,
     word_with_comments,
     word_with_content_control,
+    word_with_embedded_pdf,
     word_with_formula,
     word_with_merged_table,
     word_with_nested_table,
@@ -1036,3 +1040,62 @@ def test_the_words_of_an_embedded_object_are_read(tmp_path):
 
     assert "The words of the embedded sheet." in text
     assert "### embedded" in text
+
+
+@office_readers
+@pdf_reader
+def test_the_words_of_an_embedded_pdf_are_read(tmp_path):
+    """The words of a pdf a slide embeds are the words of the slide.
+
+    A pdf put into a slide is a file of its own, and the reader of pdfs
+    reads it: the words of the pdf are the words of the document that
+    carries it.
+    """
+    path = tmp_path / "a.pptx"
+    path.write_bytes(slides_with_embedded_pdf("The words of the embedded pdf."))
+
+    text = loader.read(path).text
+
+    assert "The words of the embedded pdf." in text
+
+
+@office_readers
+@pdf_reader
+def test_the_words_of_a_pdf_embedded_in_a_word_document_are_read(tmp_path):
+    """A word document may carry a pdf of its own: its words are read too."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_embedded_pdf("The words of the embedded pdf."))
+
+    text = loader.read(path).text
+
+    assert "The words of the embedded pdf." in text
+
+
+@office_readers
+@pdf_reader
+def test_the_words_of_a_pdf_embedded_in_a_sheet_are_read(tmp_path):
+    """A sheet may carry a pdf of its own: its words are read too."""
+    path = tmp_path / "a.xlsx"
+    path.write_bytes(sheet_with_embedded_pdf("The words of the embedded pdf."))
+
+    text = loader.read(path).text
+
+    assert "The words of the embedded pdf." in text
+
+
+@office_readers
+def test_an_embedded_object_that_cannot_be_read_is_said(tmp_path):
+    """An object the agent cannot read is not a silence.
+
+    The notice of the document says that the object is there, and that it was
+    not read: the user knows that some of the words of the document are out
+    of reach.
+    """
+    path = tmp_path / "a.pptx"
+    path.write_bytes(slides_with_embedded_thing())
+
+    notices = loader.read(path).notices
+
+    said = [notice for notice in notices if notice.kind == document.EMBEDDED]
+    assert said
+    assert said[0].count == 1
