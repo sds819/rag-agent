@@ -262,6 +262,9 @@ def _ingest(args: Any, language: str) -> int:
     other = str(getattr(args, "also", "") or "").strip()
     if other:
         targets.append((other, _models_of_collection(args.db, other, args.embedding)))
+    """The documents are read once: every collection embeds them in its own space."""
+    documents = index.read_documents(files, models.vision_model(), owners)
+    cutter = index.Cutter()
     for name, models in targets:
         try:
             embedder = models.embedder()
@@ -277,9 +280,10 @@ def _ingest(args: Any, language: str) -> int:
             rebuild=bool(getattr(args, "rebuild", False)),
             owners=owners,
             vision=models.vision_model(),
+            cutter=cutter,
         )
         try:
-            pieces = indexer.add_paths(files)
+            pieces = indexer.add_documents(documents)
         except StoreMismatchError as error:
             """The vectors of two models are not comparable: say so, do not crash."""
             store.close()
@@ -294,11 +298,11 @@ def _ingest(args: Any, language: str) -> int:
         store.close()
         if not failures:
             """The documents that could not be read are the same in every collection."""
-            failures = indexer.failures
+            failures = documents.failures
         if not notices:
             """The pages that could not be read are the same in every collection."""
-            notices = indexer.notices
-        read = len(files) - len(indexer.failures)
+            notices = documents.notices
+        read = len(files) - len(documents.failures)
         print(words.text("indexed", language).format(pieces=pieces, documents=read))
         print(
             words.text("embedded", language).format(

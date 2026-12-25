@@ -12,6 +12,7 @@ away before the new ones are put down.
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -140,6 +141,74 @@ def prune(store: Any, owners: dict[str, str], keep: bool = False) -> list[str]:
     return gone
 
 
+class Cutter:
+    """The pieces of the documents, cut once.
+
+    Two collections may be written at once: the files are read once and the
+    pieces are cut once, and every collection embeds the pieces in its own
+    space. A document that a collection skips is not cut at all: the skip is
+    decided before the cut, in the collection that skips it.
+    """
+
+    def __init__(self) -> None:
+        self._pieces: dict[tuple[str, str], list[Piece]] = {}
+        """The pieces of a document, by its source and the fingerprint of its text."""
+
+    def pieces_of(self, text: str, source: str, fingerprint: str) -> list[Piece]:
+        """The pieces of a document: cut once, and kept for the next collection."""
+        key = (source, fingerprint)
+        found = self._pieces.get(key)
+        if found is None:
+            found = chunk_document(text, source)
+            self._pieces[key] = found
+        return found
+
+
+@dataclass
+class Documents:
+    """The documents of the disk, read once.
+
+    Two collections may be written at once: the files are read once, and
+    every collection embeds the pieces in its own space. The reading is the
+    same for every collection: the model that sees a picture is the model of
+    the role, and not of the collection.
+    """
+
+    items: list[tuple[Any, ...]] = field(default_factory=list)
+    """What is to be written: the source, the text, the times and the notices."""
+
+    failures: list[tuple[str, str]] = field(default_factory=list)
+    """The documents that could not be read, and why."""
+
+    notices: list[tuple[str, Any]] = field(default_factory=list)
+    """What could not be read of the documents, and which pages."""
+
+    usage: Usage = field(default_factory=Usage)
+    """What the reading of the documents cost."""
+
+
+def read_documents(paths: list[Path], vision: Any = None, owners: dict[str, str] | None = None) -> Documents:
+    """The documents of the disk, read once.
+
+    A document that cannot be read does not stop the others: the others are
+    worth indexing, and the one that failed is remembered and said at the
+    end. One unreadable file must not take the whole folder with it.
+    """
+    found = Documents()
+    for path in paths:
+        root = str((owners or {}).get(str(path)) or "")
+        try:
+            source, text, mtime, size, notices, spent = _read(path, vision, root)
+        except LoaderError as error:
+            found.failures.append((str(path), str(error)))
+            continue
+        found.items.append((source, text, mtime, size, notices, spent))
+        for notice in notices:
+            found.notices.append((source, notice))
+        found.usage = found.usage + spent
+    return found
+
+
 class Indexer:
     """The writing of the index: a document goes in, its pieces and their vectors come out."""
 
@@ -153,6 +222,7 @@ class Indexer:
         rebuild: bool = False,
         owners: dict[str, str] | None = None,
         vision: Any = None,
+        cutter: Cutter | None = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -176,6 +246,8 @@ class Indexer:
         a model keeps the mark of its pictures: the picture is still said,
         but nobody said what is in it.
         """
+        self.cutter = cutter or Cutter()
+        """The cutter of the pieces: the documents are cut once, and kept."""
         self.usage = Usage()
         """What the embedding of the documents cost. Unknown is not zero."""
         self.embedded = 0
@@ -226,7 +298,7 @@ class Indexer:
                 """The document has not changed: it is not embedded again."""
                 self.skipped += 1
                 continue
-            pieces = chunk_document(text, source)
+            pieces = self.cutter.pieces_of(text, source, fingerprint)
             group.append((source, fingerprint, mtime, size, pieces))
             pending += sum(len(piece.children) for piece in pieces)
             if pending >= GROUP:
@@ -240,6 +312,15 @@ class Indexer:
     def add(self, path: Path) -> int:
         """A document of the disk goes into the index."""
         return self.add_batch([_read(path, self.vision, self._root_of(path))])
+
+    def add_documents(self, documents: Documents) -> int:
+        """The documents that were read go into the index.
+
+        The reading was done once, outside: the same documents go into every
+        collection, and every collection embeds them in its own space.
+        """
+        self.notices.extend(documents.notices)
+        return self.add_batch(documents.items)
 
     def add_paths(self, paths: list[Path]) -> int:
         """Many documents of the disk go into the index, and the model is asked once.

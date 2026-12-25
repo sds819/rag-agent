@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from rag_agent import scan
+from rag_agent import index, scan
 from rag_agent.document import Notice
 from rag_agent.index import Indexer, documents, owners, prune
 from rag_agent.store import Store
@@ -295,3 +295,48 @@ def test_the_pictures_of_a_folder_are_read_when_the_folder_is_ingested(tmp_path)
     pieces = store.pieces_of(source)
     assert "[image]" in pieces[0]["text"]
     assert [notice.kind for _, notice in indexer.notices] == ["seen"]
+
+
+def test_the_pieces_of_a_document_are_cut_once():
+    """Two collections are written at once: the document is cut once."""
+    cutter = index.Cutter()
+
+    first = cutter.pieces_of("# A\n\nthe words of the document\n", "a.md", "fp")
+    second = cutter.pieces_of("# A\n\nthe words of the document\n", "a.md", "fp")
+
+    assert first
+    assert first is second
+
+
+def test_two_documents_are_cut_apart():
+    """The pieces of a document are its own: the words of another are not in them."""
+    cutter = index.Cutter()
+
+    first = cutter.pieces_of("# A\n\nthe words of the document\n", "a.md", "fp")
+    second = cutter.pieces_of("# B\n\nthe words of the other document\n", "b.md", "fp")
+
+    assert first is not second
+    assert first[0].parent.source == "a.md"
+    assert second[0].parent.source == "b.md"
+
+
+def test_the_documents_of_the_disk_are_read_once(tmp_path):
+    """The documents are read outside, so that every collection shares them."""
+    (tmp_path / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
+
+    found = index.read_documents([tmp_path / "a.md"])
+
+    assert len(found.items) == 1
+    assert found.failures == []
+
+
+def test_a_document_that_cannot_be_read_does_not_stop_the_others(tmp_path):
+    """One file that is not a document must not take the whole folder with it."""
+    (tmp_path / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
+    (tmp_path / "b.unknown").write_text("words", encoding="utf-8")
+
+    found = index.read_documents([tmp_path / "a.md", tmp_path / "b.unknown"])
+
+    assert len(found.items) == 1
+    assert len(found.failures) == 1
+    assert "b.unknown" in found.failures[0][0]

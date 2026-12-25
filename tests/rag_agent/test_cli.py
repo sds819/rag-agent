@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rag_agent import cli, config, evaluate, memory
+from rag_agent import cli, config, evaluate, index, memory
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 from tests.rag_agent.documents import pdf_bytes, pdf_placed, picture_of, word_bytes
@@ -941,3 +941,49 @@ def test_two_runs_that_do_not_share_the_work_embed_the_corpus_again(tmp_path, mo
     again = sum(len(call) for call in embedder.calls)
 
     assert again == first * 2
+
+
+def test_the_documents_of_a_dual_write_are_read_once(tmp_path, monkeypatch):
+    """Two collections are written at once: the files are read once, and cut once."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.md").write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    green = Store(db, "green")
+    green.bind("C_EMBED-model", "token-160-800-40")
+    green.close()
+    reads: list[str] = []
+    real = index.read_file
+
+    def counted(path, model=None, root=""):
+        """The reading of a file: it is counted, and it goes on."""
+        reads.append(str(path))
+        return real(path, model, root)
+
+    monkeypatch.setattr(index, "read_file", counted)
+
+    code = cli.main(
+        [
+            "ingest",
+            str(docs),
+            "--db",
+            str(db),
+            "--collection",
+            "blue",
+            "--embedding",
+            "B_EMBED",
+            "--also",
+            "green",
+        ]
+    )
+
+    assert code == 0
+    assert len(reads) == 1
