@@ -22,9 +22,6 @@ from rag_agent.loader import read as read_file
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 
-SUFFIXES = tuple(sorted(loader.kinds()))
-"""The kinds of file that are read. A file of another kind is not a document."""
-
 BATCH = 32
 """How many texts are sent to the model at once."""
 

@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from rag_agent import convert, loader
+from rag_agent import convert, document, loader
 
 from .documents import pdf_bytes, picture_bytes, picture_of
 from .fakes import FakeVision
@@ -453,3 +453,87 @@ def test_the_office_without_the_extra_says_what_to_install(tmp_path, monkeypatch
         loader.read(path)
 
     assert "rag-agent-lite[office]" in str(error.value)
+
+
+def test_a_reader_the_user_adds_reads_its_own_files(tmp_path):
+    """A family of files the agent does not know is a family the user may add."""
+
+    def _read(path, model=None):
+        return document.Document(f"the words of {path.name}")
+
+    reader = loader.register(loader.Reader("notes", (".notes",), _read))
+    try:
+        path = tmp_path / "a.notes"
+        path.write_text("words", encoding="utf-8")
+
+        assert loader.read(path).text == "the words of a.notes"
+        assert loader.kind_of(path) == "notes"
+        assert loader.supports(path) is True
+    finally:
+        loader.unregister(reader)
+
+
+def test_the_reader_that_is_added_reads_the_suffixes_it_claims(tmp_path):
+    """The user who adds a reader means it: the reader that was there steps aside."""
+
+    def _read(path, model=None):
+        return document.Document("the words of the reader that was added")
+
+    reader = loader.register(loader.Reader("markdown", (".md",), _read))
+    try:
+        path = tmp_path / "a.md"
+        path.write_text("# The title", encoding="utf-8")
+
+        assert loader.read(path).text == "the words of the reader that was added"
+    finally:
+        loader.unregister(reader)
+
+
+def test_the_reader_that_was_there_comes_back_when_the_new_one_leaves(tmp_path):
+    """A reader that leaves is a reader that is gone: the old one reads again."""
+    path = tmp_path / "a.md"
+    path.write_text("# The title", encoding="utf-8")
+    before = loader.read(path).text
+
+    def _read(path, model=None):
+        return document.Document("the words of another reader")
+
+    reader = loader.register(loader.Reader("markdown", (".md",), _read))
+    loader.unregister(reader)
+
+    assert loader.read(path).text == before
+
+
+def test_the_picker_is_told_the_suffixes_of_the_readers_that_were_added(tmp_path):
+    """The browser offers the files the agent can read, the new ones too."""
+
+    def _read(path, model=None):
+        return document.Document("words")
+
+    reader = loader.register(loader.Reader("notes", (".notes",), _read))
+    try:
+        assert ".notes" in loader.accept()
+        assert loader.kinds()[".notes"] == "notes"
+    finally:
+        loader.unregister(reader)
+
+
+def test_a_file_of_a_kind_that_nobody_reads_is_still_an_error(tmp_path):
+    """The error says which file and which kind: a file the user meant."""
+    path = tmp_path / "a.unknown"
+    path.write_text("words", encoding="utf-8")
+
+    with pytest.raises(loader.LoaderError) as error:
+        loader.read(path)
+
+    assert "a.unknown" in str(error.value)
+    assert ".unknown" in str(error.value)
+
+
+def test_the_reader_of_a_file_is_the_one_of_its_suffix():
+    """The reader is asked for by the suffix, and it is the one of the family."""
+    reader = loader.reader_of("a.pdf")
+
+    assert reader is not None
+    assert reader.kind == loader.PDF
+    assert loader.reader_of("a.unknown") is None
