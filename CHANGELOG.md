@@ -250,6 +250,18 @@ the office, and the two columns of a page.
   attachment that is a pdf is read by the reader of pdfs — its words are the
   words of the document that carries it — and an attachment that is not one
   is said in the notices of the document.
+- **The notes of a page are words of the document.** What a person wrote on
+  the side of a page is read now, and it is said apart from the words of the
+  pages.
+- **The value of a form is a word of the document.** The page shows the
+  picture of a field, and that picture is drawn by the program that opens the
+  pdf; the value itself stands in the file of the form. It is read now, and a
+  value the page already says is not said twice.
+- **A code that is not a letter is not a word.** A font of characters says
+  which of its characters is drawn, and nothing more. When it does not say
+  what those characters are, the codes are not words: they are left out, and
+  the document says how many words are missing. Wrong words are worse than
+  missing ones.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
