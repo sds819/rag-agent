@@ -189,6 +189,32 @@ the office, and the two columns of a page.
   of shapes, and the words in it are the words of the slide. Before this, the
   words of a group were lost without a word.
 
+- **The remarks of a cell are read.** A sheet can hold a note on a cell
+  (`xl/comments1.xml`), and the note says what the number means. Before this,
+  the note was lost without a word.
+- **The formulas of a word document have their words.** The formulas
+  (`m:oMath`) are read like the paragraphs around them: the words of the
+  formula are the words of the document.
+- **The diagrams of a slide have their words.** A SmartArt is a drawing with
+  words in it (`ppt/diagrams/data1.xml`), and the words are read.
+- **The pictures inside a form of a pdf are found.** A form is a page of its
+  own inside the page, and a picture in the form is a picture of the page.
+- **The numbers of the lists of a word document are read.** The `1.` of a
+  numbered list and the `（一）` of a chinese one are words of the document:
+  before this, they were lost, and a list read as a heap of sentences.
+- **The words that are not in the runs are read.** The words of an inserted
+  passage and of a field (`w:ins`, `w:fldSimple`) are words of the document.
+- **The words of a content control are read.** A control (`w:sdt`) holds
+  words, and the words are the document's.
+- **The table of a pdf is a table.** The tables of a pdf were read row by row,
+  and a row of a table says nothing about the table. Now the cells are found
+  by the spaces between them, the columns by the rows that stand in the same
+  places, and the table is said as a grid of markdown — and the chunker keeps
+  it whole, because a table cut in half says nothing.
+- **A citation in a cell does not lose the row.** The cells of a row that do
+  not fit the shape of the table are split by the columns of the table, and
+  the head of a table that is written in two lines is one head.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 
