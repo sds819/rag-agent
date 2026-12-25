@@ -71,7 +71,7 @@ REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 VML_NS = "{urn:schemas-microsoft-com:vml}"
 """The namespace of the old drawing of the office."""
 
-IMAGE = "[image]"
+IMAGE = vision.MARK
 """The mark of a picture: it has no words, and the reader says where it is."""
 
 CHART = "[chart]"
@@ -154,20 +154,9 @@ class _Figures:
         if thing.mark != IMAGE:
             return thing.mark
         self.asked += 1
-        if self.model is None:
-            self.reason = self.reason or scan.NO_MODEL
-            return thing.mark
-        picture, mime, why = vision.prepare(thing.picture, thing.mime)
-        if not picture:
-            self.reason = self.reason or why
-            return thing.mark
-        try:
-            words, spent = vision.ask(self.model, picture, mime)
-        except vision.VisionError as error:
-            self.reason = self.reason or error.reason
-            return thing.mark
+        words, spent, why = vision.of(self.model, thing.picture, thing.mime)
         if not words:
-            self.reason = self.reason or scan.NO_VISION
+            self.reason = self.reason or why
             return thing.mark
         self.usage = self.usage + spent
         self.seen += 1

@@ -45,15 +45,18 @@ def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int, list[Any], Usage
     return str(item[0]), str(item[1]), 0.0, 0, [], Usage()
 
 
-def _read(path: Path, model: Any = None) -> tuple[str, str, float, int, list[Any], Usage]:
+def _read(path: Path, model: Any = None, root: str = "") -> tuple[str, str, float, int, list[Any], Usage]:
     """A document of the disk: its text, and when it was last touched.
 
     The text comes from the loader: every kind of file has its own reader, and
     a kind the agent does not know is an error with the name of the file in it.
     The notices of the document come with it: what the reader could not read
     is said at the end of the ingest. What the reading cost comes with it too.
+
+    The root is the folder that owns the document: a picture that the document
+    points at is read inside that folder, and nowhere else.
     """
-    read = read_file(path, model)
+    read = read_file(path, model, root)
     stat = path.stat()
     return str(path), read.text, float(stat.st_mtime), int(stat.st_size), list(read.notices), read.usage
 
@@ -236,7 +239,7 @@ class Indexer:
 
     def add(self, path: Path) -> int:
         """A document of the disk goes into the index."""
-        return self.add_batch([_read(path, self.vision)])
+        return self.add_batch([_read(path, self.vision, self._root_of(path))])
 
     def add_paths(self, paths: list[Path]) -> int:
         """Many documents of the disk go into the index, and the model is asked once.
@@ -247,10 +250,18 @@ class Indexer:
         items: list[tuple[Any, ...]] = []
         for path in paths:
             try:
-                items.append(_read(path, self.vision))
+                items.append(_read(path, self.vision, self._root_of(path)))
             except LoaderError as error:
                 self.failures.append((str(path), str(error)))
         return self.add_batch(items)
+
+    def _root_of(self, path: Path) -> str:
+        """The folder that owns a document: the one the user gave it in.
+
+        A document that was named by itself owns nothing: the folder it
+        lives in is the whole truth for its pictures.
+        """
+        return str(self.owners.get(str(path)) or "")
 
     def _write(self, group: list[tuple[str, str, float, int, list[Piece]]]) -> int:
         """The pieces of a group are embedded, and the documents are written.

@@ -32,11 +32,13 @@ from __future__ import annotations
 import csv
 import html.parser
 import io
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from rag_agent import document, office, pdf, table
+from rag_agent import chunk, document, office, pdf, scan, table, vision
+from rag_agent.protocols import Usage
 
 MARKDOWN = "markdown"
 TEXT = "text"
@@ -48,8 +50,18 @@ WORD = "word"
 EXCEL = "excel"
 POWERPOINT = "powerpoint"
 
+IMAGE = vision.MARK
+"""The mark of a picture: it has no words until the model that sees says them."""
+
 PDF_EXTRA = pdf.EXTRA
 """The words that say how to get the reader of a pdf."""
+
+PICTURE_LINK = re.compile(r"!\[([^\]]*)\]\(([^)]*)\)")
+"""A picture of a markdown file: the words point at it.
+
+The alt text is the first group and the path is the second: the path is the
+name of a file of the disk, next to the document that points at it.
+"""
 
 
 class LoaderError(RuntimeError):
@@ -63,13 +75,17 @@ class Reader:
     holds a list of readers and asks the list which one reads this file: a
     family of files that the agent does not know is a family the user may add,
     and nothing else in the agent has to change.
+
+    The reading is called with three things: the path of the file, the model
+    that sees a picture (there may be none), and the folder the user gave —
+    the pictures of a document are read inside it.
     """
 
     def __init__(
         self,
         kind: str,
         suffixes: tuple[str, ...],
-        read: Callable[[Path, Any], document.Document],
+        read: Callable[..., document.Document],
     ) -> None:
         self.kind = kind
         """The kind of the files this reader reads: what the suffix says it is."""
@@ -82,9 +98,13 @@ class Reader:
         """Whether this reader reads the files of that suffix."""
         return suffix.lower() in self.suffixes
 
-    def read(self, path: Path, model: Any = None) -> document.Document:
-        """The document of the file, and the notices of what was not read of it."""
-        return self._read(path, model)
+    def read(self, path: Path, model: Any = None, root: str = "") -> document.Document:
+        """The document of the file, and the notices of what was not read of it.
+
+        The root is the folder the user gave: a picture that the document
+        points at is read inside it, and nowhere else.
+        """
+        return self._read(path, model, root)
 
 
 class _Text(html.parser.HTMLParser):
@@ -93,6 +113,9 @@ class _Text(html.parser.HTMLParser):
     The tags are not the words of the document: they are the way the words
     were marked up. What the reader wants is the text, and the text of a
     paragraph ends where the paragraph ends.
+
+    A picture is not words either: the reader is told about it, and what it
+    says stands where the picture stood.
     """
 
     BLOCK = {"p", "div", "br", "li", "ul", "ol", "tr", "table", "section", "article", "pre"}
@@ -101,12 +124,19 @@ class _Text(html.parser.HTMLParser):
     SKIP = {"script", "style"}
     """The tags whose content is not the text of the document."""
 
-    def __init__(self) -> None:
+    def __init__(self, on_picture: Callable[[str], str] | None = None) -> None:
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self._skip = 0
+        self._on_picture = on_picture
+        """The reader of the pictures of the file: it says what is in them."""
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag == "img":
+            """A picture is not words: the reader of the pictures says what it is."""
+            source = str(dict(attrs).get("src") or "")
+            self.parts.append(self._on_picture(source) if self._on_picture else IMAGE)
+            return
         if tag in self.SKIP:
             self._skip += 1
         elif tag in self.BLOCK:
@@ -121,14 +151,6 @@ class _Text(html.parser.HTMLParser):
     def handle_data(self, data: str) -> None:
         if not self._skip:
             self.parts.append(data)
-
-
-def _html(text: str) -> str:
-    """The words of an html file: the text without the tags."""
-    parser = _Text()
-    parser.feed(text)
-    parser.close()
-    return "".join(parser.parts)
 
 
 def _plain(path: Path) -> str:
@@ -152,7 +174,109 @@ def _csv(path: Path) -> str:
     return table.grid([[table.cell(value) for value in row] for row in rows if any(value.strip() for value in row)])
 
 
-def _pdf(path: Path, model: Any = None) -> document.Document:
+class _Pictures:
+    """The pictures a document points at, and what the model that sees said.
+
+    A markdown file points at its pictures by their path, and an html file by
+    the same: the picture is a file of its own, next to the document. The
+    model that sees is asked about each of them, and what it says becomes
+    words of the document. A picture that could not be read keeps its mark,
+    and the reason is said.
+
+    A picture is read inside the folder the user gave, and nowhere else: a
+    document does not get to send the files of the machine to a model. A
+    document that points outside of that folder is refused, and the reason
+    is said like any other.
+    """
+
+    def __init__(self, model: Any, path: Path, root: str = "") -> None:
+        self.model = model
+        """The model that sees: the one that is asked about the pictures."""
+        self.base = Path(root) if root else path.parent
+        """The folder a picture may be in: the root the user gave, or the
+        folder of the document itself."""
+        self.usage = Usage()
+        """What the reading of the pictures cost."""
+        self.reason = ""
+        """Why a picture was not read, when the reader knows: a code of the house."""
+        self.asked = 0
+        """How many pictures the document has."""
+        self.seen = 0
+        """How many of them the model that sees read."""
+
+    def say(self, source: str) -> str:
+        """The words of the picture at that path, or its mark.
+
+        The picture is read by the model that sees, the same way the figures
+        of a pdf are read. A picture that is not there, or one that the model
+        did not read, keeps its mark: the document says that a picture is
+        there, and says why nobody said what is in it.
+        """
+        self.asked += 1
+        place = self._place(source)
+        if place is None:
+            self.reason = self.reason or scan.NO_PICTURE
+            return IMAGE
+        mime = vision.KINDS.get(place.suffix.lower(), "")
+        if not mime:
+            """The file is not of a kind that is a picture."""
+            self.reason = self.reason or scan.NO_PICTURE
+            return IMAGE
+        try:
+            picture = place.read_bytes()
+        except OSError:
+            """The picture is not there: the mark says it was expected."""
+            self.reason = self.reason or scan.NO_PICTURE
+            return IMAGE
+        words, spent, why = vision.of(self.model, picture, mime)
+        if not words:
+            self.reason = self.reason or why
+            return IMAGE
+        self.usage = self.usage + spent
+        self.seen += 1
+        return f"{IMAGE}: {words}"
+
+    def _place(self, source: str) -> Path | None:
+        """The file of a picture, if the document may point at it.
+
+        The path of the picture is relative to the document, and it has to
+        stay inside the folder the user gave. A picture of another folder is
+        not read: the agent does not read the files of the machine because a
+        document said so.
+        """
+        text = str(source or "").strip().split(" ")[0].split("#")[0]
+        if not text or "://" in text or text.startswith("data:"):
+            """A picture that is not a file of the disk: there is nothing to read."""
+            return None
+        try:
+            root = self.base.resolve()
+            place = (root / text).resolve()
+        except OSError:
+            return None
+        if not place.is_relative_to(root):
+            """The picture is outside of the folder the user gave."""
+            return None
+        if not place.is_file():
+            return None
+        return place
+
+
+def _notices_of(pictures: _Pictures) -> list[document.Notice]:
+    """What was not read of the pictures, and what was read by guessing.
+
+    A picture that the model that sees read is named too: it was read, but
+    the words of it come from a picture, and a picture is read by guessing.
+    """
+    notices: list[document.Notice] = []
+    if pictures.seen:
+        notices.append(document.Notice(scan.SEEN, [], "", pictures.seen))
+    missing = pictures.asked - pictures.seen
+    if missing:
+        notices.append(document.Notice(scan.PICTURE, [], pictures.reason, missing))
+    return notices
+
+
+def _pdf(path: Path, model: Any = None, root: str = "") -> document.Document:
     """The words of a pdf: its titles and its paragraphs.
 
     A pdf is a picture of a page, so the reader puts the lines back into the
@@ -169,7 +293,7 @@ def _pdf(path: Path, model: Any = None) -> document.Document:
         raise LoaderError(str(error)) from error
 
 
-def _office(path: Path, model: Any = None) -> document.Document:
+def _office(path: Path, model: Any = None, root: str = "") -> document.Document:
     """The words of an office document: its words, marked for the chunker.
 
     The reader of the office is not always installed: the extra
@@ -181,23 +305,68 @@ def _office(path: Path, model: Any = None) -> document.Document:
         raise LoaderError(str(error)) from error
 
 
-def _words(path: Path, model: Any = None) -> document.Document:
+def _words(path: Path, model: Any = None, root: str = "") -> document.Document:
     """The words of a file of words: the text of it is the text."""
     return document.Document(_plain(path))
 
 
-def _markup(path: Path, model: Any = None) -> document.Document:
-    """The words of an html file: the text of it without the tags."""
-    return document.Document(_html(_plain(path)))
+def _markdown(path: Path, model: Any = None, root: str = "") -> document.Document:
+    """The words of a markdown file, and the words of the pictures in it.
+
+    A picture of a markdown file is a file of its own: the words point at it
+    (`![a picture](a.png)`), and the model that sees reads it, the same way
+    it reads the figures of a pdf. The words of the picture stand where the
+    picture stood, and a picture that could not be read keeps its mark.
+
+    A picture inside a block of code is not a picture: it is the way of
+    writing one down. The block of code is left as it is.
+    """
+    pictures = _Pictures(model, path, root)
+    text = _outside_of_code(
+        _plain(path), lambda line: PICTURE_LINK.sub(lambda found: pictures.say(found.group(2)), line)
+    )
+    return document.Document(text, _notices_of(pictures), pictures.usage)
 
 
-def _rows(path: Path, model: Any = None) -> document.Document:
+def _outside_of_code(text: str, say: Callable[[str], str]) -> str:
+    """The text of the file, with the lines that are not code changed.
+
+    A block of code is fenced, and what is inside of it is written down, not
+    shown: a picture written down in a block of code is not a picture.
+    """
+    lines = text.split("\n")
+    out: list[str] = []
+    fenced = False
+    for line in lines:
+        if chunk.FENCE.match(line):
+            fenced = not fenced
+            out.append(line)
+            continue
+        out.append(line if fenced else say(line))
+    return "\n".join(out)
+
+
+def _markup(path: Path, model: Any = None, root: str = "") -> document.Document:
+    """The words of an html file, and the words of the pictures in it.
+
+    The tags are not the words: the text is what is left of the file when
+    the tags are gone. A picture is not words either: the model that sees is
+    asked about it, and what it says stands where the picture stood.
+    """
+    pictures = _Pictures(model, path, root)
+    parser = _Text(pictures.say)
+    parser.feed(_plain(path))
+    parser.close()
+    return document.Document("".join(parser.parts), _notices_of(pictures), pictures.usage)
+
+
+def _rows(path: Path, model: Any = None, root: str = "") -> document.Document:
     """The words of a file of comma-separated values: a table of markdown."""
     return document.Document(_csv(path))
 
 
 READERS: list[Reader] = [
-    Reader(MARKDOWN, (".md", ".markdown"), _words),
+    Reader(MARKDOWN, (".md", ".markdown"), _markdown),
     Reader(TEXT, (".txt",), _words),
     Reader(RST, (".rst",), _words),
     Reader(HTML, (".html", ".htm"), _markup),
@@ -270,7 +439,7 @@ def accept() -> str:
     return ",".join(sorted(kinds()))
 
 
-def read(path: Path | str, model: Any = None) -> document.Document:
+def read(path: Path | str, model: Any = None, root: str = "") -> document.Document:
     """A document of the disk: its words, and what could not be read of it.
 
     The words of a text file are its text. The words of an html file are its
@@ -281,15 +450,16 @@ def read(path: Path | str, model: Any = None) -> document.Document:
     The reader that reads the file is the one the list of the readers says: a
     reader the user added reads the files it claims, like any other.
 
-    The notices are the other half: a page of a pdf that is a scan, and a
-    figure that no reader of words can read, are named there.
+    The model is the one that sees: the figures of a pdf, the pictures of the
+    office documents and the pictures that a markdown or an html file points
+    at are read by it, when there is one, and what the calls cost travels
+    with the document.
 
-    The model is the one that sees: the figures of a pdf and the pictures of
-    the office documents are read by it, when there is one, and what the
-    calls cost travels with the document.
+    The root is the folder the user gave: a picture that the document points
+    at is read inside it, and nowhere else.
     """
     path = Path(path)
     reader = reader_of(path)
     if reader is None:
         raise LoaderError(f"the agent cannot read '{path.name}': the kind '{path.suffix or 'none'}' is not known")
-    return reader.read(path, model)
+    return reader.read(path, model, root)

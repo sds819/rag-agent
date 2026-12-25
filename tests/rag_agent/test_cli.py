@@ -12,7 +12,7 @@ import pytest
 from rag_agent import cli, config, evaluate, memory
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
-from tests.rag_agent.documents import pdf_bytes, pdf_placed, word_bytes
+from tests.rag_agent.documents import pdf_bytes, pdf_placed, picture_of, word_bytes
 from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker, FakeVision
 from tests.rag_agent.programs import on_the_path, program, table
 
@@ -834,3 +834,21 @@ def test_the_state_of_the_talk_is_shown(tmp_path, monkeypatch, capsys):
     assert code == 0
     assert "这场对话的状态" in out
     assert "constraint: answer in Chinese" in out
+
+
+def test_the_pictures_of_a_document_are_said_at_the_end_of_the_ingest(tmp_path, monkeypatch, capsys):
+    """The picture was read by guessing, and the command says so."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.png").write_bytes(picture_of())
+    (docs / "a.md").write_text("# A\n\n![一张图](a.png)\n", encoding="utf-8")
+
+    code = cli.main(["ingest", str(docs), "--db", str(tmp_path / "index.db")])
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "pictures not read" in out
+    assert "no model that sees" in out

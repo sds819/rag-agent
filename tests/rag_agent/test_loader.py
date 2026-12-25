@@ -20,6 +20,13 @@ def picture_path(tmp_path):
     return path
 
 
+def big_picture_path(tmp_path):
+    """A picture on the disk that a model can look at: it has enough dots."""
+    path = tmp_path / "a.png"
+    path.write_bytes(picture_of())
+    return path
+
+
 def _has(name: str) -> bool:
     """Whether the reader of an office document is installed."""
     return importlib.util.find_spec(name) is not None
@@ -458,7 +465,7 @@ def test_the_office_without_the_extra_says_what_to_install(tmp_path, monkeypatch
 def test_a_reader_the_user_adds_reads_its_own_files(tmp_path):
     """A family of files the agent does not know is a family the user may add."""
 
-    def _read(path, model=None):
+    def _read(path, model=None, root=""):
         return document.Document(f"the words of {path.name}")
 
     reader = loader.register(loader.Reader("notes", (".notes",), _read))
@@ -476,7 +483,7 @@ def test_a_reader_the_user_adds_reads_its_own_files(tmp_path):
 def test_the_reader_that_is_added_reads_the_suffixes_it_claims(tmp_path):
     """The user who adds a reader means it: the reader that was there steps aside."""
 
-    def _read(path, model=None):
+    def _read(path, model=None, root=""):
         return document.Document("the words of the reader that was added")
 
     reader = loader.register(loader.Reader("markdown", (".md",), _read))
@@ -495,7 +502,7 @@ def test_the_reader_that_was_there_comes_back_when_the_new_one_leaves(tmp_path):
     path.write_text("# The title", encoding="utf-8")
     before = loader.read(path).text
 
-    def _read(path, model=None):
+    def _read(path, model=None, root=""):
         return document.Document("the words of another reader")
 
     reader = loader.register(loader.Reader("markdown", (".md",), _read))
@@ -507,7 +514,7 @@ def test_the_reader_that_was_there_comes_back_when_the_new_one_leaves(tmp_path):
 def test_the_picker_is_told_the_suffixes_of_the_readers_that_were_added(tmp_path):
     """The browser offers the files the agent can read, the new ones too."""
 
-    def _read(path, model=None):
+    def _read(path, model=None, root=""):
         return document.Document("words")
 
     reader = loader.register(loader.Reader("notes", (".notes",), _read))
@@ -537,3 +544,133 @@ def test_the_reader_of_a_file_is_the_one_of_its_suffix():
     assert reader is not None
     assert reader.kind == loader.PDF
     assert loader.reader_of("a.unknown") is None
+
+
+def test_the_picture_of_a_markdown_file_is_read(tmp_path):
+    """The words of the picture stand where the picture stood."""
+    big_picture_path(tmp_path)
+    path = tmp_path / "a.md"
+    path.write_text("# 标题\n\n看这张图：\n\n![一张图](a.png)\n", encoding="utf-8")
+    model = FakeVision(answer="一张图：柱状图")
+
+    read = loader.read(path, model)
+
+    assert "[image]: 一张图：柱状图" in read.text
+    assert "![一张图](a.png)" not in read.text
+
+
+def test_the_pictures_of_a_markdown_file_that_were_read_are_named(tmp_path):
+    """The picture was read, but by guessing: the document says so."""
+    big_picture_path(tmp_path)
+    path = tmp_path / "a.md"
+    path.write_text("![一张图](a.png)\n", encoding="utf-8")
+
+    read = loader.read(path, FakeVision())
+
+    assert [notice.kind for notice in read.notices] == ["seen"]
+    assert read.notices[0].count == 1
+
+
+def test_a_markdown_file_without_a_model_that_sees_says_who_would_read_it(tmp_path):
+    """There is no model that sees: the picture keeps its mark, and the reason."""
+    big_picture_path(tmp_path)
+    path = tmp_path / "a.md"
+    path.write_text("![一张图](a.png)\n", encoding="utf-8")
+
+    read = loader.read(path)
+
+    assert "[image]" in read.text
+    assert "![一张图](a.png)" not in read.text
+    assert read.notices[0].kind == "picture"
+    assert read.notices[0].reason == "no_model"
+
+
+def test_the_picture_of_an_html_file_is_read(tmp_path):
+    """The words of the picture stand where the picture stood."""
+    big_picture_path(tmp_path)
+    path = tmp_path / "a.html"
+    path.write_text('<p>看图</p><img src="a.png" alt="一张图">', encoding="utf-8")
+    model = FakeVision(answer="一张图：柱状图")
+
+    read = loader.read(path, model)
+
+    assert "[image]: 一张图：柱状图" in read.text
+    assert read.notices[0].kind == "seen"
+
+
+def test_a_picture_that_is_not_there_keeps_its_mark(tmp_path):
+    """The picture is expected and is not there: the mark says it was there."""
+    path = tmp_path / "a.md"
+    path.write_text("![没有的图](nowhere.png)\n", encoding="utf-8")
+
+    read = loader.read(path, FakeVision())
+
+    assert "[image]" in read.text
+    assert read.notices[0].reason == "no_picture"
+
+
+def test_a_picture_outside_of_the_folder_of_the_user_is_not_read(tmp_path):
+    """A document does not get to send the files of the machine to a model."""
+    outside = tmp_path / "outside.png"
+    outside.write_bytes(picture_bytes())
+    root = tmp_path / "the folder"
+    root.mkdir()
+    path = root / "a.md"
+    path.write_text("![别处的图](../outside.png)\n", encoding="utf-8")
+    model = FakeVision()
+
+    read = loader.read(path, model, str(root))
+
+    assert "[image]" in read.text
+    assert model.calls == 0
+    assert read.notices[0].reason == "no_picture"
+
+
+def test_the_money_of_the_pictures_travels_with_the_document(tmp_path):
+    """What the reading of the pictures cost is said with the document."""
+    big_picture_path(tmp_path)
+    path = tmp_path / "a.md"
+    path.write_text("![一张图](a.png)\n", encoding="utf-8")
+
+    read = loader.read(path, FakeVision())
+
+    assert read.usage.cost == 0.1
+    assert read.usage.tokens > 0
+
+
+def test_a_picture_of_a_kind_that_no_model_can_see_is_not_a_question(tmp_path):
+    """A file that is not a picture is not sent to the model that sees."""
+    path = tmp_path / "a.md"
+    path.write_text("![不是图](a.txt)\n", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("words", encoding="utf-8")
+    model = FakeVision()
+
+    read = loader.read(path, model)
+
+    assert model.calls == 0
+    assert read.notices[0].reason == "no_picture"
+
+
+def test_the_pictures_of_a_document_of_a_folder_are_read_inside_it(tmp_path):
+    """The folder the user gave is the whole world of the pictures."""
+    big_picture_path(tmp_path)
+    path = tmp_path / "a.md"
+    path.write_text("![一张图](a.png)\n", encoding="utf-8")
+
+    read = loader.read(path, FakeVision(), str(tmp_path))
+
+    assert read.notices[0].kind == "seen"
+
+
+def test_a_picture_written_down_in_a_block_of_code_is_not_a_picture(tmp_path):
+    """The block of code is written down: the picture in it is not shown."""
+    picture_path(tmp_path)
+    path = tmp_path / "a.md"
+    path.write_text("```markdown\n![一张图](a.png)\n```\n", encoding="utf-8")
+    model = FakeVision()
+
+    read = loader.read(path, model)
+
+    assert "![一张图](a.png)" in read.text
+    assert model.calls == 0
+    assert read.notices == []

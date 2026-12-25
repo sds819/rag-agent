@@ -25,6 +25,25 @@ from rag_agent.protocols import Usage
 ROLE = scan.VISION
 """The role of the registry of the model that sees."""
 
+MARK = "[image]"
+"""The mark of a picture in the words of a document.
+
+The picture has no words of its own until the model that sees says what is
+in it: until then, the mark stands where the picture stands.
+"""
+
+KINDS = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".bmp": "image/bmp",
+    ".tif": "image/tiff",
+    ".tiff": "image/tiff",
+}
+"""The kind of every picture a file of the disk may be: the name says which."""
+
 PROMPT = "Describe this picture: what it shows, and the words that are written in it."
 """The words the model is asked.
 
@@ -143,6 +162,30 @@ def ask(model: Any, picture: bytes, mime: str = "image/png") -> tuple[str, Usage
     except Exception as error:  # noqa: BLE001 - the failure of the model is the failure of the agent
         raise VisionError(scan.NO_VISION, str(error)) from error
     return clean(text), usage
+
+
+def of(model: Any, picture: bytes, mime: str = "") -> tuple[str, Usage, str]:
+    """The words of a picture, and the reason when there are none.
+
+    The model that sees is asked about the picture, and what it says are the
+    words of it. Every way of not answering has a reason of the house: no
+    model that sees, a picture that cannot be opened, a picture with too few
+    dots, a model that refused. The reason is said, so that the reader of the
+    document knows what was not read and why.
+    """
+    if model is None:
+        """Nobody was asked: the document says who would read it."""
+        return "", Usage(), scan.NO_MODEL
+    ready, kind, why = prepare(picture, mime)
+    if not ready:
+        return "", Usage(), why
+    try:
+        words, spent = ask(model, ready, kind)
+    except VisionError as error:
+        return "", Usage(), error.reason
+    if not words:
+        return "", Usage(), scan.NO_VISION
+    return words, spent, ""
 
 
 def clean(text: str) -> str:

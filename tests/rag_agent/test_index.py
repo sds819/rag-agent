@@ -8,7 +8,8 @@ from rag_agent import scan
 from rag_agent.document import Notice
 from rag_agent.index import Indexer, documents, owners, prune
 from rag_agent.store import Store
-from tests.rag_agent.fakes import FakeEmbedder
+from tests.rag_agent.documents import picture_of
+from tests.rag_agent.fakes import FakeEmbedder, FakeVision
 
 
 def test_the_documents_of_a_directory_are_found(tmp_path):
@@ -279,3 +280,18 @@ def test_the_model_is_asked_in_batches_of_thirty_two(tmp_path):
 
     assert all(len(call) <= 32 for call in embedder.calls)
     assert len(embedder.calls) > 1
+
+
+def test_the_pictures_of_a_folder_are_read_when_the_folder_is_ingested(tmp_path):
+    """The folder the user gave is the whole world of the pictures."""
+    (tmp_path / "a.png").write_bytes(picture_of())
+    (tmp_path / "a.md").write_text("# A\n\n![一张图](a.png)\n", encoding="utf-8")
+    store = Store(tmp_path / "index.db")
+    indexer = Indexer(store, FakeEmbedder(), owners=owners([str(tmp_path)]), vision=FakeVision())
+
+    indexer.add_paths(documents([str(tmp_path)]))
+
+    source = store.sources()[0]["source"]
+    pieces = store.pieces_of(source)
+    assert "[image]" in pieces[0]["text"]
+    assert [notice.kind for _, notice in indexer.notices] == ["seen"]
