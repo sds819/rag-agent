@@ -3,6 +3,35 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.17.0 — the compression has a model of its own
+
+Two things that were written down as not done are done: the compression of a
+talk has a model of its own, and the loader is a list of readers that the
+user may add to.
+
+- **The compression has a model of its own.** The compression is a job: it
+  folds the older turns of a talk into its state, and that need not be the
+  model that writes the answer. The user pins one with `config set compress
+  NAME`, and the user wins. Nobody pins one, and the model that writes the
+  answer does the work, as it always did — the role costs nothing extra.
+- **A name that is not there is said so.** A compressor that the registry of
+  the layer does not have is refused, in words: the agent does not reach for
+  another model, and it does not guess.
+- **The account of the run names the compressor.** The state of the talk is
+  written by a model, and the manifest says which one.
+- **The loader is a list of readers.** Each reader says which suffixes are
+  its own and how to read them, and the agent asks the list which reader
+  reads this file. A family of files the agent does not know is a family the
+  user may add with `loader.register()`; a reader that is added reads the
+  suffixes it claims, even the ones another reader read before. The picker
+  of the browser and the kinds of the files follow the list, so there is one
+  place to look and one place to change.
+- **A reader that leaves is a reader that is gone.** `loader.unregister()`
+  takes it out, and the reader that was there reads its files again.
+
+**0.17.0 is not published yet.** The version is numbered and the work is
+committed; the wheel goes to PyPI when it is asked for.
+
 ## 0.16.0 — the page has a talk
 
 The page asked a question and forgot it. Now the questions of a browser are a
