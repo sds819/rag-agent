@@ -852,3 +852,49 @@ def test_the_pictures_of_a_document_are_said_at_the_end_of_the_ingest(tmp_path, 
     out = capsys.readouterr().out
     assert "pictures not read" in out
     assert "no model that sees" in out
+
+
+def test_the_talk_of_a_session_is_written_down(tmp_path, monkeypatch, capsys):
+    """A talk with a session is written down, and it outlives the process."""
+    db, _ = _talk_index(tmp_path, monkeypatch)
+    monkeypatch.setattr("sys.stdin", io.StringIO("第一个问题？\n"))
+
+    code = cli.main(["--lang", "zh", "talk", "--db", str(db), "--session", "mine"])
+
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "会话 mine 的这场对话" in out
+    store = Store(db)
+    try:
+        body = store.talk("mine")
+    finally:
+        store.close()
+    assert "第一个问题？" in body
+
+
+def test_the_next_talk_of_a_session_goes_on(tmp_path, monkeypatch, capsys):
+    """The talk of a session comes back: the question before is known again."""
+    db, models = _talk_index(tmp_path, monkeypatch)
+    monkeypatch.setattr("sys.stdin", io.StringIO("第一个问题？\n"))
+    assert cli.main(["--lang", "zh", "talk", "--db", str(db), "--session", "mine"]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO("第二个问题？\n"))
+
+    code = cli.main(["--lang", "zh", "talk", "--db", str(db), "--session", "mine"])
+
+    assert code == 0
+    assert "第一个问题？" in models.talker.messages[-1]["content"]
+
+
+def test_a_talk_without_a_session_is_not_written_down(tmp_path, monkeypatch, capsys):
+    """A talk without a session is a talk of this process and nothing else."""
+    db, _ = _talk_index(tmp_path, monkeypatch)
+    monkeypatch.setattr("sys.stdin", io.StringIO("第一个问题？\n"))
+
+    code = cli.main(["--lang", "zh", "talk", "--db", str(db)])
+
+    assert code == 0
+    store = Store(db)
+    try:
+        assert store.talk("") == ""
+    finally:
+        store.close()

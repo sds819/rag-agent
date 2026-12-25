@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rag_agent import compat, config, document, evaluate, fusion, index, migrate, report, scan, suites, words
+from rag_agent import compat, config, document, evaluate, fusion, index, memory, migrate, report, scan, suites, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
@@ -79,6 +79,11 @@ def _parser() -> argparse.ArgumentParser:
         "--mmr-lambda", dest="mmr_lambda", type=float, default=None, help="the diversity against the relevance"
     )
     talk.add_argument("--route", default="", choices=["", "single", "loop", "abstain"], help="the road of the question")
+    talk.add_argument(
+        "--session",
+        default="",
+        help="the name of the talk: the talk is written down, and the next one goes on",
+    )
 
     sub.add_parser("models", help=words.text("models"))
 
@@ -425,6 +430,12 @@ def _talk(args: Any, language: str) -> int:
     older ones are compressed into the state of the talk at a checkpoint. The
     state is shown, because it is the memory of the talk and the user should
     see what the agent remembers.
+
+    A session is the name of a talk. A talk with a session is written down,
+    and the next talk of the same session goes on where this one stopped: it
+    is the same table the page writes its talks in, so a talk of the command
+    line and a talk of the browser are the same thing when they have the same
+    name. A talk without a session is a talk of this process and nothing else.
     """
     name = _collection(args)
     store, retriever, models, code = _searcher(args, name, language)
@@ -444,7 +455,12 @@ def _talk(args: Any, language: str) -> int:
         print(words.text("no_model", language).format(role="compress"))
         store.close()
         return 2
-    agent = RagAgent(retriever, chatter, compressor=compressor)
+    session = str(getattr(args, "session", "") or "").strip()
+    talk = memory.from_json(store.talk(session)) if session else memory.Memory()
+    """The talk that came before: the turns of it, and the state they leave."""
+    if session:
+        print(words.text("the_talk_of_the_session", language).format(name=session))
+    agent = RagAgent(retriever, chatter, talk=talk, compressor=compressor)
     try:
         for line in sys.stdin:
             question = line.strip()
@@ -456,10 +472,12 @@ def _talk(args: Any, language: str) -> int:
             except ModelTimeout:
                 """The model did not answer in time: the talk goes on."""
                 print(words.text("model_timeout", language))
+                _write_talk(store, session, agent)
                 continue
             except ModelFailure as error:
                 """The model did not answer at all: the user is told in words."""
                 print(words.text("model_failed", language).format(what=str(error)))
+                _write_talk(store, session, agent)
                 continue
             print(answer.text)
             print()
@@ -473,9 +491,26 @@ def _talk(args: Any, language: str) -> int:
                 for entry in agent.memory.state:
                     print(f"  - {entry.kind}: {entry.words}")
             print()
+            _write_talk(store, session, agent)
     finally:
+        _write_talk(store, session, agent)
         store.close()
     return 0
+
+
+def _write_talk(store: Store, session: str, agent: Any) -> None:
+    """The talk of a session is written down.
+
+    The talk is written after every answer: the compression that happened
+    before the question cost money, and what it wrote down is what the agent
+    remembers. A talk that cannot be written is not a lost answer: the answer
+    is the answer.
+    """
+    if not session:
+        """A talk without a session is a talk of this process and nothing else."""
+        return
+    with contextlib.suppress(Exception):
+        store.write_talk(session, memory.as_json(agent.memory))
 
 
 def _collections(args: Any, language: str) -> int:

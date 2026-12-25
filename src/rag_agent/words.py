@@ -756,6 +756,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the state of the talk",
         "zh": "这场对话的状态",
     },
+    "the_talk_of_the_session": {
+        "en": "the talk of the session {name}: it is written down, and the next talk goes on",
+        "zh": "会话 {name} 的这场对话：它写下来了，下一场接着说",
+    },
     "no_compression": {
         "en": "the talk was not compressed: the model did not answer, and the turns stay as they are",
         "zh": "这场对话没有被压缩：模型没有回答，各轮还是原样留着",
