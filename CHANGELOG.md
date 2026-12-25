@@ -3,11 +3,15 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
-## 0.17.0 — the compression has a model of its own
+## 0.17.0 — the charts, the drawings, and the work that is shared
 
-Two things that were written down as not done are done: the compression of a
-talk has a model of its own, and the loader is a list of readers that the
-user may add to.
+Eight things that were written down as not done are done: the compression of
+a talk has a model of its own, the loader is a list of readers that the user
+may add to, the pictures of a markdown and of an html file are read, the charts
+of a word and of a powerpoint have their numbers and their shape, the talk of
+the command line has a session, the two runs of a comparison share their work,
+the two collections of one ingest share the reading and the cut, and a drawing
+of the old office is drawn before the model looks at it.
 
 - **The compression has a model of its own.** The compression is a job: it
   folds the older turns of a talk into its state, and that need not be the
@@ -44,6 +48,39 @@ user may add to.
   the picture was, and the reason — no picture, no model, no answer, too
   small — is said at the end of the ingest, like every other thing that was
   not read.
+
+- **The charts of a word and of a powerpoint have their numbers and their
+  shape.** A chart in a docx or a pptx is another small file in the zip
+  (`word/charts/chart1.xml`), and it says where its numbers are and what
+  shape it has. The agent reads the numbers — the copy the file keeps of
+  them, or the cells it points at — and says the shape: bars, or a line, or
+  a pie, and whether the numbers rise all the way, fall all the way, or rise
+  and fall. Before this, the chart of a word kept its mark and nothing else.
+- **The talk of the command line has a session.** `rag-agent talk --session
+  NAME` gives the conversation a name: it reads the talk of that session
+  back, goes on with it, and writes it down again. A talk without a session
+  is not written down: it has no name, and so it has no next talk.
+- **The two runs of a comparison share the work.** `eval --compare` runs the
+  golden set twice; the two runs read the corpus once and cut it once, and
+  the embedding of a model is done once — the cache of the embeddings is
+  keyed by the model and the hash of the content, so the same model is not
+  asked to embed the same words twice. The questions are still asked twice:
+  the answers are not the same.
+- **The two collections of one ingest share the reading and the cut.**
+  `--also` writes the same documents into a second collection; the files are
+  read once and the pieces are cut once, and the two collections embed them
+  in their own spaces. What is saved is the work of reading and cutting —
+  the vectors are not shared, because the vectors of two models are not
+  comparable.
+- **A drawing of the old office is drawn before the model looks at it.** An
+  emf or a wmf is a list of lines and curves, not dots: no model can look at
+  it. The office of the machine — the same LibreOffice that opens the old
+  formats — draws it on a page, and the white around the drawing is cut
+  away, because a model that is asked about a mostly white page sees
+  nothing. The picture that comes out is asked about like any other.
+- **A machine without an office says so.** The vector picture is not read,
+  and the reason says that the office of the machine is not there — the same
+  way the agent says that the OCR program is not there.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.

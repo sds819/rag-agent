@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.17.0（789 个测试通过）——M4–M39 全部落地
+- 现在：0.17.0（816 个测试通过）——M4–M44 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -57,6 +57,11 @@ uv run mypy src          # M6 起加入
 | **M37** | 压缩有它自己的模型 | §4.4 | M35 | ✅ 压缩的模型可以自己钉；没钉还是写答案的那个 |
 | **M38** | loader 是可插拔的 | §7 | M26 | ✅ 读取器是一张表；新家族加进去就能读 |
 | **M39** | markdown 与 html 的图也读出来 | §7.2 | M38 | ✅ `![a](x.png)` 与 `<img src>` 里的图走看图那条路；读不出来留记号和原因 |
+| **M40** | 图表有数字，也有画法 | §7.2 | M39 | ✅ docx/pptx 里的图表有数字有走势；柱、线、饼说得清 |
+| **M41** | 命令行的对话有会话 | §4.4 | M36 | ✅ `talk --session` 接着说，落在页面那张表里 |
+| **M42** | 一次比较跑两轮，只做一份工作 | §13.4 | M12 | ✅ 两轮共用语料；同一个模型的嵌入只做一次 |
+| **M43** | 一次入库写两个集合，只读一次只切一次 | §15.1 | M38 | ✅ 双写共用一次阅读与一次切块；两边各自嵌入 |
+| **M44** | 矢量画先画出来再看 | §7.2 | M39 | ✅ emf/wmf 由机器上的 office 画成点，再问能看图的模型 |
 
 **顺序上的硬约束**：
 
@@ -1831,6 +1836,147 @@ cookie 是会话、第二问看得见第一问、中栏是整场对话、状态�
 （走同一个入口）、`src/rag_agent/index.py`（`_root_of()`）、
 `tests/rag_agent/test_loader.py`、`tests/rag_agent/test_index.py`、
 `tests/rag_agent/test_cli.py`、`DESIGN.md` §7.2。
+
+---
+
+## M40 · 图表有数字，也有画法
+
+**要什么**：xlsx 里的图表跟工作表一起读，数字已经是文档的词了；可是 **docx 和
+pptx 里嵌的图表只有记号**（`[chart]`），而且**没有模型能看**——那张图是 zip 里的
+另一份小文件（`word/charts/chart1.xml`），里面**有数字**（Excel 写出来的文件把
+数字抄了一份在 cache 里），可代理没读它。而且**图表的画法**（是柱还是线、数字是
+一路高还是一路低）谁都没说：读出来的数字是一张表，表本身不说自己是柱状图。
+
+**怎么做**：
+
+1. **图表的字节取出来**：docx 的图表是 `word/charts/chart1.xml`，pptx 是
+   `ppt/charts/chart1.xml`；段落或形状说的是**哪一份**（关系的 id：`c:chart r:id`）。
+   pptx 的 `shape.chart.part.blob` 直接给。
+2. **数字先读副本**：docx 与 pptx 的图表没有格子可读，**cache 就是它的数字**；
+   `chart.read(part, cells, sheet)` 本来就会先读 cache。
+3. **画法是图表自己说的**：xml 里的 `c:barChart`（柱子）、`c:lineChart`（线）、
+   `c:pieChart`（饼）、`c:areaChart`（面积）说它是哪一种；`c:barDir` 说柱子是横的
+   还是竖的。**数字的高低**是数字自己说的：一路高、一路低、不动、起起落落。
+4. **画法和数字一起成块**：图表的词自己成块（跟图一样），所以"销售额一路涨"
+   能被搜到。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 40.1 `chart.py` | 读画法与走势 | 柱/线/饼/面积说得出来；一路高一路低说得出来 |
+| 40.2 `office.py` | 取图表的字节 | docx 与 pptx 的图表都有数字与画法 |
+
+**验收**：`tests/rag_agent/test_chart.py`（画法、走势、柱/线/饼）、
+`tests/rag_agent/test_loader.py`（docx 与 pptx 的图表读出来了）。
+
+**状态：已完成**（2026-12-25，800 个测试通过）。落地产物：`src/rag_agent/chart.py`
+（`KINDS`、`_kind_of()`、`_way_of()`、`_shape_of()`）、`src/rag_agent/office.py`
+（`_chart_id_of()`、`_chart_words()`）、`tests/rag_agent/documents.py`
+（`word_with_chart()`）、`tests/rag_agent/test_chart.py`、
+`tests/rag_agent/test_loader.py`、`DESIGN.md` §7.2。
+
+---
+
+## M41 · 命令行的对话有会话
+
+**要什么**：页面上的对话是有会话的（cookie `rag-agent-session`，对话落在 `talk`
+表里），可是**命令行上的 `rag-agent talk` 没有**——它每次都是新的一场，说完就散。
+
+**怎么做**：`--session NAME` 给这场对话一个名字。名字给了，这场对话就从 `talk`
+表里读回来（`memory.from_json(store.talk(name))`），接着上一次说；每答完一次
+（以及中断时）都写回去。**没给名字的对话不写**——它没有名字，也就没有下一场。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 41.1 `cli.py` | `--session` 与写回 | 说了两遍，第二遍知道第一遍 |
+| 41.2 `words.py` | 这个词的中英文 | 命令行上说得清楚会话是谁 |
+
+**验收**：`tests/rag_agent/test_cli.py`（写下来了、下一场接着说、没有会话的
+对话不写）。
+
+**状态：已完成**（2026-12-25，804 个测试通过）。落地产物：`src/rag_agent/cli.py`
+（`--session`、`_write_talk()`）、`src/rag_agent/words.py`
+（`the_talk_of_the_session`）、`tests/rag_agent/test_cli.py`、`DESIGN.md` §4.4。
+
+---
+
+## M42 · 一次比较跑两轮，只做一份工作
+
+**要什么**：`rag-agent eval --compare a b` 跑两轮：两轮都从零开始读语料、切块、
+嵌入。语料是同一份。
+
+**怎么做**：两轮跑在**同一个临时目录**里。语料只读一次、切一次；**同一个模型**
+的嵌入也只做一次——嵌入的结果在 `embedding_cache` 表里，键是（模型，内容的
+哈希）。问的问题还是各问各的：**答案不一样，缓存帮不上**。
+
+**说清楚**：共享的是**语料的阅读与切块**，以及**同一个模型的嵌入**。两个不同的
+模型各嵌各的——它们的向量不能比，缓存的键里就有模型。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 42.1 `cli.py` | 两轮共用一份工作 | 语料只嵌一次；问题还是问两遍 |
+
+**验收**：`tests/rag_agent/test_cli.py`（共用时语料只嵌一次、不共用时全嵌两遍）。
+
+**状态：已完成**（2026-12-25，806 个测试通过）。落地产物：`src/rag_agent/cli.py`
+（`_eval_collection()`、`_run_golden(work=...)`）、`tests/rag_agent/test_cli.py`、
+`DESIGN.md` §13.4。
+
+---
+
+## M43 · 一次入库写两个集合，只读一次，只切一次
+
+**要什么**：`rag-agent ingest ... --also green` 写两个集合：每个集合都自己读一遍
+文件、自己切一遍块。两遍的活儿一样，付两遍的钱。
+
+**怎么做**：文件**先读一遍**（`index.read_documents()`），切块**只切一次**
+（`index.Cutter` 记住（来源，指纹）下的块），两个集合**共用**这一次阅读与切块，
+各嵌各的。**读不动的文件**在两边是同一批，通知也是同一份。
+
+**说清楚**：省下的是**白读的活儿**（读文件、切块、算哈希），不是向量——两个集合
+的向量本来就不该一样。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 43.1 `index.py` | `Cutter` 与 `Documents` | 块切一次；文档读一次 |
+| 43.2 `cli.py` | 入库走共用这条路 | 两个集合都写进去；文件只读一次 |
+
+**验收**：`tests/rag_agent/test_index.py`（块切一次、两个文档各切各的、
+读不动的文件不带走其余的）、`tests/rag_agent/test_cli.py`（双写时文件只读一次）。
+
+**状态：已完成**（2026-12-25，811 个测试通过）。落地产物：`src/rag_agent/index.py`
+（`Cutter`、`Documents`、`read_documents()`、`Indexer.add_documents()`）、
+`src/rag_agent/cli.py`（`_ingest`）、`tests/rag_agent/test_index.py`、
+`tests/rag_agent/test_cli.py`、`DESIGN.md` §15.1。
+
+---
+
+## M44 · 老 office 的矢量画先画出来再看
+
+**要什么**：老 office 的图有两种：点（png/jpg）和**画**（emf/wmf）。点模型能看，
+画只是一串线条和曲线——模型看不了，所以它们**没被问过**。
+
+**怎么做**：**机器上的 office**（LibreOffice，跟读 `.doc` 是同一个程序）把画
+**画成点**：在一张 3000×3000 的页上画，画完**把周围的白色裁掉**（不然模型看到的是
+一张几乎全白的纸）。裁完的图再问那个能看图的模型。
+
+- **机器上没有 office**：图不读，通知里说清楚（`no_office`）——跟"机器上没有
+  OCR 程序"一样的话。
+- **office 太旧，画不出大页**：退回小页，小页也比没有强。
+- **一次调用**：问一张图的地方仍然只有一处（`vision.of()`）。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 44.1 `vision.py` | 画先画出来 | emf/wmf 变成模型能看的点；白色被裁掉 |
+| 44.2 `convert.py` | office 写出自己的文件名 | 转换的结果由调用的人命名 |
+
+**验收**：`tests/rag_agent/test_vision.py`（画被画出来、没有 office 时说清楚、
+问的是画出来的图、机器上有 office 时真的画出来）。
+
+**状态：已完成**（2026-12-25，816 个测试通过）。落地产物：`src/rag_agent/vision.py`
+（`VECTORS`、`DRAWN`、`drawn()`、`_cropped()`）、`src/rag_agent/convert.py`
+（`run(..., output=)`）、`src/rag_agent/scan.py`（`NO_OFFICE`）、
+`src/rag_agent/words.py`（`reason_no_office`）、`tests/rag_agent/test_vision.py`、
+`DESIGN.md` §7.2。
 
 ---
 
