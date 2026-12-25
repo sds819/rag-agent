@@ -13,6 +13,7 @@ from .documents import (
     pdf_bytes,
     picture_bytes,
     picture_of,
+    sheet_with_formula,
     word_with_around,
     word_with_chart,
     word_with_merged_table,
@@ -823,3 +824,63 @@ def test_a_slide_show_with_macros_is_read(tmp_path):
     text = loader.read(path).text
 
     assert "## The title" in text
+
+
+@office_readers
+def test_the_number_of_a_formula_is_a_word_of_the_sheet(tmp_path):
+    """A cell of a formula has a number in it, and the number is read."""
+    path = tmp_path / "a.xlsx"
+    path.write_bytes(sheet_with_formula("=SUM(A1:A2)", "42"))
+
+    text = loader.read(path).text
+
+    assert "42" in text
+    assert "SUM(A1:A2)" in text
+
+
+@office_readers
+def test_an_old_sheet_goes_through_the_office(tmp_path, monkeypatch):
+    """An old sheet is opened by the office, and the new sheet is read."""
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active.title = "Data"
+    book.active["A1"] = "a"
+    book.active["A2"] = "1"
+    room = tmp_path / "a.xlsx"
+    book.save(str(room))
+
+    def converted(path, target, where):
+        assert target == "xlsx"
+        return room
+
+    monkeypatch.setattr(convert, "run", converted)
+    path = tmp_path / "a.xls"
+    path.write_text("the old file", encoding="utf-8")
+
+    text = loader.read(path).text
+
+    assert "## Data" in text
+    assert "| a |" in text
+
+
+@office_readers
+def test_an_old_sheet_without_the_office_is_read_by_the_reader_of_it(tmp_path, monkeypatch):
+    """Without the office the rows of the old sheet are read all the same."""
+    xlwt = pytest.importorskip("xlwt")
+    book = xlwt.Workbook()
+    sheet = book.add_sheet("Data")
+    sheet.write(0, 0, "a")
+    sheet.write(0, 1, "b")
+    path = tmp_path / "a.xls"
+    book.save(str(path))
+
+    def no_office(source, target, where):
+        raise convert.ConversionError("the office is not on this machine")
+
+    monkeypatch.setattr(convert, "run", no_office)
+
+    text = loader.read(path).text
+
+    assert "## Data" in text
+    assert "| a | b |" in text

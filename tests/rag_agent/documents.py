@@ -338,3 +338,35 @@ def word_with_merged_table(head: str) -> bytes:
     room = io.BytesIO()
     document.save(room)
     return room.getvalue()
+
+
+def sheet_with_formula(formula: str, value: str) -> bytes:
+    """A sheet with a formula in it, and the number the formula stands for.
+
+    A file that a program wrote has no number for its formulas: the number
+    is the one of the last time somebody opened the file in a sheet program.
+    The file of the test has both, the way the file of the office has.
+    """
+    import io as _io
+    import zipfile
+
+    import openpyxl
+
+    book = openpyxl.Workbook()
+    book.active["A1"] = 10
+    book.active["A2"] = 20
+    book.active["A3"] = formula
+    room = _io.BytesIO()
+    book.save(room)
+
+    out = _io.BytesIO()
+    with (
+        zipfile.ZipFile(_io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for item in source.infolist():
+            data = source.read(item.filename)
+            if item.filename == "xl/worksheets/sheet1.xml":
+                data = data.decode("utf-8").replace("<v></v>", f"<v>{value}</v>").encode("utf-8")
+            target.writestr(item, data)
+    return out.getvalue()

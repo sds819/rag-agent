@@ -584,12 +584,47 @@ def _kind_of(name: str) -> str:
     }.get(suffix, f"image{suffix}")
 
 
+def _values_of(path: Path) -> dict[str, dict[tuple[int, int], str]]:
+    """The values of the cells of a sheet: the numbers behind the formulas.
+
+    A file that a program wrote has no value for its formulas: the value is
+    the one of the last time somebody opened the file in a sheet program.
+    The file of the office has both, and the value is the number a reader
+    looks for.
+    """
+    values: dict[str, dict[tuple[int, int], str]] = {}
+    try:
+        from openpyxl import load_workbook
+    except ImportError:
+        return values
+    try:
+        book = load_workbook(str(path), read_only=True, data_only=True)
+    except Exception:  # noqa: BLE001 - a file without values has no values
+        return values
+    try:
+        for sheet in book.worksheets:
+            place: dict[tuple[int, int], str] = {}
+            for row in sheet.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS):
+                for cell in row:
+                    if cell.value is None:
+                        continue
+                    place[(cell.row, cell.column)] = _value(cell.value)
+            values[sheet.title] = place
+    except Exception:  # noqa: BLE001 - a file without values has no values
+        return values
+    finally:
+        book.close()
+    return values
+
+
 def _xlsx(path: Path, figures: _Figures) -> str:
     """The words of a sheet: every sheet is a heading, and its rows a table.
 
-    The formulas are read as they are written: the value of a formula is the
-    value of the last time somebody opened the file, and a document that says
-    `=SUM(A1:A9)` says more than a number without its meaning.
+    A formula is read with the number it stands for: the value of a formula
+    is the value of the last time somebody opened the file, and a document
+    that says `=SUM(A1:A9)` says more than a number without its meaning —
+    but a number without its meaning is a number nobody can search for. The
+    cell says both: the number first, and the formula in brackets.
 
     The chart of a sheet is read with the sheet: a chart points at the cells
     that hold its numbers, and those cells are the words of the sheet. The
@@ -604,6 +639,7 @@ def _xlsx(path: Path, figures: _Figures) -> str:
         book = load_workbook(str(path), read_only=True, data_only=False)
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable xlsx: {error}") from error
+    values = _values_of(path)
     drawings = _drawings_of(path)
     parts: list[str] = []
     cells: chart.Cells = {}
@@ -612,13 +648,21 @@ def _xlsx(path: Path, figures: _Figures) -> str:
         for sheet in book.worksheets:
             rows: list[list[str]] = []
             place: dict[tuple[int, int], str] = {}
+            numbers = values.get(sheet.title, {})
             for row in sheet.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS):
-                values = [_value(cell.value) for cell in row]
+                line: list[str] = []
                 for cell in row:
+                    text = _value(cell.value)
                     if cell.value is None:
+                        """The empty cell is a place in the row, and no word."""
+                        line.append("")
                         continue
-                    place[(cell.row, cell.column)] = _value(cell.value)
-                line = [table.cell(value) for value in values]
+                    number = numbers.get((cell.row, cell.column), "")
+                    if text.startswith("=") and number:
+                        """The formula and the number it stands for are both words."""
+                        text = f"{number} ({text})"
+                    place[(cell.row, cell.column)] = number or text
+                    line.append(table.cell(text))
                 while line and not line[-1]:
                     line.pop()
                 if any(line):
@@ -641,8 +685,31 @@ def _xlsx(path: Path, figures: _Figures) -> str:
     return "\n\n".join(part for part in parts if part)
 
 
-def _xls(path: Path) -> str:
-    """The words of a sheet of the old format: the same shape as the new one."""
+def _xls(path: Path, figures: _Figures) -> str:
+    """The words of a sheet of the old format: the same shape as the new one.
+
+    The office of the machine opens the old sheet and writes the new one, and
+    the reader of the new one reads the result: the pictures and the charts
+    of an old sheet are read that way too.
+
+    A machine without the office reads the rows with the reader of the old
+    format (xlrd): the words are there, and the pictures are not.
+    """
+    try:
+        with tempfile.TemporaryDirectory(prefix="rag-agent-office-") as room:
+            found = convert.run(path, "xlsx", Path(room))
+            return _xlsx(found, figures)
+    except (convert.ConversionError, OfficeError):
+        """The office did not open it: the reader of the old format reads the rows."""
+        return _rows_of_xls(path)
+
+
+def _rows_of_xls(path: Path) -> str:
+    """The words of a sheet of the old format, read by the reader of it.
+
+    The reader of the old format knows the rows and nothing else: a picture
+    and a chart of an old sheet are not in it.
+    """
     try:
         import xlrd
     except ImportError as error:
@@ -814,7 +881,7 @@ def read(suffix: str, path: Path, model: Any = None) -> document.Document:
     elif suffix in (".xlsx", ".xlsm"):
         text = _xlsx(path, figures)
     elif suffix == ".xls":
-        text = _xls(path)
+        text = _xls(path, figures)
     elif suffix in (".pptx", ".pptm"):
         text = _pptx(path, figures)
     elif suffix == ".ppt":
