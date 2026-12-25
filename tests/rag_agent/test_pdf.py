@@ -311,3 +311,45 @@ def test_a_drawing_that_the_model_could_not_read_keeps_its_mark(tmp_path):
 
     assert "[image (page 1)]" in read.text
     assert read.notices[0].reason == scan.NO_VISION
+
+
+def test_the_two_columns_of_a_page_are_two_flows_of_words(tmp_path):
+    """Two columns are two rivers of words, and not one long line."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (72.0, 600.0, 10.0, "The left column."),
+                (280.0, 600.0, 10.0, "The right column."),
+                (72.0, 580.0, 10.0, "The left column again."),
+                (280.0, 580.0, 10.0, "The right column again."),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "The left column. The right column." not in text
+    assert "The left column. The left column again." in text
+    assert "The right column. The right column again." in text
+    assert text.index("The left column.") < text.index("The right column.")
+
+
+def test_an_indented_block_is_not_a_column(tmp_path):
+    """A block that is indented is not a column: the words keep their order."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (72.0, 600.0, 10.0, "The first line."),
+                (72.0, 580.0, 10.0, "The second line."),
+                (200.0, 560.0, 10.0, "The indented line."),
+                (200.0, 540.0, 10.0, "The indented line again."),
+                (72.0, 520.0, 10.0, "The last line."),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert text.index("The indented line.") < text.index("The last line.")

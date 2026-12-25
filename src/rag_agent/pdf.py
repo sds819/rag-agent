@@ -67,6 +67,12 @@ The background of a page and the clip of a picture are drawn over the whole
 page: they are not drawings, and a page of them is a page of words.
 """
 
+COLUMN = 0.06
+"""How wide the river between two columns must be, as a part of the page."""
+
+CLOSE = 12.0
+"""How near two places of words must be to be one place."""
+
 SHORT = 0.3
 """How much of the column a line must fall short of to be a label."""
 
@@ -155,6 +161,9 @@ class _Line:
     """The picture the mark stands for, when there is one."""
     words: str = ""
     """The words the model that sees gave of the picture."""
+    column: int = 0
+    """The column of the page the line stands in: a page of two columns has
+    two rivers of words, and they are read one after the other."""
 
 
 @dataclass
@@ -375,28 +384,79 @@ def _covered_of(figures: list[_Figure], area: float) -> float:
     return min(1.0, covered / area)
 
 
-def _lines_of(page: Any, number: int, reader: Any) -> _Page:
-    """The lines of a page: the words that stand on one height.
+def _page_width_of(page: Any) -> float:
+    """How wide the page is: the words of it are measured against it."""
+    try:
+        return max(0.0, float(page.mediabox.width))
+    except Exception:
+        return 0.0
 
-    The words are pypdf's own when its lines and ours are the same lines:
-    it knows the width of every letter, so it knows where a space belongs.
-    When the two do not agree, ours are used — the words are the same words,
-    only the spaces are ours.
 
-    The page is judged too: a page with almost no words and a picture that
-    covers it is a scan, and it is marked as one — the words of a scan are
-    inside the picture, and no reader of words will find them there.
+def _clusters_of(edges: list[float]) -> list[list[float]]:
+    """The places where the words of a page stand, in the groups they form.
 
-    The drawing of the page is judged with it, but only when the page is not
-    a page of words: the curves of a table and the letters of a book are
-    curves too, and the money of a call is not spent on every page that has
-    a line in it.
+    The words of a column stand at one margin, and the words of a table
+    stand at the margins of its cells: the places where the words stand tell
+    the column from the table.
     """
-    found = _fragments(page)
+    clusters: list[list[float]] = [[edges[0]]]
+    for edge in edges[1:]:
+        if edge - clusters[-1][-1] <= CLOSE:
+            clusters[-1].append(edge)
+        else:
+            clusters.append([edge])
+    return clusters
+
+
+def _columns_of(found: list[_Fragment], width: float) -> list[list[_Fragment]]:
+    """The fragments of a page, in the columns they stand in.
+
+    A page of two columns is two rivers of words: the words of the left
+    column and the words of the right one. Read as one line, the two of them
+    are one long line of words that nobody reads that way.
+
+    The river is found by the places where the words stand: two places, far
+    enough from each other, and the words of both of them standing on the
+    same lines. A table has words in more places than two, and the words of
+    a table are read row by row.
+    """
+    if len(found) < 4 or not width:
+        """Too few words to be two columns."""
+        return [found]
+    edges = sorted({round(fragment.x, 1) for fragment in found})
+    if len(edges) < 2:
+        return [found]
+    clusters = _clusters_of(edges)
+    if len(clusters) != 2:
+        """The words stand in more than two places: it is a table, or a page
+        with something in the middle of it."""
+        return [found]
+    if clusters[1][0] - clusters[0][-1] < COLUMN * width:
+        """The space is not wide enough to be a river."""
+        return [found]
+    edge = clusters[1][0]
+    left = [fragment for fragment in found if fragment.x < edge]
+    right = [fragment for fragment in found if fragment.x >= edge]
+    if len(left) < 2 or len(right) < 2:
+        """One side has almost no words: that is not a column."""
+        return [found]
+    of_left = {round(fragment.y) for fragment in left}
+    of_right = {round(fragment.y) for fragment in right}
+    if len(of_left) < 2 or len(of_right) < 2:
+        """One side stands on one line: that is an indented block."""
+        return [found]
+    together = sum(1 for fragment in left if any(abs(fragment.y - other.y) <= 2 for other in right))
+    if together < len(of_left) * 0.5:
+        """The two sides do not stand on the same lines: they are not two columns."""
+        return [found]
+    return [left, right]
+
+
+def _words_of(found: list[_Fragment]) -> list[_Line]:
+    """The lines of a group of fragments: the words that stand on one height."""
     heights: dict[float, list[_Fragment]] = {}
     for fragment in found:
         heights.setdefault(round(fragment.y, 1), []).append(fragment)
-
     lines: list[_Line] = []
     for height in sorted(heights, reverse=True):
         pieces = sorted(heights[height], key=lambda fragment: fragment.x)
@@ -412,9 +472,41 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
                 joined=text.replace(" ", ""),
             )
         )
+    return lines
+
+
+def _lines_of(page: Any, number: int, reader: Any) -> _Page:
+    """The lines of a page: the words that stand on one height.
+
+    The words are pypdf's own when its lines and ours are the same lines:
+    it knows the width of every letter, so it knows where a space belongs.
+    When the two do not agree, ours are used — the words are the same words,
+    only the spaces are ours.
+
+    A page of two columns has two rivers of words, and they are read as two:
+    the words of the left column come first, and then the words of the
+    right one.
+
+    The page is judged too: a page with almost no words and a picture that
+    covers it is a scan, and it is marked as one — the words of a scan are
+    inside the picture, and no reader of words will find them there.
+
+    The drawing of the page is judged with it, but only when the page is not
+    a page of words: the curves of a table and the letters of a book are
+    curves too, and the money of a call is not spent on every page that has
+    a line in it.
+    """
+    found = _fragments(page)
+    groups = _columns_of(found, _page_width_of(page))
+
+    lines: list[_Line] = []
+    for number_of_column, group in enumerate(groups):
+        for line in _words_of(group):
+            line.column = number_of_column
+            lines.append(line)
 
     theirs = [line for line in (page.extract_text() or "").split("\n") if line.strip()]
-    if len(theirs) == len(lines):
+    if len(groups) == 1 and len(theirs) == len(lines):
         for line, words in zip(lines, theirs, strict=False):
             if line.joined == words.replace(" ", ""):
                 line.text = words.strip()
@@ -433,14 +525,15 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
         drawings = _drawings_of(page, operations)
     figures = pictures + drawings
     kind = scan.judge(letters, _covered_of(figures, _area_of(page)))
+    marks: list[_Line] = []
     if kind == scan.SCAN:
         # The page is a picture of a page: the words of it are in the picture,
         # and the reader says that the page is a scan and not words.
         top = max((figure.y1 for figure in figures), default=0.0)
-        lines.append(_Line(x=0.0, y=top, size=0.0, text=f"[scan (page {number})]", mark=True))
+        marks.append(_Line(x=0.0, y=top, size=0.0, text=f"[scan (page {number})]", mark=True))
     else:
         for figure in figures:
-            lines.append(
+            marks.append(
                 _Line(
                     x=0.0,
                     y=figure.y1,
@@ -450,8 +543,31 @@ def _lines_of(page: Any, number: int, reader: Any) -> _Page:
                     figure=figure,
                 )
             )
-    lines.sort(key=lambda line: line.y, reverse=True)
-    return _Page(lines, number, kind, source=page, drawing=drawings[0] if drawings else None)
+    for mark in marks:
+        """The mark of a picture stands in the column the picture stands in."""
+        mark.column = _column_at(mark.figure.x0 if mark.figure else 0.0, groups)
+    by_column: list[list[_Line]] = [[] for _ in groups]
+    for line in lines:
+        by_column[line.column].append(line)
+    for mark in marks:
+        by_column[mark.column].append(mark)
+    ordered: list[_Line] = []
+    for number_of_column, column in enumerate(by_column):
+        column.sort(key=lambda line: line.y, reverse=True)
+        for line in column:
+            line.column = number_of_column
+        ordered.extend(column)
+    return _Page(ordered, number, kind, source=page, drawing=drawings[0] if drawings else None)
+
+
+def _column_at(x: float, groups: list[list[_Fragment]]) -> int:
+    """The column a thing stands in: the one whose words are around it."""
+    for number, group in enumerate(groups):
+        if not group:
+            continue
+        if min(fragment.x for fragment in group) <= x <= max(fragment.x for fragment in group):
+            return number
+    return 0
 
 
 def _line_of(line: ocr.Line) -> _Line:
@@ -782,8 +898,23 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
             continue
         left = _left_of(page.lines, body)
         column = _column_of(page.lines, body)
-        first = True
+        edges: dict[int, float] = {}
         for line in page.lines:
+            """The margin of every column of the page: the words of a column
+            are indented against the margin of their own column."""
+            if line.mark:
+                continue
+            if line.column not in edges or line.x < edges[line.column]:
+                edges[line.column] = line.x
+        first = True
+        last_column = 0
+        for line in page.lines:
+            if line.column != last_column:
+                """A new column is a new river of words: the paragraph ends."""
+                close()
+                first = True
+                last_column = line.column
+            edge = edges.get(line.column, left)
             if line.mark:
                 # A picture has no words: the reader says where it is, and the
                 # mark rides with the words the picture belongs to.
@@ -830,11 +961,11 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 # The first line of a page: the page before it may have cut
                 # the paragraph in half, and the page starts a new one only
                 # when it indents it.
-                if line.x > left + INDENT * line.size:
+                if line.x > edge + INDENT * line.size:
                     close()
             elif previous is not None:
                 distance = previous.y - line.y
-                indented = line.x > left + INDENT * line.size
+                indented = line.x > edge + INDENT * line.size
                 if indented or (gap and distance > GAP * gap):
                     close()
             paragraph = _join(paragraph, line.text)
