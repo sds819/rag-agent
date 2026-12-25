@@ -222,6 +222,15 @@ the office, and the two columns of a page.
 - **A citation in a cell does not lose the row.** The cells of a row that do
   not fit the shape of the table are split by the columns of the table, and
   the head of a table that is written in two lines is one head.
+- **The narrow cells of a table are cells.** The space between two numbers
+  of a table of numbers is narrower than two letters, and the rule that asks
+  for a wide space did not see it: the head of the table of a statement had
+  eleven cells and its rows had ten, and the two cells of the head stood in
+  one. The rule that sees them is the seam: a narrow space that stands in
+  the same place again and again — in more than half of the rows — is the
+  seam of two columns. A seam is wider than a letter (the words of a label
+  stand closer than that) and has words on both sides (a cell has words in
+  it). The statement of a broker reads its trades as eleven columns now.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
