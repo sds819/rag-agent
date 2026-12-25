@@ -13,10 +13,13 @@ from .documents import (
     pdf_bytes,
     picture_bytes,
     picture_of,
+    sheet_with_comment,
     sheet_with_formula,
+    slides_with_diagram,
     word_with_around,
     word_with_chart,
     word_with_comments,
+    word_with_formula,
     word_with_merged_table,
     word_with_nested_table,
     word_with_text_box,
@@ -930,3 +933,41 @@ def test_the_remarks_in_the_margin_are_read(tmp_path):
     text = loader.read(path).text
 
     assert "The remark of the writer." in text
+
+
+@office_readers
+def test_the_remark_in_a_cell_is_read(tmp_path):
+    """The remark of a cell is a word of the sheet."""
+    path = tmp_path / "a.xlsx"
+    path.write_bytes(sheet_with_comment("The remark of the writer."))
+
+    text = loader.read(path).text
+
+    assert "The remark of the writer." in text
+
+
+@office_readers
+def test_the_words_of_a_formula_are_read(tmp_path):
+    """A formula is a word of the document, and its letters are read."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(
+        word_with_formula(
+            "The area is",
+            "<m:sSup><m:e><m:r><m:t>x</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>",
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "x^2" in text
+
+
+@office_readers
+def test_the_words_of_a_diagram_are_read(tmp_path):
+    """The words of a diagram are the words of the slide."""
+    path = tmp_path / "a.pptx"
+    path.write_bytes(slides_with_diagram("The words of the diagram."))
+
+    text = loader.read(path).text
+
+    assert "The words of the diagram." in text

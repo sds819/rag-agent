@@ -426,3 +426,107 @@ def _comments_of(remark: str) -> str:
         f'<w:comment w:id="1" w:author="the writer"><w:p><w:r><w:t>{remark}</w:t></w:r></w:p></w:comment>'
         "</w:comments>"
     )
+
+
+def sheet_with_comment(remark: str) -> bytes:
+    """A sheet with a remark in the margin of one of its cells.
+
+    The remark of a cell is the talk of the writer about the cell: it is a
+    part of the file of its own, and the reader of the sheet in the
+    read-only mode does not read it.
+    """
+    import io as _io
+
+    import openpyxl
+    from openpyxl.comments import Comment
+
+    book = openpyxl.Workbook()
+    book.active["A1"] = 42
+    book.active["A1"].comment = Comment(remark, "the writer")
+    room = _io.BytesIO()
+    book.save(room)
+    return room.getvalue()
+
+
+def word_with_formula(before: str, formula: str) -> bytes:
+    """A word document with a formula in it.
+
+    A formula is neither a word nor a picture: it is a thing of its own
+    (OMML), and the letters of it live in the nodes of the formula. A reader
+    that looks only at the paragraphs of the document does not see it.
+    """
+    import docx
+
+    document = docx.Document()
+    document.add_paragraph(before)
+    math = (
+        '<m:oMathPara xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math">'
+        f"<m:oMath>{formula}</m:oMath>"
+        "</m:oMathPara>"
+    )
+    document.add_paragraph()._p.append(docx.oxml.parse_xml(math))
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()
+
+
+def slides_with_diagram(words: str) -> bytes:
+    """A slide show with a diagram in it (SmartArt).
+
+    A diagram is a shape whose words live in another small file of the zip
+    (`ppt/diagrams/data1.xml`), and the shape says which one: the ids of the
+    relationships (`dgm:relIds`) are in the shape itself.
+    """
+    import io as _io
+    import zipfile
+
+    from pptx import Presentation
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    slide.shapes.title.text = "The title"
+    room = _io.BytesIO()
+    show.save(room)
+
+    frame = (
+        '<p:graphicFrame xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">'
+        "<p:nvGraphicFramePr>"
+        '<p:cNvPr id="9" name="Diagram 8"/><p:cNvGraphicFramePr/><p:nvPr/>'
+        "</p:nvGraphicFramePr>"
+        '<p:xfrm><a:off xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" x="0" y="0"/>'
+        '<a:ext xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" cx="100" cy="100"/></p:xfrm>'
+        '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">'
+        '<a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/diagram">'
+        '<dgm:relIds xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" '
+        'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
+        'r:dm="rId90"/>'
+        "</a:graphicData></a:graphic></p:graphicFrame>"
+    )
+    data = (
+        '<dgm:dataModel xmlns:dgm="http://schemas.openxmlformats.org/drawingml/2006/diagram" '
+        'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><dgm:ptLst>'
+        '<dgm:pt modelId="1"><dgm:t><a:bodyPr/><a:p><a:r>'
+        f"<a:t>{words}</a:t>"
+        "</a:r></a:p></dgm:t></dgm:pt>"
+        "</dgm:ptLst></dgm:dataModel>"
+    )
+    relation = (
+        '<Relationship Id="rId90" '
+        'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/diagramData" '
+        'Target="../diagrams/data1.xml"/>'
+    )
+
+    out = _io.BytesIO()
+    with (
+        zipfile.ZipFile(_io.BytesIO(room.getvalue())) as source,
+        zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target,
+    ):
+        for item in source.infolist():
+            body = source.read(item.filename)
+            if item.filename == "ppt/slides/slide1.xml":
+                body = body.decode("utf-8").replace("</p:spTree>", f"{frame}</p:spTree>").encode("utf-8")
+            if item.filename == "ppt/slides/_rels/slide1.xml.rels":
+                body = body.decode("utf-8").replace("</Relationships>", f"{relation}</Relationships>").encode("utf-8")
+            target.writestr(item, body)
+        target.writestr("ppt/diagrams/data1.xml", data.encode())
+    return out.getvalue()

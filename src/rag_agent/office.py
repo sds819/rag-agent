@@ -51,6 +51,8 @@ HEADING = re.compile(r"^(?:heading|标题|見出し)\s*(\d+)$", re.IGNORECASE)
 """The name of a heading, in the languages a word document is written in."""
 
 WORD_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+MATH_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/math}"
+"""The formulas of a word document (OMML): a thing of their own."""
 """The namespace of the xml of a word document."""
 
 DRAWING_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -66,6 +68,8 @@ SHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 """The namespace of the xml of a sheet."""
 
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+DIAGRAM_NS = "{http://schemas.openxmlformats.org/drawingml/2006/diagram}"
+DRAWING_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
 """The namespace of the id of a relationship."""
 
 VML_NS = "{urn:schemas-microsoft-com:vml}"
@@ -297,6 +301,51 @@ def _text_boxes_of(element: Any) -> list[str]:
     return found
 
 
+def _formula_of(element: Any) -> str:
+    """The words of a formula: the way it is written, as far as it can be.
+
+    A formula is a tree, and the tree says what the formula is: a number
+    over another is a fraction, a letter with a small one after it is raised
+    to a power. The words are read that way, so that a formula that is
+    searched for is the formula as it was written.
+    """
+    name = str(element.tag).rsplit("}", 1)[-1]
+    if name == "t":
+        return str(element.text or "")
+    parts = list(element)
+    if name == "f" and len(parts) >= 2:
+        """A fraction: the number over the other."""
+        return f"{_formula_of(parts[0])}/{_formula_of(parts[1])}"
+    if name == "sSup" and len(parts) >= 2:
+        """A power: the letter and what it is raised to."""
+        return f"{_formula_of(parts[0])}^{_formula_of(parts[1])}"
+    if name == "sSub" and len(parts) >= 2:
+        """An index: the letter and what it counts."""
+        return f"{_formula_of(parts[0])}_{_formula_of(parts[1])}"
+    if name == "rad":
+        """A root: what is under it."""
+        return "√" + "".join(_formula_of(part) for part in parts[1:])
+    return "".join(_formula_of(part) for part in parts)
+
+
+def _formulas_of(element: Any) -> list[str]:
+    """The words of the formulas of a paragraph.
+
+    A formula in a word document is neither a word nor a picture: it is a
+    thing of its own (OMML), and the letters of it live in the nodes of the
+    formula. A reader that looks only at the paragraphs of the document does
+    not see it at all.
+    """
+    found: list[str] = []
+    if element is None:
+        return found
+    for formula in element.findall(f".//{MATH_NS}oMath"):
+        words = _formula_of(formula).strip()
+        if words:
+            found.append(words)
+    return found
+
+
 def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
     """One paragraph of a word document, as the words of a markdown file.
 
@@ -318,7 +367,8 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
         else:
             said.append(words)
     boxes = _text_boxes_of(getattr(paragraph, "_p", None))
-    if not text and not marks and not said and not boxes:
+    formulas = _formulas_of(getattr(paragraph, "_p", None))
+    if not text and not marks and not said and not boxes and not formulas:
         return []
     level = _level(paragraph.style)
     if text and level:
@@ -330,6 +380,7 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
     parts = [text] if text else []
     parts.extend(said)
     parts.extend(boxes)
+    parts.extend(formulas)
     return parts
 
 
@@ -608,6 +659,52 @@ def _kind_of(name: str) -> str:
     }.get(suffix, f"image{suffix}")
 
 
+def _place_of(row: int, column: int) -> str:
+    """The place of a cell: the letters of the column and the number of the row."""
+    letters = ""
+    number = column
+    while number > 0:
+        number, rest = divmod(number - 1, 26)
+        letters = chr(ord("A") + rest) + letters
+    return f"{letters}{row}"
+
+
+def _comments_of(path: Path) -> dict[str, dict[str, str]]:
+    """The remarks in the cells of every sheet, by the name of the sheet.
+
+    The remarks are a part of the file of their own, and the reader of a
+    sheet in the read-only mode does not read them: they are read here, and
+    the cell that holds one says what was said about it.
+    """
+    found: dict[str, dict[str, str]] = {}
+    try:
+        with zipfile.ZipFile(path) as room:
+            names = set(room.namelist())
+            book = ElementTree.fromstring(room.read("xl/workbook.xml"))
+            rels = _relationships(room, "xl/_rels/workbook.xml.rels")
+            for sheet in book.iter(f"{{{SHEET_NS}}}sheet"):
+                name = sheet.get("name", "")
+                target = rels.get(sheet.get(f"{{{REL_NS}}}id", ""), "")
+                part = _resolve(target, "xl/workbook.xml")
+                folder, _, leaf = part.rpartition("/")
+                remarks: dict[str, str] = {}
+                for relation in _relationships(room, f"{folder}/_rels/{leaf}.rels").values():
+                    comment_part = _resolve(relation, part)
+                    if "/comments" not in comment_part or comment_part not in names:
+                        continue
+                    root = ElementTree.fromstring(room.read(comment_part))
+                    for comment in root.iter(f"{{{SHEET_NS}}}comment"):
+                        place = str(comment.get("ref") or "")
+                        words = " ".join(node.text or "" for node in comment.iter(f"{{{SHEET_NS}}}t")).strip()
+                        if place and words:
+                            remarks[place] = words
+                if remarks:
+                    found[name] = remarks
+    except Exception:  # noqa: BLE001 - a book without remarks has no remarks
+        return {}
+    return found
+
+
 def _values_of(path: Path) -> dict[str, dict[tuple[int, int], str]]:
     """The values of the cells of a sheet: the numbers behind the formulas.
 
@@ -665,6 +762,7 @@ def _xlsx(path: Path, figures: _Figures) -> str:
         raise OfficeError(f"'{path.name}' is not a readable xlsx: {error}") from error
     values = _values_of(path)
     drawings = _drawings_of(path)
+    remarks = _comments_of(path)
     parts: list[str] = []
     cells: chart.Cells = {}
     sheets: list[tuple[str, list[list[str]]]] = []
@@ -673,6 +771,7 @@ def _xlsx(path: Path, figures: _Figures) -> str:
             rows: list[list[str]] = []
             place: dict[tuple[int, int], str] = {}
             numbers = values.get(sheet.title, {})
+            said = remarks.get(sheet.title, {})
             for row in sheet.iter_rows(max_row=MAX_ROWS, max_col=MAX_COLS):
                 line: list[str] = []
                 for cell in row:
@@ -685,6 +784,10 @@ def _xlsx(path: Path, figures: _Figures) -> str:
                     if text.startswith("=") and number:
                         """The formula and the number it stands for are both words."""
                         text = f"{number} ({text})"
+                    remark = said.get(_place_of(cell.row, cell.column), "")
+                    if remark:
+                        """What the writer said about the cell is a word of it."""
+                        text = f"{text} [{remark}]".strip()
                     place[(cell.row, cell.column)] = number or text
                     line.append(table.cell(text))
                 while line and not line[-1]:
@@ -781,14 +884,43 @@ def _pptx(path: Path, figures: _Figures) -> str:
             heading = f"slide {number}"
         parts.append(f"## {heading}")
         title_id = title.shape_id if title is not None else None
-        _shapes_of(slide.shapes, parts, figures, title_id)
+        _shapes_of(slide.shapes, parts, figures, title_id, slide.part)
         notes = _notes(slide)
         if notes:
             parts.append(f"### notes\n\n{notes}")
     return "\n\n".join(part for part in parts if part)
 
 
-def _shapes_of(shapes: Any, parts: list[str], figures: _Figures, title_id: Any = None) -> None:
+def _diagram_of(shape: Any, part: Any) -> list[str]:
+    """The words of the diagram of a shape of a slide.
+
+    A diagram (SmartArt) is a shape whose words live in another small file
+    of the zip (`ppt/diagrams/data1.xml`), and the shape says which one: the
+    ids of the relationships are in the shape itself.
+    """
+    found: list[str] = []
+    element = getattr(shape, "_element", None)
+    if element is None:
+        return found
+    ids = element.findall(f".//{DIAGRAM_NS}relIds")
+    if not ids:
+        return found
+    relation = ids[0].get(f"{{{REL_NS}}}dm", "")
+    if not relation:
+        return found
+    try:
+        blob = part.rels[relation].target_part.blob
+        root = ElementTree.fromstring(blob)
+    except Exception:  # noqa: BLE001 - a diagram that cannot be read has no words
+        return found
+    for paragraph in root.iter(f"{DRAWING_NS}p"):
+        words = "".join(node.text or "" for node in paragraph.iter(f"{DRAWING_NS}t")).strip()
+        if words:
+            found.append(words)
+    return found
+
+
+def _shapes_of(shapes: Any, parts: list[str], figures: _Figures, title_id: Any = None, part: Any = None) -> None:
     """The words of the shapes of a slide, and of the groups inside them.
 
     A group is a shape of shapes: the words of the group are the words of
@@ -799,8 +931,12 @@ def _shapes_of(shapes: Any, parts: list[str], figures: _Figures, title_id: Any =
             continue
         if getattr(shape, "shapes", None) is not None:
             """The shape is a group of shapes: the words are in the group."""
-            _shapes_of(shape.shapes, parts, figures, title_id)
+            _shapes_of(shape.shapes, parts, figures, title_id, part)
             continue
+        if part is not None:
+            """The shape may be a diagram: its words are in another file."""
+            for words in _diagram_of(shape, part):
+                parts.append(f"- {words}")
         if getattr(shape, "has_table", False):
             parts.append(table.grid(_rows_of_table(shape.table)))
             continue
