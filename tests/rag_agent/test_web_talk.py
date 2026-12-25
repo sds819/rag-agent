@@ -69,7 +69,7 @@ class _Agent:
     that the second question knows the first.
     """
 
-    def __init__(self, retriever, chatter, talk=None):
+    def __init__(self, retriever, chatter, talk=None, compressor=None):
         self.retriever = retriever
         self.memory = talk if talk is not None else memory.Memory()
 
@@ -116,6 +116,7 @@ def answered(served, monkeypatch):
             embedder=lambda: SimpleNamespace(embed=lambda texts: (np.ones((len(texts), 8), dtype=np.float32), Usage())),
             reranker=lambda: None,
             chatter=lambda: SimpleNamespace(),
+            compressor=lambda: SimpleNamespace(),
         ),
     )
     monkeypatch.setattr(web, "RagAgent", _Agent)
@@ -224,8 +225,8 @@ def test_the_state_of_the_talk_is_shown_above_it(answered, monkeypatch):
     """The state is data: one line per entry, and the kind of it is written out."""
     _, address = answered
 
-    def _with_state(retriever, chatter, talk=None):
-        agent = _Agent(retriever, chatter, talk)
+    def _with_state(retriever, chatter, talk=None, compressor=None):
+        agent = _Agent(retriever, chatter, talk, compressor)
         agent.memory.state = [memory.Entry(memory.GOAL, "know the schema")]
         return agent
 

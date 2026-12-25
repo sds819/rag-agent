@@ -54,6 +54,7 @@ uv run mypy src          # M6 起加入
 | **M34** | 表里的图也是图 | §7.2 | M33 | ✅ xlsx 的图表跟工作表一起读，数字是文档的词；表里的图片走同一条路 |
 | **M35** | 多轮对话与压缩 | §4.4 | M8 | ✅ 对话有记忆；旧的轮次压成状态；关键约束压完还在 |
 | **M36** | 页面上的多轮：对话有记忆，记忆落盘 | §4.4 `DESIGN_PAGE.md` §10 | M35 | ✅ 页面上的对话接着说；对话落盘，进程关了还在 |
+| **M37** | 压缩有它自己的模型 | §4.4 | M35 | ✅ 压缩的模型可以自己钉；没钉还是写答案的那个 |
 
 **顺序上的硬约束**：
 
@@ -1642,7 +1643,7 @@ quarter"** … **Q4**: Tallest bar (highest revenue)"——图里的字（标题
 **套件**：设计 §13.2 的"压缩丢失"这一行不再是"还没做"——它真的跑：
 一场对话长到旧的轮次被折进状态，开头说过的约束压完还在下一问的提示词里。
 
-**下一步（还没做）**：压缩的模型和写答案的模型是同一个（`compress` 角色）。
+**下一步（还没做）**：压缩的模型和写答案的模型是同一个（M37 做了）。
 
 **状态：已完成**（2026-12-24，737 个测试通过）。落地产物：`src/rag_agent/memory.py`
 （新模块）、`src/rag_agent/agent.py`（`_compress()`、`_remember()`、`_room()`、
@@ -1689,7 +1690,7 @@ cookie 是会话、第二问看得见第一问、中栏是整场对话、状态�
 进程关了对话还在、两个浏览器两场对话。
 `tests/rag_agent/test_agent.py`：账里说的是被问的那一问。
 
-**下一步（还没做）**：压缩的模型和写答案的模型是同一个（`compress` 角色）；
+**下一步（还没做）**：压缩的模型和写答案的模型是同一个（M37 做了）；
 命令行的 `talk` 还是一场对话，不是一场会话（它没有会话 id）。
 
 **状态：已完成**（2026-12-25，752 个测试通过）。落地产物：`src/rag_agent/store.py`
@@ -1701,6 +1702,48 @@ cookie 是会话、第二问看得见第一问、中栏是整场对话、状态�
 `tests/rag_agent/test_web_talk.py`（新）、`tests/rag_agent/test_web.py`、
 `tests/rag_agent/test_agent.py`、`DESIGN.md` §4.4 与 §4、
 `DESIGN_PAGE.md` §10.3 与 §10.4。
+
+---
+
+## M37 · 压缩有它自己的模型
+
+**要什么**：M35 把多轮做在了**命令行**上，M36 把它做在了页面上；两处都还有
+同一件事没分开：**压缩对话的模型就是写答案的模型**。压缩是件活——它把旧的轮次
+折成状态，是另一种手艺，可以交给另一个模型（比如更小更便宜的）。
+用户要能自己钉一个。
+
+**怎么做**：
+
+1. **钉的是注册表里的条目**：`~/.rag-agent/settings.yaml` 的 `compress:` 键
+   （和 `judge:` 一个形状）。层里没有"压缩"这种模型，压缩的是**会说话**的模型，
+   所以它落在注册表里那些 `mode: chat` 的条目上。
+2. **没钉就是从前的样子**：写答案的模型顺手把对话压了，一分钱不多花。
+   压缩的角色不是新的开销，它是给愿意分开的人留的口子。
+3. **名字不在注册表里就直说**：不猜、不换成别的模型（`config set compress NAME`
+   先查注册表；钉过之后注册表变了，命令说"没有这个条目"）。
+4. **账里写着谁压的**：清单的 `history` 里多一个 `compressor`，
+   是压缩用的那个条目的名字。
+
+| 步 | 做什么 | 算做完 |
+| --- | --- | --- |
+| 37.1 `config.py` `compat.py` | 钉住压缩的模型 | 钉了用它，没钉用写答案的那个；名字不在注册表里被拒 |
+| 37.2 `agent.py` `cli.py` `web.py` | 压缩用它 | 命令行的对话与页面上的对话都走它；账里写着它的名字 |
+
+**验收**：`tests/rag_agent/test_compress.py`（新）：钉了就用它压、没钉就是
+写答案的模型压、压缩的名字在账里、注册表里没有的名字被拒、命令能钉能显示。
+
+**下一步（还没做）**：命令行的 `talk` 还是一场对话，不是一场会话（它没有会话 id）；
+图表的**画法**读不出来（柱子的高低、线的走势）。
+
+**状态：已完成**（2026-12-25，771 个测试通过）。落地产物：`src/rag_agent/config.py`
+（`compress` 键、`compress()` / `write_compress()`、`describe()`）、
+`src/rag_agent/compat.py`（`Models.compress`、`compressor()` / `compressor_name()`）、
+`src/rag_agent/agent.py`（`RagAgent(compressor=...)`、`_history()` 里的
+`compressor`）、`src/rag_agent/cli.py`（`config set compress`、
+`config show` 与 `models` 里的 compress 行、`talk` 用它）、
+`src/rag_agent/collection.py`、`src/rag_agent/web.py`、
+`src/rag_agent/words.py`（`compress` / `compress_set` / `the_compressor`）、
+`tests/rag_agent/test_compress.py`（新）、`DESIGN.md` §4.4。
 
 ---
 

@@ -45,6 +45,15 @@ agent: the agent does not judge, the measure does — and the measure asks for
 it, because it costs money.
 """
 
+COMPRESS = "compress"
+"""The key of the setting that says which model compresses the talk.
+
+The compression of a talk is a job of its own: the state of the talk is
+written by a model, and the model that writes the answer need not be it. The
+user pins one here, and the user wins; nobody pins one, and the model that
+writes the answer compresses the talk too.
+"""
+
 KNOBS = ("top_k", "top_n", "weights", "mmr_lambda")
 """The numbers of the search that the user may pin.
 
@@ -209,6 +218,20 @@ def write_judge(name: str) -> Path:
     return _write({JUDGE: name})
 
 
+def compress() -> str:
+    """The model the user pinned to compress the talk, or nothing.
+
+    Nothing means the model that writes the answer compresses the talk too:
+    that is the work it has always done, and it costs nothing extra.
+    """
+    return str(_written().get(COMPRESS) or "").strip()
+
+
+def write_compress(name: str) -> Path:
+    """The model that compresses the talk is written down. An empty name unpins it."""
+    return _write({COMPRESS: name})
+
+
 def numbers() -> dict[str, Any]:
     """The numbers of the search that the user pinned.
 
@@ -297,6 +320,7 @@ def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | 
     from_layer = sources(the_registry)
     pinned = collection()
     config_judge = judge()
+    pinned_compress = compress()
     pinned_numbers = numbers()
     base = dict(defaults or {})
     return {
@@ -306,6 +330,10 @@ def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | 
         "index": str(index_path()),
         "collection": {"name": pinned, "source": USER if pinned else NONE},
         "judge": {"name": config_judge, "source": USER if config_judge else NONE},
+        "compress": {
+            "name": pinned_compress or chosen.of("chat"),
+            "source": USER if pinned_compress else from_layer.get("chat", NONE),
+        },
         "roles": {role: {"name": chosen.of(role), "source": from_layer[role]} for role in ROLES},
         "candidates": {role: chosen.options(role) for role in ROLES},
         "knobs": {

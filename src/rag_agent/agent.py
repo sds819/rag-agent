@@ -93,6 +93,16 @@ class Answer:
         return [item for item in self.citations if not item.valid]
 
 
+def _name_of(model: Any) -> str:
+    """The name of a model, when it has one.
+
+    A model of the layer carries its name in its spec; a fake of a test does
+    not, and the name of nothing is nothing.
+    """
+    spec = getattr(model, "spec", None)
+    return str(getattr(spec, "name", "") or "")
+
+
 def _stamp(at: float) -> str:
     """The moment a piece was read, as a word.
 
@@ -266,9 +276,13 @@ class RagAgent:
         budget: context.Budget | None = None,
         limits: agentloop.Limits | None = None,
         talk: memory.Memory | None = None,
+        compressor: Any = None,
     ) -> None:
         self.retriever = retriever
         self.chatter = chatter
+        self.compressor = compressor if compressor is not None else chatter
+        """The model that compresses the talk. It is the writer of the answer
+        when nobody pinned another one: the compression is then the same work."""
         self.budget = budget or context.Budget()
         """The room of the context: what the pieces may take."""
         self.limits = limits or agentloop.Limits()
@@ -368,10 +382,14 @@ class RagAgent:
         The compression happens before the question is asked, so the state that
         comes out of it is in the question that follows. A model that does not
         answer changes nothing: the turns stay, and the reason is said.
+
+        The model that compresses is the one of the role of the compression: it
+        may be another one than the model that writes the answer, and when it
+        is, the name of it is in the account of the run.
         """
         if not self.memory.due():
             return
-        if self.memory.compress(self.chatter):
+        if self.memory.compress(self.compressor):
             self._spent = self.memory.last
             return
         self._reason = self.memory.reason
@@ -537,6 +555,7 @@ class RagAgent:
             "state": len(self.memory.state),
             "tokens": self.memory.tokens(),
             "compressed": self.memory.compressed,
+            "compressor": _name_of(self.compressor),
         }
 
     def _answer(

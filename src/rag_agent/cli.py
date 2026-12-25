@@ -168,6 +168,7 @@ def _models(embedding: str = "") -> Models:
         roles.chat,
         judge=config.judge(),
         vision=roles.vision,
+        compress=config.compress(),
     )
 
 
@@ -430,7 +431,20 @@ def _talk(args: Any, language: str) -> int:
     if retriever is None or models is None:
         store.close()
         return code
-    agent = RagAgent(retriever, models.chatter())
+    try:
+        chatter = models.chatter()
+    except MissingModelError:
+        print(words.text("no_model", language).format(role="chat"))
+        store.close()
+        return 2
+    try:
+        compressor = models.compressor()
+    except MissingModelError:
+        """The model that compresses the talk is pinned and it is not there."""
+        print(words.text("no_model", language).format(role="compress"))
+        store.close()
+        return 2
+    agent = RagAgent(retriever, chatter, compressor=compressor)
     try:
         for line in sys.stdin:
             question = line.strip()
@@ -540,6 +554,20 @@ def _models_command(language: str) -> int:
         print(f"             {words.text('the_family', language)}: {judge.spec.family}")
     if note:
         print(f"             {note}")
+    try:
+        compressor = models.compressor()
+    except MissingModelError as error:
+        """The model of the compression is pinned and it is not there."""
+        compressor, note = None, str(error)
+    else:
+        note = ""
+    name = compressor.spec.name if compressor is not None else ""
+    print(f"  {'compress':<10} {name or words.text('none', language)}")
+    if compressor is not None and name != models.chat:
+        """The compression is done by another model: the user should know it."""
+        print(f"             {words.text('the_compressor', language).format(family=compressor.spec.family)}")
+    if note:
+        print(f"             {note}")
     return 0
 
 
@@ -573,6 +601,10 @@ def _config_command(args: Any, language: str) -> int:
         print(f"  {role:<10} {name}  ({entry['source']})")
     judge = shown["judge"]
     print(f"  {words.text('judge', language):<10} {judge['name'] or words.text('none', language)}  ({judge['source']})")
+    compress = shown["compress"]
+    print(
+        f"  {words.text('compress', language):<10} {compress['name'] or words.text('none', language)}  ({compress['source']})"
+    )
     print(words.text("the_knobs", language))
     for name, entry in shown["knobs"].items():
         value = entry["value"]
@@ -613,6 +645,16 @@ def _config_set(args: Any, language: str) -> int:
             return 1
         written = config.write_judge(name)
         print(words.text("judge_set", language).format(name=name or words.text("none", language)))
+        print(f"  {written}")
+        return 0
+    if args.role == config.COMPRESS:
+        """The model that compresses the talk: one that is not there is said so."""
+        name = str(args.name or "").strip()
+        if name and name not in compat.registry():
+            print(words.text("no_such_model", language).format(name=name))
+            return 1
+        written = config.write_compress(name)
+        print(words.text("compress_set", language).format(name=name or words.text("none", language)))
         print(f"  {written}")
         return 0
     if args.role in config.KNOBS:

@@ -441,6 +441,7 @@ class Models:
         saved: Any = None,
         judge: str = "",
         vision: str = "",
+        compress: str = "",
     ) -> None:
         self.embedding = embedding
         self.rerank = rerank
@@ -449,6 +450,8 @@ class Models:
         """The entry of the model that sees a picture. Empty when nobody pinned one."""
         self.judge = judge
         """The entry the user pinned to judge the answers. Empty when nobody did."""
+        self.compress = compress
+        """The entry the user pinned to compress the talk. Empty when nobody did."""
         self.timeout = timeout
         self.batch = batch
         self.saved = saved if saved is not None else layer_settings()
@@ -466,6 +469,7 @@ class Models:
             "rerank": self.rerank,
             "chat": self.chat,
             "vision": self.vision,
+            "compress": self.compress,
         }.get(role, "")
 
     def spec(self, role: str) -> ModelSpec:
@@ -545,6 +549,30 @@ class Models:
     def chatter(self) -> Model:
         """The model that writes the answer."""
         return self.model("chat")
+
+    def compressor(self) -> Model:
+        """The model that compresses the talk of the questions.
+
+        The compression is a job of its own: the state of the talk is written
+        by a model, and the model that writes the answer need not be it. The
+        user pins it with `config set compress NAME`, and the user wins; a
+        name that the registry does not have is said so, and not guessed.
+        """
+        if not self.compress:
+            """Nobody pinned one: the model that writes the answer does the work."""
+            return self.chatter()
+        if self.compress not in self.registry:
+            """The name the user pinned is not an entry of the registry."""
+            raise MissingModelError(f"the entry {self.compress} is not in the registry of the layer")
+        return self.model_named(self.compress, "chat")
+
+    def compressor_name(self) -> str:
+        """The name of the entry that compresses the talk.
+
+        It is the name of the writer when nobody pinned another one: the
+        compression is then the work of the model that writes the answer.
+        """
+        return self.compress or self.chat
 
     def vision_model(self) -> Model | None:
         """The model that sees a picture, if there is one.

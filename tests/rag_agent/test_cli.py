@@ -63,6 +63,10 @@ class FakeModels:
     def chatter(self) -> FakeChatter:
         return FakeChatter()
 
+    def compressor(self) -> FakeChatter:
+        """The model that compresses the talk: the fake has one model."""
+        return self.chatter()
+
     def vision_model(self) -> None:
         """The model that sees a picture: the fake of the command has none."""
         return

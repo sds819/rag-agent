@@ -504,6 +504,18 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the judge is now {name}",
         "zh": "裁判现在是 {name}",
     },
+    "compress": {
+        "en": "compress",
+        "zh": "压缩",
+    },
+    "compress_set": {
+        "en": "the model that compresses the talk is now {name}",
+        "zh": "压缩对话的模型现在是 {name}",
+    },
+    "the_compressor": {
+        "en": "the compression is done by another model than the one that writes the answer (the family {family})",
+        "zh": "压缩由另一个模型完成，不是写回答的那个（家族 {family}）",
+    },
     "judge_failures": {
         "en": "the judge did not answer {count} questions: their faithfulness is unknown",
         "zh": "裁判有 {count} 道题没有回答：这些题的忠实度是未知",

@@ -465,7 +465,11 @@ class Handler(BaseHTTPRequestHandler):
             retriever = Retriever(store, embedder, models.reranker(), **self._tuning())
             talk = memory.from_json(store.talk(self.session()))
             """The talk of the session: the turns that came before, and the state they left."""
-            agent = RagAgent(retriever, models.chatter(), talk=talk)
+            try:
+                agent = RagAgent(retriever, models.chatter(), talk=talk, compressor=models.compressor())
+            except MissingModelError:
+                """The model of the compression is pinned and it is not there."""
+                return self._empty(words.text("no_model", self.language).format(role="compress")), ""
             before = before or (talk.turns[-1].question if talk.turns else "")
             """The question before is the last turn of the talk: the page asks after itself."""
             try:

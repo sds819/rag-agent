@@ -167,10 +167,14 @@ def test_the_page_asks_in_the_space_of_its_collection(tmp_path, monkeypatch):
         def chatter(self):
             return _Fake()
 
+        def compressor(self):
+            """The model that compresses the talk: the fake has one model."""
+            return _Fake()
+
     class _Agent:
         """An agent that only remembers the embedder it was given."""
 
-        def __init__(self, retriever, chatter, talk=None):
+        def __init__(self, retriever, chatter, talk=None, compressor=None):
             wanted.append(retriever.embedder)
             self.memory = talk
 

@@ -45,8 +45,9 @@ def entry_of_embedding(db: str, name: str) -> str:
 def models_of(db: str, name: str, fallback: str = "") -> Models:
     """The models of a collection: the one that made its vectors, and the rest.
 
-    The rerank and the chat models are the ones of the roles: only the
-    embedding model belongs to the collection, because only it makes vectors.
+    The rerank, the chat and the compression models are the ones of the roles:
+    only the embedding model belongs to the collection, because only it makes
+    vectors.
 
     The fallback is the model named on the command line: it is used when the
     collection is new and has no model yet — that is how a new collection is
@@ -54,4 +55,9 @@ def models_of(db: str, name: str, fallback: str = "") -> Models:
     """
     roles = config.roles(compat.registry())
     entry = entry_of_embedding(db, name)
-    return Models(entry or fallback or roles.embedding, roles.rerank, roles.chat)
+    return Models(
+        entry or fallback or roles.embedding,
+        roles.rerank,
+        roles.chat,
+        compress=config.compress(),
+    )
