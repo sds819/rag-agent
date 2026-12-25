@@ -116,6 +116,161 @@ def _listed(paragraph: Any) -> bool:
 
 
 @dataclass
+class _Counting:
+    """The counting of the lists of a document: what every list has said.
+
+    The lists of a document are counted by a part of the file of their own
+    (`word/numbering.xml`): every list says where it starts, how it writes
+    its numbers and what it puts around them. The paragraph says which list
+    it belongs to and at which level of it.
+    """
+
+    numbering: dict[str, dict[int, tuple[int, str, str]]]
+    """The lists of the document: for every list and every level, the first
+    number, the way the number is written and the pattern around it."""
+
+    counters: dict[str, dict[int, int]] = field(default_factory=dict)
+    """The numbers the lists have said so far."""
+
+
+def _numbering_of(path: Path) -> dict[str, dict[int, tuple[int, str, str]]]:
+    """The numbering of the lists of a word document: how every list counts."""
+    found: dict[str, dict[int, tuple[int, str, str]]] = {}
+    try:
+        with zipfile.ZipFile(path) as room:
+            if "word/numbering.xml" not in room.namelist():
+                return found
+            root = ElementTree.fromstring(room.read("word/numbering.xml"))
+    except Exception:  # noqa: BLE001 - a document without lists has no numbering
+        return found
+    abstract: dict[str, dict[int, tuple[int, str, str]]] = {}
+    for definition in root.iter(f"{WORD_NS}abstractNum"):
+        identifier = str(definition.get(f"{WORD_NS}abstractNumId") or "")
+        levels: dict[int, tuple[int, str, str]] = {}
+        for level in definition.iter(f"{WORD_NS}lvl"):
+            index = int(level.get(f"{WORD_NS}ilvl") or 0)
+            start, kind, pattern = 1, "decimal", ""
+            for child in level:
+                name = str(child.tag).rsplit("}", 1)[-1]
+                if name == "start":
+                    start = int(child.get(f"{WORD_NS}val") or 1)
+                elif name == "numFmt":
+                    kind = str(child.get(f"{WORD_NS}val") or "decimal")
+                elif name == "lvlText":
+                    pattern = str(child.get(f"{WORD_NS}val") or "")
+            levels[index] = (start, kind, pattern)
+        abstract[identifier] = levels
+    for number in root.iter(f"{WORD_NS}num"):
+        identifier = str(number.get(f"{WORD_NS}numId") or "")
+        target = ""
+        for child in number:
+            if str(child.tag).rsplit("}", 1)[-1] == "abstractNumId":
+                target = str(child.get(f"{WORD_NS}val") or "")
+        if target in abstract:
+            found[identifier] = abstract[target]
+    return found
+
+
+def _num_pr_of(paragraph: Any) -> Any:
+    """The numbering of a paragraph: its own, or the one of its style.
+
+    A paragraph of a list may say which list it belongs to, and a paragraph
+    that takes the numbering from its style says nothing at all.
+    """
+    properties = getattr(paragraph._p, "pPr", None)
+    if properties is not None and properties.numPr is not None:
+        return properties.numPr
+    try:
+        properties = getattr(paragraph.style.element, "pPr", None)
+    except Exception:  # noqa: BLE001 - a paragraph without a style has no numbering
+        return None
+    if properties is not None and properties.numPr is not None:
+        return properties.numPr
+    return None
+
+
+def _roman_of(number: int) -> str:
+    """The number of a list that counts in roman numbers."""
+    if number < 1:
+        return str(number)
+    parts: tuple[tuple[int, str], ...] = (
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    )
+    words = ""
+    for value, letters in parts:
+        while number >= value:
+            words += letters
+            number -= value
+    return words
+
+
+def _counted_of(counting: _Counting, paragraph: Any) -> str:
+    """The number of a paragraph of a list: the way the list counts.
+
+    The number is counted as the document counts it: the list says where it
+    starts, and the lists below a list start over when the list above them
+    does.
+    """
+    numbering = _num_pr_of(paragraph)
+    if numbering is None:
+        return ""
+    try:
+        identifier = str(numbering.numId.val)
+    except Exception:  # noqa: BLE001 - a paragraph without a list has no number
+        return ""
+    level = 0
+    try:
+        level = int(numbering.ilvl.val or 0)
+    except Exception:
+        level = 0
+    levels = counting.numbering.get(identifier)
+    if not levels or level not in levels:
+        return ""
+    start, kind, pattern = levels[level]
+    if kind == "bullet":
+        """A bullet is a mark and not a number: the list says it itself."""
+        return ""
+    counters = counting.counters.setdefault(identifier, {})
+    for deeper in [key for key in counters if key > level]:
+        """The lists below start over when the list above them does."""
+        counters.pop(deeper)
+    counters[level] = counters.get(level, start - 1) + 1
+    if not pattern:
+        return ""
+    words = pattern
+    for depth in sorted(counters):
+        count = counters[depth]
+        way = levels.get(depth, (1, "decimal", ""))[1]
+        words = words.replace(f"%{depth + 1}", _written_of(count, way))
+    return words.strip()
+
+
+def _written_of(count: int, kind: str) -> str:
+    """The number of a list, as the list writes it."""
+    if kind == "lowerLetter":
+        return chr(ord("a") + (count - 1) % 26)
+    if kind == "upperLetter":
+        return chr(ord("A") + (count - 1) % 26)
+    if kind == "lowerRoman":
+        return _roman_of(count).lower()
+    if kind == "upperRoman":
+        return _roman_of(count)
+    return str(count)
+
+
+@dataclass
 class _Thing:
     """A thing of a paragraph that has no words: a chart, or a picture."""
 
@@ -346,7 +501,7 @@ def _formulas_of(element: Any) -> list[str]:
     return found
 
 
-def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
+def _paragraph(paragraph: Any, part: Any, figures: _Figures, counting: _Counting) -> list[str]:
     """One paragraph of a word document, as the words of a markdown file.
 
     A picture that the model that sees read becomes a block of its own: what
@@ -374,7 +529,8 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
     if text and level:
         text = f"{'#' * min(level, 6)} {text}"
     elif text and _listed(paragraph):
-        text = f"- {text}"
+        number = _counted_of(counting, paragraph)
+        text = f"{number} {text}" if number else f"- {text}"
     if marks:
         text = f"{text} {' '.join(marks)}".strip()
     parts = [text] if text else []
@@ -543,10 +699,11 @@ def _docx(path: Path, figures: _Figures) -> str:
     except Exception as error:
         raise OfficeError(f"'{path.name}' is not a readable docx: {error}") from error
     parts: list[str] = []
+    counting = _Counting(_numbering_of(path))
     try:
         for child in word.element.body.iterchildren():
             if child.tag == WORD_NS + "p":
-                parts.extend(_paragraph(Paragraph(child, word), word.part, figures))
+                parts.extend(_paragraph(Paragraph(child, word), word.part, figures, counting))
             elif child.tag == WORD_NS + "tbl":
                 parts.append(table.grid(_rows_of_table(Table(child, word))))
     except Exception as error:

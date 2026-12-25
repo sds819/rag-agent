@@ -22,6 +22,7 @@ from .documents import (
     word_with_formula,
     word_with_merged_table,
     word_with_nested_table,
+    word_with_numbered_list,
     word_with_text_box,
 )
 from .fakes import FakeVision
@@ -971,3 +972,15 @@ def test_the_words_of_a_diagram_are_read(tmp_path):
     text = loader.read(path).text
 
     assert "The words of the diagram." in text
+
+
+@office_readers
+def test_the_numbers_of_a_list_are_read(tmp_path):
+    """The numbers of a list are words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_numbered_list(["The first item.", "The second item."]))
+
+    text = loader.read(path).text
+
+    assert "1. The first item." in text
+    assert "2. The second item." in text

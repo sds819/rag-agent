@@ -564,3 +564,19 @@ def slides_with_diagram(words: str) -> bytes:
             target.writestr(item, body)
         target.writestr("ppt/diagrams/data1.xml", data.encode())
     return out.getvalue()
+
+
+def word_with_numbered_list(items: list[str]) -> bytes:
+    """A word document with a numbered list in it.
+
+    The list counts in its own way (the numbering is a part of the file of
+    its own) and the paragraph says which list it belongs to.
+    """
+    import docx
+
+    document = docx.Document()
+    for item in items:
+        document.add_paragraph(item, style="List Number")
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()
