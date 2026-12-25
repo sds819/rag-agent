@@ -17,6 +17,7 @@ from tests.rag_agent.fakes import FakeChatter, FakeEmbedder, FakeReranker, FakeV
 from tests.rag_agent.programs import on_the_path, program, table
 
 GOLDEN = Path(__file__).resolve().parents[2] / "eval" / "golden.yaml"
+CORPUS = Path(__file__).resolve().parents[2] / "eval" / "corpus"
 """The golden set of the repository: the questions the agent is measured on."""
 
 REGISTRY = {
@@ -898,3 +899,45 @@ def test_a_talk_without_a_session_is_not_written_down(tmp_path, monkeypatch, cap
         assert store.talk("") == ""
     finally:
         store.close()
+
+
+def test_two_runs_that_share_the_work_do_not_embed_the_corpus_twice(tmp_path, monkeypatch):
+    """The cache of the embeddings is in the folder of the work: the second run reuses it."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    embedder = FakeEmbedder()
+    models = FakeModels()
+    monkeypatch.setattr(models, "embedder", lambda: embedder)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": models)
+    chosen = evaluate.load_golden(GOLDEN)[:1]
+    args = SimpleNamespace(corpus=str(CORPUS), top_n=0, top_k=0, weights="", mmr_lambda=None)
+    work = str(tmp_path / "work")
+    Path(work).mkdir()
+
+    cli._run_golden(args, chosen, "A_EMBED", "en", None, work)
+    first = sum(len(call) for call in embedder.calls)
+    cli._run_golden(args, chosen, "A_EMBED", "en", None, work)
+    again = sum(len(call) for call in embedder.calls)
+
+    # Only the questions are embedded again: the corpus is in the cache.
+    assert first > len(chosen)
+    assert again - first == len(chosen)
+
+
+def test_two_runs_that_do_not_share_the_work_embed_the_corpus_again(tmp_path, monkeypatch):
+    """A run of its own pays for its own vectors: the folder is its own."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    embedder = FakeEmbedder()
+    models = FakeModels()
+    monkeypatch.setattr(models, "embedder", lambda: embedder)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": models)
+    chosen = evaluate.load_golden(GOLDEN)[:1]
+    args = SimpleNamespace(corpus=str(CORPUS), top_n=0, top_k=0, weights="", mmr_lambda=None)
+
+    cli._run_golden(args, chosen, "A_EMBED", "en", None)
+    first = sum(len(call) for call in embedder.calls)
+    cli._run_golden(args, chosen, "A_EMBED", "en", None)
+    again = sum(len(call) for call in embedder.calls)
+
+    assert again == first * 2

@@ -930,17 +930,36 @@ def _judge_for(args: Any, language: str) -> Any:
     return judge
 
 
+def _eval_collection(embedding: str) -> str:
+    """The collection of a run of the golden set.
+
+    Every run has a collection of its own: the vectors of two models are not
+    comparable, and a table of two models is worse than two tables. The
+    folder of the runs may be one: the cache of the embeddings is in the
+    file of the index, and a text that a model has embedded is not embedded
+    by it again.
+    """
+    name = str(embedding or "").strip()
+    return f"{EVAL_COLLECTION}-{name}" if name else EVAL_COLLECTION
+
+
 def _run_golden(
     args: Any,
     chosen: list[evaluate.Golden],
     embedding: str = "",
     language: str = "en",
     judge: Any = None,
+    work: str = "",
 ) -> tuple[evaluate.Scores, list[evaluate.Item]]:
     """The golden set is asked with one model of the registry.
 
     The corpus of the questions is indexed in a file of its own: the index of
     the user is never touched by a measurement.
+
+    The work is a folder of its own, and two runs may share it: the cache of
+    the embeddings is in that folder, so the second run with the same model
+    does not pay for the vectors of the corpus again. Two models that are
+    two exits of one model are the same model, and they share the cache.
     """
     models = _models(embedding)
     try:
@@ -952,8 +971,9 @@ def _run_golden(
     if not files:
         print(words.text("the_golden_is_empty", language))
         return evaluate.Scores(), []
-    with tempfile.TemporaryDirectory() as work:
-        store = Store(Path(work) / "eval.db", EVAL_COLLECTION)
+    with contextlib.ExitStack() as stack:
+        folder = work or stack.enter_context(tempfile.TemporaryDirectory())
+        store = Store(Path(folder) / "eval.db", _eval_collection(embedding))
         indexer = index.Indexer(store, embedder, models.spec("embedding").model, CHUNKER)
         indexer.add_paths(files)
         retriever = Retriever(store, embedder, models.reranker(), **_tuning(args))
@@ -1030,6 +1050,12 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
     The blue-green needs the numbers of both sides before the switch: the new
     model may be better on the recall and worse on the answer, and only the
     two tables say which. It costs twice: two runs are two runs.
+
+    The two runs share the folder of the work: the cache of the embeddings is
+    in it, so the second run does not pay for the vectors of the corpus again
+    when the two models are two exits of one model. The vectors of two models
+    that are not the same model stay apart: every run has a collection of its
+    own.
     """
     runs: list[tuple[str, evaluate.Scores]] = []
     registry = compat.registry()
@@ -1038,17 +1064,19 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
             """A model of the registry that is not there is said so."""
             print(words.text("no_such_model", language).format(name=name))
             return 1
-        try:
-            scores, items = _run_golden(args, chosen, name, language, judge)
-        except ModelFailure as error:
-            print(words.text("model_failed", language).format(what=str(error)))
-            return 6
-        if not items:
-            return 1
-        print(words.text("the_run_is_over", language).format(count=len(items)))
-        print(f"{name}")
-        print(evaluate.table(scores))
-        runs.append((name, scores))
+    with tempfile.TemporaryDirectory() as work:
+        for name in names:
+            try:
+                scores, items = _run_golden(args, chosen, name, language, judge, work)
+            except ModelFailure as error:
+                print(words.text("model_failed", language).format(what=str(error)))
+                return 6
+            if not items:
+                return 1
+            print(words.text("the_run_is_over", language).format(count=len(items)))
+            print(f"{name}")
+            print(evaluate.table(scores))
+            runs.append((name, scores))
     print(words.text("the_comparison", language))
     print(evaluate.comparison_table(runs))
     return 0
