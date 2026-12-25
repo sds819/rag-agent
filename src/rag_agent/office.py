@@ -333,6 +333,22 @@ def _paragraph(paragraph: Any, part: Any, figures: _Figures) -> list[str]:
     return parts
 
 
+def _words_of_cell(cell: Any) -> str:
+    """The words of a cell of a table, and of the tables inside it.
+
+    A table inside a cell holds words: they are words of the cell that holds
+    it, and a reader that looks only at the paragraphs of the cell loses
+    them. The rows of the table inside are read with the cell, row by row.
+    """
+    words = str(cell.text or "").strip()
+    for nested in getattr(cell, "tables", []):
+        for row in _rows_of_table(nested):
+            line = ", ".join(part for part in row if part)
+            if line:
+                words = f"{words} {line}".strip()
+    return words
+
+
 def _rows_of_table(table_object: Any) -> list[list[str]]:
     """The rows of cells of a table, as they are.
 
@@ -349,7 +365,7 @@ def _rows_of_table(table_object: Any) -> list[list[str]]:
                 """The cell is the one of the column before: it is written already."""
                 continue
             seen.append(cell)
-            cells.append(table.cell(str(cell.text or "")))
+            cells.append(table.cell(_words_of_cell(cell)))
         rows.append(cells)
     return rows
 
@@ -757,30 +773,43 @@ def _pptx(path: Path, figures: _Figures) -> str:
             heading = f"slide {number}"
         parts.append(f"## {heading}")
         title_id = title.shape_id if title is not None else None
-        for shape in slide.shapes:
-            if title_id is not None and shape.shape_id == title_id:
-                continue
-            if getattr(shape, "has_table", False):
-                parts.append(table.grid(_rows_of_table(shape.table)))
-                continue
-            if getattr(shape, "has_chart", False):
-                words = _chart_words(_Thing(CHART, chart=_chart_of(shape)))
-                parts.append(f"- {words}" if words != CHART else f"- {CHART}")
-                continue
-            if _is_picture(shape):
-                picture, mime = _picture_of(shape)
-                parts.append(f"- {figures.say(_Thing(IMAGE, picture, mime))}")
-                continue
-            if not getattr(shape, "has_text_frame", False):
-                continue
-            for paragraph in shape.text_frame.paragraphs:
-                text = "".join(run.text for run in paragraph.runs).strip()
-                if text:
-                    parts.append(f"- {text}")
+        _shapes_of(slide.shapes, parts, figures, title_id)
         notes = _notes(slide)
         if notes:
             parts.append(f"### notes\n\n{notes}")
     return "\n\n".join(part for part in parts if part)
+
+
+def _shapes_of(shapes: Any, parts: list[str], figures: _Figures, title_id: Any = None) -> None:
+    """The words of the shapes of a slide, and of the groups inside them.
+
+    A group is a shape of shapes: the words of the group are the words of
+    the shapes in it, and a reader that stops at the group loses them.
+    """
+    for shape in shapes:
+        if title_id is not None and shape.shape_id == title_id:
+            continue
+        if getattr(shape, "shapes", None) is not None:
+            """The shape is a group of shapes: the words are in the group."""
+            _shapes_of(shape.shapes, parts, figures, title_id)
+            continue
+        if getattr(shape, "has_table", False):
+            parts.append(table.grid(_rows_of_table(shape.table)))
+            continue
+        if getattr(shape, "has_chart", False):
+            words = _chart_words(_Thing(CHART, chart=_chart_of(shape)))
+            parts.append(f"- {words}" if words != CHART else f"- {CHART}")
+            continue
+        if _is_picture(shape):
+            picture, mime = _picture_of(shape)
+            parts.append(f"- {figures.say(_Thing(IMAGE, picture, mime))}")
+            continue
+        if not getattr(shape, "has_text_frame", False):
+            continue
+        for paragraph in shape.text_frame.paragraphs:
+            text = "".join(run.text for run in paragraph.runs).strip()
+            if text:
+                parts.append(f"- {text}")
 
 
 def _chart_of(shape: Any) -> bytes:

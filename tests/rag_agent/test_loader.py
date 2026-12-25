@@ -17,6 +17,7 @@ from .documents import (
     word_with_around,
     word_with_chart,
     word_with_merged_table,
+    word_with_nested_table,
     word_with_text_box,
 )
 from .fakes import FakeVision
@@ -884,3 +885,36 @@ def test_an_old_sheet_without_the_office_is_read_by_the_reader_of_it(tmp_path, m
 
     assert "## Data" in text
     assert "| a | b |" in text
+
+
+@office_readers
+def test_the_words_of_a_group_of_shapes_are_read(tmp_path):
+    """A group of shapes is shapes: the words of it are the words of the slide."""
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    show = Presentation()
+    slide = show.slides.add_slide(show.slide_layouts[5])
+    slide.shapes.title.text = "The title"
+    group = slide.shapes.add_group_shape()
+    inside = group.shapes.add_textbox(Inches(1), Inches(1), Inches(2), Inches(1))
+    inside.text_frame.text = "The words of the group."
+    path = tmp_path / "a.pptx"
+    show.save(str(path))
+
+    text = loader.read(path).text
+
+    assert "The words of the group." in text
+
+
+@office_readers
+def test_the_words_of_a_table_in_a_cell_are_read(tmp_path):
+    """A table in a cell holds words, and they are the words of the document."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_nested_table("The inner cell."))
+
+    text = loader.read(path).text
+
+    assert "The outer cell." in text
+    assert "The inner cell." in text
+    assert "The other inner cell." in text

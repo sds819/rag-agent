@@ -370,3 +370,23 @@ def sheet_with_formula(formula: str, value: str) -> bytes:
                 data = data.decode("utf-8").replace("<v></v>", f"<v>{value}</v>").encode("utf-8")
             target.writestr(item, data)
     return out.getvalue()
+
+
+def word_with_nested_table(inside: str) -> bytes:
+    """A word document with a table inside a cell of a table.
+
+    The words of the table inside are words of the cell that holds it, and a
+    reader that looks only at the paragraphs of the cell loses them.
+    """
+    import docx
+
+    document = docx.Document()
+    table = document.add_table(rows=1, cols=1)
+    cell = table.cell(0, 0)
+    cell.text = "The outer cell."
+    nested = cell.add_table(rows=1, cols=2)
+    nested.cell(0, 0).text = inside
+    nested.cell(0, 1).text = "The other inner cell."
+    room = io.BytesIO()
+    document.save(room)
+    return room.getvalue()
