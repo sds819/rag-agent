@@ -846,6 +846,31 @@ def pdf_with_field(name: str, value: str) -> bytes:
     return _assemble(objects)
 
 
+def pdf_with_button(name: str, state: str) -> bytes:
+    """A pdf with a box on its page, and the state of the box.
+
+    A box holds a state, not a word: the state of a box that nobody ticked
+    is a word of nobody.
+    """
+    objects: list[bytes] = [
+        b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> /Annots [6 0 R] >>",
+    ]
+    stream = b"BT /F1 12 Tf 20 100 Td (The words of the page.) Tj ET"
+    objects.append(b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"\nendstream")
+    objects.append(b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+    objects.append(
+        b"<< /Type /Annot /Subtype /Widget /FT /Btn /T ("
+        + name.encode()
+        + b") /V /"
+        + state.encode()
+        + b" /Rect [20 40 40 60] >>"
+    )
+    return _assemble(objects)
+
+
 def pdf_with_attachment(name: str, blob: bytes) -> bytes:
     """A pdf with a file attached to it.
 

@@ -1636,12 +1636,19 @@ def _fields_of(reader: Any, text: str) -> list[str]:
 
 
 def _words_of_field(field: Any, text: str) -> list[str]:
-    """The words of one field: its name, and what was written in it."""
+    """The words of one field: its name, and what was written in it.
+
+    A button is not a word: its value is the state of the box, and the state
+    of a box that nobody ticked is a word of nobody. A choice is a word: the
+    person chose one of the names of it.
+    """
     found: list[str] = []
     kids = field.get("/Kids")
     if kids:
         for kid in kids:
             found.extend(_words_of_field(kid.get_object(), text))
+    if str(field.get("/FT", "")) == "/Btn":
+        return found
     value = field.get("/V")
     if value is None:
         return found
@@ -1658,7 +1665,11 @@ def _value_of(value: Any) -> str:
     """The words of a value of a field: the lines of it, one after the other."""
     if isinstance(value, list):
         return " ".join(str(part).strip() for part in value if str(part).strip())
-    return str(value).strip()
+    text = str(value).strip()
+    if text.startswith("/"):
+        """A name of the file is a word without its slash."""
+        return text[1:]
+    return text
 
 
 def _said_already(words: str, text: str) -> bool:

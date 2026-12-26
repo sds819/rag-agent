@@ -17,6 +17,7 @@ from .documents import (
     pdf_bytes,
     pdf_placed,
     pdf_with_attachment,
+    pdf_with_button,
     pdf_with_characters,
     pdf_with_field,
     pdf_with_note,
@@ -661,3 +662,18 @@ def test_the_value_of_a_field_the_page_already_says_is_not_said_twice(tmp_path):
     text = loader.read(path).text
 
     assert text.count("The words of the page.") == 1
+
+
+def test_the_state_of_a_box_is_not_a_word(tmp_path):
+    """A button is not a word: nobody wrote "off" in it.
+
+    The state of a box that nobody ticked is a word of nobody, and a form
+    full of boxes would fill the index with it.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_with_button("the name of the box", "Off"))
+
+    text = loader.read(path).text
+
+    assert "Off" not in text
+    assert "the name of the box" not in text
