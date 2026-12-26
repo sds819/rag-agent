@@ -256,7 +256,8 @@ the office, and the two columns of a page.
 - **The value of a form is a word of the document.** The page shows the
   picture of a field, and that picture is drawn by the program that opens the
   pdf; the value itself stands in the file of the form. It is read now, and a
-  value the page already says is not said twice.
+  value the page already says is not said twice. The state of a box is not a
+  word: nobody wrote "off" in it.
 - **A code that is not a letter is not a word.** A font of characters says
   which of its characters is drawn, and nothing more. When it does not say
   what those characters are, the codes are not words: they are left out, and
