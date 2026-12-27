@@ -263,6 +263,21 @@ the office, and the two columns of a page.
   what those characters are, the codes are not words: they are left out, and
   the document says how many words are missing. Wrong words are worse than
   missing ones.
+- **The name of a file is read in the language it was sent.** A browser sends
+  the name of a file in UTF-8, and the standard library reads a header as
+  ASCII: the letters of another language come back as escapes, and the safe
+  name of the file is left with no letters at all. The name of a document in
+  Chinese was saved as `.pdf` — a name with no kind, a document that could
+  not be read. The name is now read as it was sent, and the parse button
+  reads the document.
+- **The kind of a file is the kind its name says.** `.pdf` is a pdf, and not a
+  file without a kind: the standard library calls it a hidden file, the user
+  calls it a pdf. The kind is what is after the last dot of the name, and
+  the safe name keeps the dot that says it.
+- **A document that was brought is found by the name it has.** The page looks
+  for the name it carries in its links on the disk first: the documents that
+  were brought before the agent learned to keep the names of the user are
+  still there, under the name they were given.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.

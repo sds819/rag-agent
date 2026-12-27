@@ -4,7 +4,7 @@
 做什么、改哪些文件、**怎么算做完**、依赖谁、可能坏在哪。
 
 - 起点：0.1.0（`6dc85fa`，61 个测试通过）
-- 现在：0.17.0（899 个测试通过）——M4–M57 全部落地
+- 现在：0.17.0（909 个测试通过）——M4–M58 全部落地
 - 每一步都必须过的门（一条都不能少）：
 
 ```bash
@@ -75,6 +75,7 @@ uv run mypy src          # M6 起加入
 | **M55** | 文档里带的文件也是文档的一部分：嵌入的 pdf、word 与表里带的文件 | §7.2 §16 | M54 | ✅ 幻灯片里嵌的 pdf、word 文档与表里带的 pdf 都读得到；读不出来的嵌入文件被说出来 |
 | **M56** | pdf 带的文件也是文件：pdf 的附件 | §7.2 §16 | M55 | ✅ 是 pdf 的附件用 pdf 的读法读；不是 pdf 的附件被说出来 |
 | **M57** | pdf 的另外一些词，和不是词的码：批注、表单的值、读不出来的字体 | §7.2 §16 | M56 | ✅ 批注与表单的值读得到；字体的字符读不出来时那些码不当作词 |
+| **M58** | 文件名是文件的一部分：语言与种类 | §7.2 | M38 | ✅ 中文名的文件按送来的样子读；`.pdf` 是 pdf；带中文名的文档在页面上读得到 |
 
 **顺序上的硬约束**：
 
@@ -2450,6 +2451,53 @@ sha256 相同），通知也没多。
 「words not read: 413」；**别的九个文档逐个文件 sha256 相同**。
 论文的怪字符从 1547 个变成 **0** 个，干净的字一个没少。`eval --suites` 全过，
 `eval --rescore --check` 与改之前一样（all/recall 1.000，mrr 0.968）。
+
+---
+
+## M58 · 文件名是文件的一部分：语言与种类
+
+**为什么**：这一轮问的是「documents 的解析按钮出错」。量出来的是**一处**，量出来
+的方式是**真的用浏览器按那个按钮**（Chrome headless + 一个真的 multipart 体）：
+
+1. **名字的语言丢了**——浏览器用 UTF-8 送文件名，标准库把头当 ASCII 读
+   （`email.policy.compat32`），别的语言的字母变成转义（`\udcc3\udca9…`），
+   再被 `clean_name()` 变成 `-`，最后剩下**一个没有字母的名字**。
+   中文名的 pdf 被存成 **`.pdf`**——**没有种类的名字**，于是
+   `Path(".pdf").suffix` 是空的，页面说「the kind 'none' is not known」。
+   **解析按钮按下去，读不出一份文档。**
+2. **种类也会丢**——`.pdf` 在标准库眼里是「隐藏文件，没有后缀」，在用户眼里是
+   一份 pdf。名字丢了种类，文档就读不了。
+
+**怎么做**：
+
+- `upload._multipart()` 用 `email.policy.default` 读头（它按写下来的样子读头），
+  读不动的时候退回旧的策略（旧的宽容度留着）。
+- `upload._name_of()` 把转义还原成字母（名字不是它读出来的样子，就是没读出来）。
+- `upload.clean_name()` **不拿掉开头的点**：那个点说的是种类。名字全是点的时候
+  它不是名字（`..` 不是文件）。
+- `loader.suffix_of()`：**种类是最后一个点之后的东西**，哪怕那个点在开头。
+  `reader_of()`、`_office()`、`_csv()` 和那句报错都用它。
+- `office._legacy()` 收下调用方读好的后缀（**种类不读两遍**）。
+- `web._where()`：先按**磁盘上的名字**找（`?document=名字`），再按安全名找。
+
+**验收**：`tests/rag_agent/test_upload.py`（新文件：名字按送来的语言读；只有种类
+的名字保住那个种类；全是点的名字不是名字）、`tests/rag_agent/test_loader.py`
+（`.pdf` 是 pdf；没有种类的名字没有种类）、`tests/rag_agent/test_web_documents.py`
+（中文名的文件被读出来；带中文名的文档能再打开）。**五个新测试都先红过**
+（改之前：名字是 `������������.pdf`，`.pdf` 的种类是空的，页面说
+「the kind 'none' is not known」）。
+
+**状态：已完成**（2026-12-27，909 个测试通过）。落地产物：`src/rag_agent/upload.py`
+（`_name_of()`、`_multipart()`、`clean_name()`）、`src/rag_agent/loader.py`
+（`suffix_of()`）、`src/rag_agent/office.py`（`_legacy()`）、
+`src/rag_agent/web.py`（`_where()`）、`tests/rag_agent/test_upload.py`、
+`DESIGN.md` §7.2。
+
+**校准**：用真的 Chrome 按那个按钮——中文名的 pdf（arXiv 那篇论文）现在读得出
+「ReAct」这些词，改之前是「the agent cannot read '.pdf'」。语料的十个文档
+**逐个文件 sha256 相同**（这一轮只碰名字，不碰词）。`eval --suites` 全过，
+`eval --rescore --check` 与改之前一样。
+
 
 ---
 
