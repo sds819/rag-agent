@@ -3780,7 +3780,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "openpyxl", marker = "extra == 'office'" },
     { name = "pymupdf", marker = "extra == 'scan'" },
-    { name = "pypdf", extras = ["image"], marker = "extra == 'pdf'" },
+    { name = "pypdf", extras = ["image"], marker = "extra == 'pdf'", specifier = ">=7.4,<8" },
     { name = "python-docx", marker = "extra == 'office'" },
     { name = "python-pptx", marker = "extra == 'office'" },
     { name = "pyyaml" },

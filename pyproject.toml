@@ -42,7 +42,10 @@ pdf = [
     # The reader of a pdf: the one kind of file that is not always there.
     # The extra of pypdf brings the reader of the pictures: the model that
     # sees needs them, and a figure without them is only a mark.
-    "pypdf[image]",
+    # The version of pypdf matters: the words of a page are not the same
+    # words under 6.x and under 7.x, and two environments that read a book
+    # differently hold two different books.
+    "pypdf[image]>=7.4,<8",
 ]
 scan = [
     # The rasterizer of a page: the drawing of a page that the OCR program
