@@ -13,16 +13,15 @@ and it was parsed twice over and walked with four million triples in
 memory. It is read in half the time now, and its words are the same
 words, to the byte.
 
-- **The stream of a page is parsed once.** The stream is lent to the page
-  while the words are read, and given back afterwards: the parser of the
-  library is the wall of a book of curves, and it took seven parts in ten
-  of the reading.
-- **The walk of the drawings keeps nothing it does not need.** The reader
-  wants the pictures, the forms and the curves. It does not want a triple
-  of the name, the operands and the matrix of every operation of the page
-  — four million of them for the book of curves.
-- **The page is given back what it had.** The reader lends and takes back;
-  the page is not ours to keep.
+**0.18.0 is published.** The version is numbered, the work is committed and the
+wheel is on PyPI.
+
+- **Where 0.18.0 came from.** The wheel and the sdist of 0.18.0 on PyPI were
+  built from the commit `faaea95`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.18.0 has no tag of its own either: what is
+  published cannot be taken back, and PyPI takes no second file of the same
+  name.
 
 ## 0.17.0 — the charts, the drawings, and the work that is shared
 
