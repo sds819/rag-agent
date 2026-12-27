@@ -5,6 +5,14 @@ the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
 ## 0.20.0 — the stream of a page, read by the agent
 
+**0.20.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.20.0 came from.** The wheel and the sdist of 0.20.0 on PyPI were
+  built from the commit `96174b4`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.20.0 has no tag of its own either.
+
 The stream of a page is opened by the agent now, not only by pypdf. pypdf
 opens it one token at a time — sixteen million times for a book whose
 letters are curves — and the agent opens it one operation at a time, and
