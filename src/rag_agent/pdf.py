@@ -437,8 +437,12 @@ def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) 
     return total / 1000.0 * size * scale
 
 
-def _fragments(page: Any, fonts: _Fonts) -> _Words:
+def _fragments(page: Any, fonts: _Fonts) -> tuple[_Words, str]:
     """The pieces of text of a page, with the place each one stands in.
+
+    The text of pypdf comes with them: pypdf has read the page already, and
+    the text it assembled is the text of the page — the page is not read a
+    second time to get it.
 
     The place is the text matrix times the matrix of the page: the text
     matrix alone is not the page. And a form has a matrix of its own: the
@@ -535,12 +539,12 @@ def _fragments(page: Any, fonts: _Fonts) -> _Words:
             )
         )
 
-    page.extract_text(
+    theirs = page.extract_text(
         visitor_text=visitor,
         visitor_operand_before=before,
         visitor_operand_after=after,
     )
-    return words
+    return words, theirs or ""
 
 
 def _resources_of(page: Any) -> Any:
@@ -1343,7 +1347,7 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
     and the words that stand inside the form are counted: a form that holds
     the words of the page is the text of the page, and not a drawing.
     """
-    words = _fragments(page, fonts)
+    words, theirs = _fragments(page, fonts)
     found = words.found
     operations = _operations_of(page, reader)
     pictures = _pictures(page, operations, reader)
@@ -1360,9 +1364,9 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
             line.column = number_of_column
             lines.append(line)
 
-    theirs = [line for line in (page.extract_text() or "").split("\n") if line.strip()]
-    if len(groups) == 1 and len(theirs) == len(lines):
-        for line, words_of_pypdf in zip(lines, theirs, strict=False):
+    of_pypdf = [line for line in theirs.split("\n") if line.strip()]
+    if len(groups) == 1 and len(of_pypdf) == len(lines):
+        for line, words_of_pypdf in zip(lines, of_pypdf, strict=False):
             if line.joined == words_of_pypdf.replace(" ", ""):
                 line.text = words_of_pypdf.strip()
 
