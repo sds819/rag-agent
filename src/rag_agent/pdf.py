@@ -86,9 +86,13 @@ for each other. Four at a time is what the machine of the user can hold:
 the program is a program of its own, and it is told one page at a time.
 """
 
+_CURVES = frozenset({b"m", b"l", b"c", b"v", b"y", b"re"})
+"""The operators that draw a curve: the move, the line, the curve and the
+rectangle. The letters of a book that is drawn and not typed are made of
+them."""
+
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
-
 GAP = 1.4
 """How much bigger the space above a line must be to end a paragraph."""
 
@@ -437,12 +441,17 @@ def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) 
     return total / 1000.0 * size * scale
 
 
-def _fragments(page: Any, fonts: _Fonts) -> tuple[_Words, str]:
+def _fragments(page: Any, fonts: _Fonts, stream: Any) -> tuple[_Words, str]:
     """The pieces of text of a page, with the place each one stands in.
 
     The text of pypdf comes with them: pypdf has read the page already, and
     the text it assembled is the text of the page — the page is not read a
     second time to get it.
+
+    The stream is the one the reader of the drawings parsed: the page reads
+    it, and the stream of a page is big — a hundred and twenty-eight
+    megabytes for a hundred and ninety-four pages — and reading it twice is
+    reading the book twice.
 
     The place is the text matrix times the matrix of the page: the text
     matrix alone is not the page. And a form has a matrix of its own: the
@@ -476,8 +485,7 @@ def _fragments(page: Any, fonts: _Fonts) -> tuple[_Words, str]:
 
     def before(operator: Any, operands: Any, cm: Any, tm: Any) -> None:
         """The place of a form: the matrix of the page where it is drawn."""
-        name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
-        if name != "Do":
+        if not _is_do(operator):
             return
         resources = stack[-1][2] if stack else _resources_of(page)
         xobjects = resources.get("/XObject", {}) if resources else {}
@@ -498,8 +506,7 @@ def _fragments(page: Any, fonts: _Fonts) -> tuple[_Words, str]:
 
     def after(operator: Any, operands: Any, cm: Any, tm: Any) -> None:
         """The form is drawn: the page is out of it."""
-        name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
-        if name == "Do" and stack:
+        if _is_do(operator) and stack:
             stack.pop()
 
     def visitor(text: str, cm: Any, tm: Any, font: Any, size: Any) -> None:
@@ -539,12 +546,44 @@ def _fragments(page: Any, fonts: _Fonts) -> tuple[_Words, str]:
             )
         )
 
-    theirs = page.extract_text(
-        visitor_text=visitor,
-        visitor_operand_before=before,
-        visitor_operand_after=after,
-    )
+    theirs = ""
+    given = page.get("/Contents")
+    key = _contents_key()
+    if stream is not None:
+        """The page reads the stream that was parsed: one parse for the words
+        and the drawings. The page is given back what it had afterwards."""
+        page[key] = stream
+    try:
+        theirs = page.extract_text(
+            visitor_text=visitor,
+            visitor_operand_before=before,
+            visitor_operand_after=after,
+        )
+    finally:
+        if stream is not None:
+            page[key] = given
     return words, theirs or ""
+
+
+def _contents_key() -> Any:
+    """The key of the stream of a page: the page is given the stream that was
+    parsed, so that the reader of the words and the reader of the drawings
+    share one parse."""
+    from pypdf.generic import NameObject
+
+    return NameObject("/Contents")
+
+
+def _is_do(operator: Any) -> bool:
+    """Whether an operator draws something: the `Do` of the reader of pypdf.
+
+    The operator comes as bytes, and the hook of pypdf is called for every
+    operation of a page — four million times for a book of curves — so the
+    name is not decoded to be looked at.
+    """
+    if type(operator) is bytes:
+        return operator == b"Do"
+    return str(operator) == "Do"
 
 
 def _resources_of(page: Any) -> Any:
@@ -557,47 +596,75 @@ def _resources_of(page: Any) -> Any:
     return resources
 
 
-def _operations_of(page: Any, reader: Any) -> list[tuple[str, Any, list[float]]]:
-    """The operations of the stream of a page, with the matrix of each one.
+def _stream_of(page: Any, reader: Any) -> Any:
+    """The stream of a page, parsed once.
+
+    The stream of a page is big: the letters of a book that is drawn and not
+    typed are curves, and a hundred and twenty-eight megabytes of it for a
+    hundred and ninety-four pages. The reader of the words parses it and the
+    reader of the drawings parses it again — parsing it twice is reading the
+    book twice.
+
+    The stream is the one pypdf would have made for itself: the same
+    operations, the same operands.
+    """
+    try:
+        from pypdf.generic import ContentStream
+    except ImportError:
+        return None
+    try:
+        contents = page["/Contents"].get_object() if "/Contents" in page else None
+        if contents is None:
+            return None
+        return ContentStream(contents, reader, "bytes")
+    except Exception:  # noqa: BLE001 - a page without a stream has no drawings
+        return None
+
+
+def _walk_of(
+    stream: Any, matrix: list[float], curves: bool
+) -> tuple[list[tuple[Any, list[float]]], list[tuple[float, float]]]:
+    """One walk over a stream: the things that are drawn in it.
+
+    The `Do` operations are the pictures and the forms of a page: there are
+    few of them, and every page has them.
+
+    The curves are the lines and the curves that are drawn: a page of words
+    has a great many of them — the letters of a book that is drawn and not
+    typed are curves — and they are wanted only when the page is not a page
+    of words. The money of a call is not spent on the curves of a page of
+    words.
 
     The matrix is the matrix of the page at that moment: a thing may be drawn
     under a matrix of its own, and the place of it on the page is what the
     matrix says. `q` saves the matrix and `Q` brings it back.
 
-    The stream is walked once: the pictures and the drawing of the page are
-    both in it, and walking it twice is walking the book twice.
+    The walk does not keep every operation: a book of curves has four
+    million of them, and a list of four million triples is a list of four
+    million objects that the machine has to carry and to look after.
     """
-    return _operations_of_stream(page.get_contents(), reader, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
-
-
-def _operations_of_stream(contents: Any, reader: Any, matrix: list[float]) -> list[tuple[str, Any, list[float]]]:
-    """The operations of a stream of a page, with the matrix of each one."""
-    try:
-        from pypdf.generic import ContentStream
-    except ImportError:
-        return []
-    try:
-        stream = ContentStream(contents, reader)
-    except Exception:
-        return []
-
     current = list(matrix)
     stack: list[list[float]] = []
-    found: list[tuple[str, Any, list[float]]] = []
+    dos: list[tuple[Any, list[float]]] = []
+    points: list[tuple[float, float]] = []
     for operands, operator in stream.operations:
-        name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
-        if name == "q":
-            stack.append(list(current))
-        elif name == "Q":
+        if type(operator) is not bytes:
+            operator = operator.encode("latin-1") if isinstance(operator, str) else b""
+        if operator == b"Do":
+            dos.append((operands, current))
+        elif operator == b"q":
+            stack.append(current)
+        elif operator == b"Q":
             if stack:
                 current = stack.pop()
-        elif name == "cm" and len(operands) == 6:
+        elif operator == b"cm" and len(operands) == 6:
             current = _multiply([float(value) for value in operands], current)
-        found.append((name, operands, list(current)))
-    return found
+        elif curves and operator in _CURVES:
+            points.extend(_points_of_one(operands, operator, current))
+    return dos, points
 
 
-def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]], reader: Any) -> list[_Figure]:
+def _pictures(page: Any, dos: list[tuple[Any, list[float]]], reader: Any) -> list[_Figure]:
     """The pictures of a page: where each one stands on the page.
 
     A picture is a thing of the page, and a reader that says nothing about it
@@ -619,8 +686,8 @@ def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]], reader:
     resources = _resources_of(page)
     xobjects = resources.get("/XObject", {}) if resources else {}
     found: list[_Figure] = []
-    for name, operands, matrix in operations:
-        if name != "Do" or not operands:
+    for operands, matrix in dos:
+        if not operands:
             continue
         reference = (xobjects or {}).get(operands[0])
         if reference is None:
@@ -659,12 +726,15 @@ def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figu
     it with the matrix of the form.
     """
     inside = _multiply(_matrix_of(form), matrix)
-    operations = _operations_of_stream(form.get_object(), reader, inside)
+    stream = _stream_of_form(form, reader)
+    if stream is None:
+        return []
+    dos, _points = _walk_of(stream, inside, False)
     resources = form.get("/Resources") or {}
     xobjects = resources.get("/XObject", {}) if resources else {}
     found: list[_Figure] = []
-    for name, operands, place in operations:
-        if name != "Do" or not operands:
+    for operands, place in dos:
+        if not operands:
             continue
         reference = (xobjects or {}).get(operands[0])
         if reference is None:
@@ -680,6 +750,18 @@ def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figu
     return found
 
 
+def _stream_of_form(form: Any, reader: Any) -> Any:
+    """The stream of a form, parsed once."""
+    try:
+        from pypdf.generic import ContentStream
+    except ImportError:
+        return None
+    try:
+        return ContentStream(form.get_object(), reader, "bytes")
+    except Exception:  # noqa: BLE001 - a form without a stream draws nothing
+        return None
+
+
 def _place(pair: Any, matrix: list[float]) -> tuple[float, float]:
     """Where a point of a curve stands on the page: the point times the matrix.
 
@@ -690,7 +772,7 @@ def _place(pair: Any, matrix: list[float]) -> tuple[float, float]:
     return (matrix[0] * x + matrix[2] * y + matrix[4], matrix[1] * x + matrix[3] * y + matrix[5])
 
 
-def _drawings_of(page: Any, operations: list[tuple[str, Any, list[float]]]) -> list[_Figure]:
+def _drawings_of(page: Any, points: list[tuple[float, float]]) -> list[_Figure]:
     """The drawing of a page: the curves that are drawn on it, and where.
 
     A page of a pdf may be drawn and not typed: the bars of a chart and the
@@ -705,16 +787,13 @@ def _drawings_of(page: Any, operations: list[tuple[str, Any, list[float]]]) -> l
     A box that covers the whole page is a background or a clip, and not a
     drawing: the page behind the words is not a picture of them.
     """
-    points = _points_of(operations)
     if not points:
         return []
     figure = _drawing_of(points, page)
     return [figure] if figure is not None else []
 
 
-def _drawings_of_forms(
-    page: Any, operations: list[tuple[str, Any, list[float]]], reader: Any
-) -> list[tuple[_Figure, int]]:
+def _drawings_of_forms(page: Any, dos: list[tuple[Any, list[float]]], reader: Any) -> list[tuple[_Figure, int]]:
     """The drawings of the forms of a page: a form is a page of its own.
 
     The curves that are drawn in a form are drawn on the page: the bars of a
@@ -728,8 +807,8 @@ def _drawings_of_forms(
     resources = _resources_of(page)
     xobjects = resources.get("/XObject", {}) if resources else {}
     found: list[tuple[_Figure, int]] = []
-    for name, operands, matrix in operations:
-        if name != "Do" or not operands:
+    for operands, matrix in dos:
+        if not operands:
             continue
         reference = (xobjects or {}).get(operands[0])
         if reference is None:
@@ -750,12 +829,14 @@ def _points_of_form(form: Any, matrix: list[float], reader: Any) -> list[tuple[f
     """The points of the curves of a form: its own curves, and the curves of
     the forms that are drawn inside it."""
     inside = _multiply(_matrix_of(form), matrix)
-    operations = _operations_of_stream(form.get_object(), reader, inside)
-    points = _points_of(operations)
+    stream = _stream_of_form(form, reader)
+    if stream is None:
+        return []
+    _dos, points = _walk_of(stream, inside, True)
     resources = form.get("/Resources") or {}
     xobjects = resources.get("/XObject", {}) if resources else {}
-    for name, operands, place in operations:
-        if name != "Do" or not operands:
+    for operands, place in _dos:
+        if not operands:
             continue
         reference = (xobjects or {}).get(operands[0])
         if reference is None:
@@ -768,24 +849,38 @@ def _points_of_form(form: Any, matrix: list[float], reader: Any) -> list[tuple[f
     return points
 
 
-def _points_of(operations: list[tuple[str, Any, list[float]]]) -> list[tuple[float, float]]:
-    """The points of the curves of a stream: where they stand on the page."""
-    points: list[tuple[float, float]] = []
-    for name, operands, matrix in operations:
-        if name in ("m", "l") and len(operands) >= 2:
-            points.append(_place(operands[:2], matrix))
-        elif name == "c" and len(operands) >= 6:
-            points.append(_place(operands[0:2], matrix))
-            points.append(_place(operands[2:4], matrix))
-            points.append(_place(operands[4:6], matrix))
-        elif name in ("v", "y") and len(operands) >= 4:
-            points.append(_place(operands[0:2], matrix))
-            points.append(_place(operands[2:4], matrix))
-        elif name == "re" and len(operands) == 4:
-            x, y, width, height = (float(one) for one in operands)
-            for corner in ((x, y), (x + width, y), (x, y + height), (x + width, y + height)):
-                points.append(_place(corner, matrix))
+def _points_of_page(stream: Any) -> list[tuple[float, float]]:
+    """The points of the curves of a page: where they stand on the page.
+
+    The stream is walked a second time for this: the curves of a page are
+    wanted only when the page is not a page of words, and the walk that found
+    the pictures did not look for them.
+    """
+    if stream is None:
+        return []
+    _dos, points = _walk_of(stream, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], True)
     return points
+
+
+def _points_of_one(operands: Any, operator: bytes, matrix: list[float]) -> list[tuple[float, float]]:
+    """The points of one curve of a stream: where they stand on the page."""
+    if operator == b"m" or operator == b"l":
+        if len(operands) >= 2:
+            return [_place(operands[:2], matrix)]
+    elif operator == b"c":
+        if len(operands) >= 6:
+            return [
+                _place(operands[0:2], matrix),
+                _place(operands[2:4], matrix),
+                _place(operands[4:6], matrix),
+            ]
+    elif operator == b"v" or operator == b"y":
+        if len(operands) >= 4:
+            return [_place(operands[0:2], matrix), _place(operands[2:4], matrix)]
+    elif operator == b"re" and len(operands) == 4:
+        x, y, width, height = (float(one) for one in operands)
+        return [_place(corner, matrix) for corner in ((x, y), (x + width, y), (x, y + height), (x + width, y + height))]
+    return []
 
 
 def _drawing_of(points: list[tuple[float, float]], page: Any) -> _Figure | None:
@@ -1347,11 +1442,12 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
     and the words that stand inside the form are counted: a form that holds
     the words of the page is the text of the page, and not a drawing.
     """
-    words, theirs = _fragments(page, fonts)
+    stream = _stream_of(page, reader)
+    words, theirs = _fragments(page, fonts, stream)
     found = words.found
-    operations = _operations_of(page, reader)
-    pictures = _pictures(page, operations, reader)
-    forms = _drawings_of_forms(page, operations, reader)
+    dos, points = _walk_of(stream, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], False) if stream is not None else ([], [])
+    pictures = _pictures(page, dos, reader)
+    forms = _drawings_of_forms(page, dos, reader)
     """The drawings of the forms are known before the lines: the labels of a
     chart are the words of the chart, and they are not the rows of a table
     that stands beside it."""
@@ -1379,7 +1475,7 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
         a page of words is not a drawing: the drawing of it is left alone,
         and the money of a call is not spent on it.
         """
-        drawings = _drawings_of(page, operations)
+        drawings = _drawings_of(page, _points_of_page(stream))
     figures = pictures + drawings
     drawing = drawings[0] if drawings else None
     drawn: list[tuple[float, float, float, float]] = []

@@ -802,3 +802,50 @@ def test_the_state_of_a_box_is_not_a_word(tmp_path):
 
     assert "Off" not in text
     assert "the name of the box" not in text
+
+
+def test_the_stream_of_a_page_is_parsed_once(tmp_path, monkeypatch):
+    """The words of a page and the drawings of a page share one parse.
+
+    The stream of a page is big — the letters of a book that is drawn and
+    not typed are curves, and there are megabytes of them — and the reader
+    of the words and the reader of the drawings used to parse it each for
+    themselves. Parsing it twice is reading the book twice.
+    """
+    from pypdf.generic import _data_structures
+
+    original = _data_structures.ContentStream._parse_content_stream
+    parsed: list[int] = []
+
+    def counting(self, stream):
+        parsed.append(1)
+        return original(self, stream)
+
+    monkeypatch.setattr(_data_structures.ContentStream, "_parse_content_stream", counting)
+
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 100, 20, "The words of the page.")], [(70, 100, 20, "The words of page two.")]]))
+
+    loader.read(path)
+
+    assert len(parsed) == 2, "the two pages of the document were parsed more than once"
+
+
+def test_the_page_is_given_back_the_stream_it_had(tmp_path):
+    """The reader lends the page the stream it parsed, and takes it back.
+
+    The page is not ours to keep: the reader of the page after this one
+    must find the stream that was there, and not the one we parsed.
+    """
+    from pypdf import PdfReader
+
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 100, 20, "The words of the page.")]]))
+
+    reader = PdfReader(str(path))
+    page = reader.pages[0]
+    before = page["/Contents"]
+
+    pdf._lines_of(page, 1, reader, pdf._Fonts())
+
+    assert page["/Contents"] is before
