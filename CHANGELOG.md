@@ -318,6 +318,22 @@ the office, and the two columns of a page.
   was not read: the page says what happened and stays a page. The user
   brought a file; the file must not take the page down with it.
 
+- **The parse says where it is.** A book of forty-two megabytes takes a
+  minute to read, and the minute used to be a blank screen: the answer came
+  all at once, at the end. The page is now written in pieces — the head of it
+  at once, a line of progress while the document is read, and the document
+  at the end — and only the newest line of progress is seen, so the page does
+  not change its shape under the one who waits. The command says it too, on
+  the error output, so that the answer of the command stays on the standard
+  output.
+- **The reader says how far it is.** The reader of a pdf says which page it
+  is on, and a reader that cannot count its pages says that it is reading:
+  the number of the pages is not known, and not known is not zero. A reader
+  the user added is read the way it always was.
+- **The scan counts as the page.** The words of a scanned page are read by
+  the OCR program, and that is the slow part of a book of pictures — so it
+  happens with the page, and the page is read when both are done.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 
