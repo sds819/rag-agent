@@ -3,6 +3,28 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.19.0 — the dots of a page are the user's
+
+A page of a picture is drawn, and the dots of the drawing are the money:
+the program of the machine reads the dots and nothing else. The dots were
+always three hundred, and now the user may say another number — and is
+told, in words, what a smaller picture costs.
+
+- **The dpi is a number the user may pin.** `rag-agent config set ocr_dpi
+  200` — the same shape as the numbers of the search. The default is three
+  hundred, and the words of a book are the words they were.
+- **The command says what fewer dots cost.** A page drawn with fewer dots
+  has fewer words, and the small letters are the first to go: on a book of
+  drawings, half the words are gone.
+- **The other ways were measured, and none of them was taken.** A picture
+  in the format PPM is read by the program four and a half times slower and
+  a third of the words are lost. A picture in grey is a quarter faster, but
+  on a scanned book only four words in five are the same — whole sentences
+  are gone. A picture written by the agent itself takes fifty-seven seconds
+  a page. Another way of reading the layout reads the drawings as words.
+  Another engine of the program reads nothing at all. Eight pages at a time
+  are three per cent faster than four.
+
 ## 0.18.1 — the same book in every room
 
 **0.18.1 is published.** The version is numbered, the work is committed and
