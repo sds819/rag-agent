@@ -3,6 +3,35 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.20.0 — the stream of a page, read by the agent
+
+The stream of a page is opened by the agent now, not only by pypdf. pypdf
+opens it one token at a time — sixteen million times for a book whose
+letters are curves — and the agent opens it one operation at a time, and
+keeps only the operations it was asked for. Nine tenths of the bytes of
+such a book are the numbers of the lines that draw its letters, and nine
+tenths of its operations are curves: nobody reads them, so they are not
+made.
+
+- **The book of curves is read in less than half the time.** The book of
+  《段永平传》 — 194 pages, 128.7 megabytes of stream — is read in 17.1
+  seconds and is now read in 7.6. The tokenizer itself is 11.1 seconds
+  and is now 3.3: three and a half times faster. A book of plain text is
+  read in the same time as before (4.7 seconds, 4.6).
+- **The words do not move.** The operands are made in the shape pypdf
+  knows — the same FloatObject, the same NameObject, the same
+  ByteStringObject — so the words of a page are the words they were. All
+  627 pages of the five books of the corpus were compared, operation for
+  operation and operand for operand: the same, every page.
+- **A stream the agent does not know is not the agent's.** An inline
+  image, a dictionary, a string that is not closed: the agent says so and
+  the page is read by pypdf, as it was read before.
+- **The other ways were measured.** One match per operation instead of
+  one per token: 0.107 seconds for five megabytes, where pypdf needs
+  5.2. The curves are read in a second pass, and in the corpus that pass
+  costs 43 bytes. The paper of arXiv is 0.02 seconds slower: its lines are
+  arrays, and the words inside an array are still read by pypdf.
+
 ## 0.19.0 — the dots of a page are the user's
 
 **0.19.0 is published.** The version is numbered, the work is committed and
