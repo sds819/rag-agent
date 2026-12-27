@@ -283,6 +283,22 @@ def test_the_model_is_asked_in_batches_of_thirty_two(tmp_path):
     assert len(embedder.calls) > 1
 
 
+def test_the_indexer_says_how_many_texts_the_model_was_asked_for(tmp_path):
+    """The texts that are asked of the model are the money, and the one who
+    waits wants to know that it is being spent and not lost."""
+    store = Store(tmp_path / "index.db")
+    said: list[tuple[int, int]] = []
+    indexer = Indexer(store, FakeEmbedder(), progress=lambda done, total: said.append((done, total)))
+
+    indexer.add_batch([("a.md", "# A\n\n" + "\n\n".join(f"{at} " + "x" * 500 for at in range(100)))])
+
+    assert said
+    assert said[-1][0] == said[-1][1]
+    """The last thing that is said is that the model was asked for everything."""
+    assert said[-1][1] > 32
+    """There was more than one batch, and the number grew with them."""
+
+
 def test_the_pictures_of_a_folder_are_read_when_the_folder_is_ingested(tmp_path):
     """The folder the user gave is the whole world of the pictures."""
     (tmp_path / "a.png").write_bytes(picture_of())

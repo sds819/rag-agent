@@ -384,6 +384,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document is being cut into pieces",
         "zh": "文档正在切成碎片",
     },
+    "the_pieces_are_being_asked": {
+        "en": "the pieces are being asked of the model: {done} of {total}",
+        "zh": "正在向模型要这 {done} 块，共 {total} 块",
+    },
     "the_document_is_read": {
         "en": "the document is read: {count} pieces",
         "zh": "文档读好了：{count} 块",

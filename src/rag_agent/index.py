@@ -35,6 +35,10 @@ Progress = Callable[[str, int, int | None], None]
 pages there are. A reader that does not count its pages says nothing of the
 number: the pages are not known, and not known is not zero."""
 
+Asked = Callable[[int, int], None]
+"""How the model is doing: the texts it was asked for, and how many there are
+in the group of documents that is written now."""
+
 
 def _hidden(path: Path) -> bool:
     """Whether a file is in a hidden directory: the index does not read those."""
@@ -260,6 +264,7 @@ class Indexer:
         owners: dict[str, str] | None = None,
         vision: Any = None,
         cutter: Cutter | None = None,
+        progress: Asked | None = None,
     ) -> None:
         self.store = store
         self.embedder = embedder
@@ -285,6 +290,10 @@ class Indexer:
         """
         self.cutter = cutter or Cutter()
         """The cutter of the pieces: the documents are cut once, and kept."""
+        self.progress = progress
+        """How the model is doing: the texts it was asked for, and how many
+        there are. The one who waits wants to know that the money is being
+        spent and not lost."""
         self.usage = Usage()
         """What the embedding of the documents cost. Unknown is not zero."""
         self.embedded = 0
@@ -441,6 +450,10 @@ class Indexer:
         others are asked of the model, in batches. The pieces of one text
         share one vector: the same words are paid for once, in the cache and
         in the batch alike.
+
+        The progress is said after every batch: the texts that are asked of
+        the model are the money, and the one who waits wants to know that it
+        is being spent and not lost.
         """
         vectors: list[list[float] | None] = [None] * len(chunks)
         groups: dict[str, list[int]] = {}
@@ -455,12 +468,17 @@ class Indexer:
             for at in indices:
                 vectors[at] = found
             self.reused += len(indices)
-        for start in range(0, len(missing), self.batch):
+        total = len(missing)
+        for start in range(0, total, self.batch):
             group = missing[start : start + self.batch]
             texts = [chunks[groups[fingerprint][0]].embed_text for fingerprint in group]
             found, usage = self.embedder.embed(texts)
             self.usage = self.usage + usage
             self.embedded += len(group)
+            if self.progress is not None:
+                self.progress(min(start + len(group), total), total)
+                """The model was asked for these texts: the one who waits
+                wants to know that the money is being spent and not lost."""
             for fingerprint, vector in zip(group, found, strict=False):
                 for at in groups[fingerprint]:
                     vectors[at] = vector

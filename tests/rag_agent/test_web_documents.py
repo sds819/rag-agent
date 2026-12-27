@@ -17,7 +17,7 @@ from urllib.parse import quote, urlencode
 
 import pytest
 
-from rag_agent import document, web
+from rag_agent import document, index, web
 from rag_agent.store import Store
 
 from .documents import pdf_placed
@@ -358,6 +358,75 @@ def test_the_document_is_written_into_the_index(served, monkeypatch):
     finally:
         store.close()
     assert any("written.md" in source for source in sources)
+
+
+def test_the_page_says_the_progress_of_the_write_into_the_index(served, monkeypatch, tmp_path):
+    """The user waits for the document to go into the index, and the page says where it is.
+
+    The reading of the document takes a minute for a book of pictures, and the
+    model is asked for the pieces after that. The answer comes in pieces: the
+    head of the page at once, and the progress while the work goes on.
+    """
+    _, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    release = threading.Event()
+
+    def slow_read(path, model=None, root="", progress=None):
+        if progress is not None:
+            progress(1, 79)
+        release.wait(10)
+        return document.Document(DOCUMENT)
+
+    monkeypatch.setattr(index, "read_file", slow_read)
+    source = tmp_path / "written.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+
+    port = int(address.rsplit(":", 1)[1])
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        body = urlencode({"token": "the-token", "source": str(source)}).encode()
+        connection.request(
+            "POST",
+            "/documents/ingest",
+            body=body,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        response = connection.getresponse()
+        assert response.status == 200
+        first = ""
+        while "the page is being read" not in first:
+            chunk = response.read1(4096).decode("utf-8")
+            if not chunk:
+                break
+            first += chunk
+        """The head of the page is at once, and the reading is said in it."""
+        assert "the page is being read: page 1 of 79" in first
+        release.set()
+        rest = response.read().decode("utf-8")
+    finally:
+        release.set()
+        connection.close()
+
+    """The model is asked for the pieces, and that is said too."""
+    assert "the pieces are being asked of the model" in rest
+    assert "indexed" in rest
+
+
+def test_a_document_that_cannot_be_written_into_the_index_is_said(served, monkeypatch, tmp_path):
+    """The user pressed the button, and the file cannot be read.
+
+    The page must not fall over: the user brought a file, and the page says
+    what happened to it.
+    """
+    _, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    source = tmp_path / "a.kind-the-agent-does-not-know"
+    source.write_text("the words of the document", encoding="utf-8")
+
+    page = _post(address, "the-token", "/documents/ingest", fields={"source": str(source)})
+
+    assert "the document was not read" in page
+    assert "is not known" in page
 
 
 def test_the_write_into_the_index_needs_the_token(served, monkeypatch):

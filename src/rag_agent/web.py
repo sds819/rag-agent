@@ -36,7 +36,7 @@ from rag_agent import compat, config, document, fusion, loader, memory, page, up
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
-from rag_agent.index import Indexer
+from rag_agent.index import Asked, Indexer, Progress, read_documents
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Run, Store, StoreMismatchError
@@ -153,6 +153,31 @@ def _pages_of(say: Callable[[str], None] | None, language: str) -> Callable[[int
         say(words.text("the_page_is_being_read", language).format(done=done, total=total))
 
     return pages
+
+
+def _asked(say: Callable[[str], None] | None, language: str) -> Asked | None:
+    """The texts the model is asked for, said while it is asked."""
+    if say is None:
+        return None
+
+    def progress(done: int, total: int) -> None:
+        say(words.text("the_pieces_are_being_asked", language).format(done=done, total=total))
+
+    return progress
+
+
+def _reading(say: Callable[[str], None] | None, language: str) -> Progress | None:
+    """The pages of the document, said while it is read."""
+    if say is None:
+        return None
+
+    def progress(source: str, done: int, total: int | None) -> None:
+        if total is None:
+            say(words.text("the_document_is_being_read", language))
+            return
+        say(words.text("the_page_is_being_read", language).format(done=done, total=total))
+
+    return progress
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -395,7 +420,7 @@ class Handler(BaseHTTPRequestHandler):
             self._stream_the_documents(notice=notice, shown=source)
             return
         if path == "/documents/ingest":
-            self._send(self._documents_page(notice=self._ingest(upload.text_of(parts.get("source")))))
+            self._stream_the_ingest(upload.text_of(parts.get("source")))
             return
         form = {name: [upload.text_of(part)] for name, part in parts.items()}
         if path == "/settings":
@@ -878,6 +903,29 @@ class Handler(BaseHTTPRequestHandler):
             view.notice = notice
         self._say(page.documents_tail(view))
 
+    def _stream_the_ingest(self, source: str) -> None:
+        """The document goes into the index, and the page is written while it goes.
+
+        The reading of a book of pictures takes a minute, and the model is
+        asked for the pieces after that: the page says where it is, and the
+        notice at the end says what it cost.
+        """
+        said = self._words_of_the_documents_page()
+        view = page.Documents(
+            token=self.token,
+            language=self.language,
+            collection=self._collection_chip(),
+            notice="",
+            form=page.upload_form(self.token, said, loader.accept()),
+            uploads=page.files(self._uploads(), said["the_uploads"]),
+            sources=page.files(self._recent_documents(), said["documents"]),
+            placeholders=said,
+        )
+        self._send_the_head_of_a_page()
+        self._say(page.documents_head(view))
+        view.notice = self._ingest(source, say=self._progress)
+        self._say(page.documents_tail(view))
+
     def _progress(self, text: str) -> None:
         """A line of the progress of the parse, said to the one who waits."""
         self._say(page.progress_line(text))
@@ -1006,8 +1054,12 @@ class Handler(BaseHTTPRequestHandler):
             _notices_of(read, language),
         )
 
-    def _ingest(self, source: str) -> str:
+    def _ingest(self, source: str, say: Callable[[str], None] | None = None) -> str:
         """The document goes into the index: the embedding model is asked.
+
+        The reading of the document is said while it goes, and so is the
+        asking of the model: a book of pictures takes a minute to read, and
+        the pieces of it are asked of the model one batch after another.
 
         The money of it is said the way it is: a model that has no price has
         an unknown cost, and the page says unknown and not a zero.
@@ -1022,12 +1074,32 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
                 models = models_of(self.db, self.collection)
-                indexer = Indexer(store, models.embedder(), models.spec("embedding").model, CHUNKER)
-                pieces = indexer.add(path)
+                indexer = Indexer(
+                    store,
+                    models.embedder(),
+                    models.spec("embedding").model,
+                    CHUNKER,
+                    progress=_asked(say, language),
+                )
+                documents = read_documents([path], None, progress=_reading(say, language))
+                if documents.failures:
+                    """The document could not be read: the page says why."""
+                    return page.note(
+                        _escape(words.text("cannot_read", language).format(what=documents.failures[0][1])),
+                        "bad",
+                    )
+                pieces = indexer.add_documents(documents)
         except MissingModelError:
             return page.note(_escape(words.text("no_model", language).format(role="embedding")), "bad")
         except StoreMismatchError as error:
             return page.note(_escape(str(error)), "bad")
+        except Exception as error:  # noqa: BLE001 - the page must not fall over
+            """The page has already begun, so it has to end: the notice says
+            what happened, and the page is still a page."""
+            return page.note(
+                _escape(words.text("cannot_read", language).format(what=str(error) or type(error).__name__)),
+                "bad",
+            )
         lines = [
             words.text("indexed", language).format(pieces=pieces, documents=1),
             words.text("embedded", language).format(
