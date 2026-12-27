@@ -301,6 +301,11 @@ the office, and the two columns of a page.
 - **The words of a drawing do not decide the body of the page.** The body is
   the size most of the lines are, and the lines of a chart are small: a page
   of labels is not a page of small words.
+- **A page that was empty is named.** The pages of a book that is vectorized
+  — the letters of it are drawn, and not typed — were silent: no words, and
+  no notice either. The reader sees the curves of them now, and says that
+  those pages are scans: the words are in the picture, and the OCR program
+  is not here to read them.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
