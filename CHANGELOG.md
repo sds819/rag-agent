@@ -334,6 +334,17 @@ the office, and the two columns of a page.
   the OCR program, and that is the slow part of a book of pictures — so it
   happens with the page, and the page is read when both are done.
 
+- **The writing into the index says where it is too.** The button of the
+  page re-reads the document and then asks the model for the pieces, and
+  that is slower than the parse: the answer used to come all at once, at
+  the end. The page says the page it is on while the document is read, and
+  says how many pieces the model was asked for after that: the texts that
+  are asked of the model are the money, and the one who waits wants to know
+  that it is being spent and not lost.
+- **A file that cannot be written into the index does not take the page
+  down.** The page says what happened to it, in words, and the page stays
+  a page.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 
