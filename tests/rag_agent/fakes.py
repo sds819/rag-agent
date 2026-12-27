@@ -7,7 +7,10 @@ whole answer can be told apart from the money of its stages.
 
 from __future__ import annotations
 
+import threading
+import time
 from dataclasses import dataclass, field
+from typing import Any
 
 from rag_agent.protocols import Ranked, Usage
 
@@ -38,6 +41,34 @@ class FakeEmbedder:
         tokens = sum(len(text) for text in texts)
         usage = Usage(cost=self.cost if self.priced else None, tokens=tokens, priced=self.priced, model="fake-embed")
         return vectors, usage
+
+
+@dataclass
+class Together(FakeEmbedder):
+    """A model that several threads ask at once: it counts them.
+
+    A call waits a moment, and the calls that are in the air at the same
+    time are counted: the model of the agent is asked for a few groups at
+    once, and a test can see that it happened.
+    """
+
+    wait: float = 0.2
+    """How long a call is in the air."""
+    most: int = 0
+    """How many calls were in the air at the same time."""
+    flying: int = 0
+    """How many calls are in the air now."""
+    lock: Any = field(default_factory=threading.Lock)
+
+    def embed(self, texts: list[str]) -> tuple[list[list[float]], Usage]:
+        """The vectors of the texts, and what the call cost."""
+        with self.lock:
+            self.flying += 1
+            self.most = max(self.most, self.flying)
+        time.sleep(self.wait)
+        with self.lock:
+            self.flying -= 1
+        return super().embed(texts)
 
 
 @dataclass

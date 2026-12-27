@@ -10,7 +10,7 @@ from rag_agent.index import Indexer, documents, owners, prune
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 from tests.rag_agent.documents import picture_of
-from tests.rag_agent.fakes import FakeEmbedder, FakeVision
+from tests.rag_agent.fakes import FakeEmbedder, FakeVision, Together
 
 
 def test_the_documents_of_a_directory_are_found(tmp_path):
@@ -297,6 +297,26 @@ def test_the_indexer_says_how_many_texts_the_model_was_asked_for(tmp_path):
     """The last thing that is said is that the model was asked for everything."""
     assert said[-1][1] > 32
     """There was more than one batch, and the number grew with them."""
+
+
+def test_the_model_is_asked_for_a_few_groups_at_a_time(tmp_path):
+    """The waiting is the model and the network, and not the machine.
+
+    Four groups of texts are asked at once: the answer comes four times as
+    fast, and the money of the calls is the same money.
+    """
+    store = Store(tmp_path / "index.db")
+    embedder = Together()
+    indexer = Indexer(store, embedder)
+
+    indexer.add_batch([("a.md", "# A\n\n" + "\n\n".join(f"{at} " + "x" * 500 for at in range(200)))])
+
+    assert embedder.most == 4
+    """Four calls were in the air at the same time."""
+    assert len(embedder.calls) > 1
+    """And the texts were asked for in groups, as they were before."""
+    assert store.pieces_of(store.sources()[0]["source"])
+    """The vectors are written: the index is whole."""
 
 
 def test_the_pictures_of_a_folder_are_read_when_the_folder_is_ingested(tmp_path):

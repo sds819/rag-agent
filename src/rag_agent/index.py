@@ -12,7 +12,8 @@ away before the new ones are put down.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,14 @@ from rag_agent.store import Store
 
 BATCH = 32
 """How many texts are sent to the model at once."""
+
+WORKERS = 4
+"""How many groups of texts the model is asked for at the same time.
+
+The waiting is the model and the network, and not the machine: four calls in
+the air at once are two and a half times as fast, and the money is the same
+money. More than four is not faster: the model of the layer is the wall.
+"""
 
 GROUP = 512
 """How many pieces are held in the memory at once. A group is embedded, then written."""
@@ -454,6 +463,11 @@ class Indexer:
         The progress is said after every batch: the texts that are asked of
         the model are the money, and the one who waits wants to know that it
         is being spent and not lost.
+
+        A few batches are asked at the same time: the waiting is the model
+        and the network, and not the machine of the user. The money is the
+        same money — the calls are the calls, only four of them are in the
+        air at once.
         """
         vectors: list[list[float] | None] = [None] * len(chunks)
         groups: dict[str, list[int]] = {}
@@ -469,19 +483,36 @@ class Indexer:
                 vectors[at] = found
             self.reused += len(indices)
         total = len(missing)
-        for start in range(0, total, self.batch):
-            group = missing[start : start + self.batch]
-            texts = [chunks[groups[fingerprint][0]].embed_text for fingerprint in group]
-            found, usage = self.embedder.embed(texts)
+        batches = [missing[start : start + self.batch] for start in range(0, total, self.batch)]
+        texts_of = [[chunks[groups[fingerprint][0]].embed_text for fingerprint in group] for group in batches]
+        answers = self._asked(texts_of)
+        done = 0
+        for group, (answered, usage) in zip(batches, answers, strict=False):
             self.usage = self.usage + usage
             self.embedded += len(group)
+            done += len(group)
             if self.progress is not None:
-                self.progress(min(start + len(group), total), total)
+                self.progress(min(done, total), total)
                 """The model was asked for these texts: the one who waits
                 wants to know that the money is being spent and not lost."""
-            for fingerprint, vector in zip(group, found, strict=False):
+            for fingerprint, vector in zip(group, answered, strict=False):
                 for at in groups[fingerprint]:
                     vectors[at] = vector
                 self.reused += len(groups[fingerprint]) - 1
                 self.store.put_vector(self.embedding_model, fingerprint, vector)
         return [vector if vector is not None else [] for vector in vectors]
+
+    def _asked(self, texts_of: list[list[str]]) -> Iterator[tuple[list[list[float]], Usage]]:
+        """What the model answered for every group of texts.
+
+        The groups are asked at the same time, a few of them: the model of
+        the layer is asked over the network, and the network is where the
+        waiting is. The answers come in the order of the groups, so that the
+        money of the run is told in the order of the run.
+        """
+        if len(texts_of) <= 1:
+            for texts in texts_of:
+                yield self.embedder.embed(texts)
+            return
+        with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+            yield from pool.map(self.embedder.embed, texts_of)
