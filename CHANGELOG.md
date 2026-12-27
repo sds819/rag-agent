@@ -345,6 +345,22 @@ the office, and the two columns of a page.
   down.** The page says what happened to it, in words, and the page stays
   a page.
 
+- **The OCR program is looked for before the page is drawn.** A page that
+  is drawn for a program that is not there buys nothing: a picture of a
+  page at three hundred dots an inch takes two thirds of a second, and a
+  book of forty-two megabytes is drawn a page at a time. The program is
+  not on the path of the machine: the book of the user is read in a
+  fiftieth of the time, and the page says the same thing it said before.
+- **The document is not read twice.** The page reads a document to show
+  its words, and the user then writes it into the index: the words of the
+  first reading are kept, and the document is not read again for the
+  index. A file that has changed since the parse is read again — its
+  words are not the words that were read.
+- **The model is asked for a few groups at once.** The waiting for the
+  vectors of the pieces is the model and the network, and not the machine:
+  four groups in the air at once are two and a half times as fast, and the
+  money is the same money.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 
