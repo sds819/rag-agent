@@ -368,6 +368,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document was not read: {what}",
         "zh": "文档没有读进来：{what}",
     },
+    "the_body_is_too_big": {
+        "en": "the request is bigger than the page can take ({size})",
+        "zh": "请求比页面能接下的还大（{size}）",
+    },
     "not_read": {
         "en": "not read: {count} documents",
         "zh": "没有读进来：{count} 篇文档",

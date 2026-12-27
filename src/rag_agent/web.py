@@ -43,8 +43,13 @@ from rag_agent.store import DEFAULT_COLLECTION, Run, Store, StoreMismatchError
 MAX_BODY = 1 << 20
 """How many bytes a request may bring. A question is not a file."""
 
-MAX_UPLOAD = 16 << 20
-"""How many bytes a document may bring. A document is not a question."""
+MAX_UPLOAD = 64 << 20
+"""How many bytes a document may bring. A document is not a question.
+
+A book of a hundred pages of pictures is a document of the user, and the
+page has to take it: the limit is on what the agent reads, not on what
+the user has.
+"""
 
 MAX_QUESTIONS = 4
 """How many questions the page answers at the same time.
@@ -58,11 +63,14 @@ REQUEST_TIMEOUT = 30.0
 """How long the page waits for the words of a request. A client that stops
 talking does not hold a thread of the page forever."""
 
-DRAIN = 32 << 20
+DRAIN = 256 << 20
 """How many bytes of a body that is too big are read and dropped.
 
 A body that is dropped without being read leaves the client with a broken
 connection instead of an answer, and the answer is what the client wants.
+The drain must be bigger than the limit: a body that is refused is a body
+that the client sent, and the client waits for the answer until it is
+read.
 """
 
 ROLES = ("chat", "rerank", "embedding", "vision")
@@ -109,6 +117,13 @@ def _number(value: Any) -> float | None:
 def _escape(text: str) -> str:
     """The text of the user, as the browser may show it."""
     return page.escape(text)
+
+
+def _size_of(count: int) -> str:
+    """How big a number of bytes is said to be."""
+    if count % (1 << 20) == 0:
+        return f"{count >> 20} MB"
+    return f"{count} bytes"
 
 
 def _notices_of(read: Any, language: str) -> str:
@@ -168,19 +183,27 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b"forbidden")
 
-    def _too_big(self) -> None:
-        """The body of the request is not a question: it is too big to be one."""
+    def _too_big(self, limit: int) -> None:
+        """The body of the request is not a question: it is too big to be one.
+
+        The answer is words, not a silence: a client that gets a broken
+        connection cannot tell a refusal from a failure, and the browser
+        says "the site cannot be reached" instead of saying what happened.
+        """
         self.send_response(413)
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
-        self.wfile.write(b"too large")
+        said = words.text("the_body_is_too_big", self.language).format(size=_size_of(limit))
+        self.wfile.write(page.note(_escape(said), "bad").encode("utf-8"))
 
     def _drain(self, length: int) -> None:
         """The body is read and dropped, so that the client gets an answer.
 
         A body that is dropped without being read leaves the client with a
         broken connection, and the client cannot tell a refusal from a
-        failure.
+        failure. The whole body is read: the client waits for the answer
+        until it has said everything, and it cannot read the answer while
+        it is still sending.
         """
         left = min(length, DRAIN)
         while left > 0:
@@ -294,7 +317,7 @@ class Handler(BaseHTTPRequestHandler):
         if length > limit:
             """A body that is too big is not a question."""
             self._drain(length)
-            self._too_big()
+            self._too_big(limit)
             return
         parts = upload.parts(self.rfile.read(length), str(self.headers.get("Content-Type", "")))
         given = upload.text_of(parts.get("token"))
@@ -303,8 +326,23 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse()
             return
         if path == "/documents":
-            source, notice = self._bring(parts)
-            self._send(self._documents_page(notice=notice, shown=source))
+            try:
+                source, notice = self._bring(parts)
+                body = self._documents_page(notice=notice, shown=source)
+            except Exception as error:  # noqa: BLE001 - the page must not fall over
+                """The user brought a file and the page could not take it: the
+                page says what happened, and the page is still a page."""
+                body = self._documents_page(
+                    notice=page.note(
+                        _escape(
+                            words.text("cannot_read", self.language).format(
+                                what=str(error) or type(error).__name__,
+                            )
+                        ),
+                        "bad",
+                    )
+                )
+            self._send(body)
             return
         if path == "/documents/ingest":
             self._send(self._documents_page(notice=self._ingest(upload.text_of(parts.get("source")))))
@@ -819,6 +857,21 @@ class Handler(BaseHTTPRequestHandler):
                 "",
                 page.note(
                     _escape(words.text("cannot_read", language).format(what=str(error))),
+                    "bad",
+                ),
+            )
+        except Exception as error:  # noqa: BLE001 - the page must not fall over
+            """A reader that breaks is a document that was not read: the page
+            says what happened, and the page is still a page."""
+            return (
+                "",
+                "",
+                page.note(
+                    _escape(
+                        words.text("cannot_read", language).format(
+                            what=str(error) or type(error).__name__,
+                        )
+                    ),
                     "bad",
                 ),
             )

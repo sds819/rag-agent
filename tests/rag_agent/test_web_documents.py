@@ -228,6 +228,70 @@ def test_a_document_without_a_body_says_there_is_nothing_to_read(served):
     assert "there is nothing to read" in page
 
 
+def test_a_document_that_is_too_big_is_answered(served, monkeypatch):
+    """A document that is too big is refused with words, not with a silence.
+
+    The browser must get an answer: a body that is dropped without being
+    read leaves the connection broken, and the browser cannot tell a
+    refusal from a failure.
+    """
+    _, address = served
+    monkeypatch.setattr(web, "MAX_UPLOAD", 100)
+    content_type, body = _body({"token": "the-token"}, {"file": ("big.pdf", b"x" * 500)})
+    request = urllib.request.Request(address + "/documents", data=body, method="POST")
+    request.add_header("Content-Type", content_type)
+
+    with pytest.raises(urllib.error.HTTPError) as error:
+        urllib.request.urlopen(request, timeout=10)
+
+    assert error.value.code == 413
+    assert "bigger" in error.value.read().decode("utf-8")
+
+
+def test_the_body_that_is_refused_is_read_to_the_end():
+    """The body is read and dropped, so that the client gets an answer.
+
+    A body that is dropped without being read leaves the client with a
+    broken connection, and the client cannot tell a refusal from a failure.
+    """
+
+    class Body:
+        """The body of a request: it counts what is read of it."""
+
+        def __init__(self) -> None:
+            self.taken = 0
+
+        def read(self, count: int) -> bytes:
+            self.taken += count
+            return b"x" * count
+
+    handler = web.Handler.__new__(web.Handler)
+    body = Body()
+    handler.rfile = body
+
+    handler._drain(100 << 20)
+
+    assert body.taken >= 100 << 20
+
+
+def test_a_document_that_cannot_be_read_at_all_is_said(served, monkeypatch):
+    """A document that breaks the reader is said, and the page is still a page.
+
+    The page must not fall over: the user brought a file, and the page
+    says what happened to it.
+    """
+    _, address = served
+
+    def broken(path):
+        raise RuntimeError("the file is broken in a way nobody knows")
+
+    monkeypatch.setattr(web.loader, "read", broken)
+    page = _post(address, "the-token", "/documents", files={"file": ("notes.md", DOCUMENT.encode())})
+
+    assert "the file is broken in a way nobody knows" in page
+    assert "the documents" in page.lower()
+
+
 def test_the_document_is_written_into_the_index(served, monkeypatch):
     """The button writes the document into the index: the model is asked."""
     server, address = served
