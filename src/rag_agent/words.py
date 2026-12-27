@@ -372,6 +372,30 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the request is bigger than the page can take ({size})",
         "zh": "请求比页面能接下的还大（{size}）",
     },
+    "the_document_is_being_read": {
+        "en": "the document is being read",
+        "zh": "文档正在读",
+    },
+    "the_page_is_being_read": {
+        "en": "the page is being read: page {done} of {total}",
+        "zh": "正在读第 {done} 页，共 {total} 页",
+    },
+    "the_document_is_being_cut": {
+        "en": "the document is being cut into pieces",
+        "zh": "文档正在切成碎片",
+    },
+    "the_document_is_read": {
+        "en": "the document is read: {count} pieces",
+        "zh": "文档读好了：{count} 块",
+    },
+    "reading_the_document": {
+        "en": "reading {name}",
+        "zh": "正在读 {name}",
+    },
+    "reading_the_page": {
+        "en": "reading {name}: page {done} of {total}",
+        "zh": "正在读 {name}：第 {done} 页，共 {total} 页",
+    },
     "not_read": {
         "en": "not read: {count} documents",
         "zh": "没有读进来：{count} 篇文档",

@@ -12,6 +12,7 @@ away before the new ones are put down.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,11 @@ BATCH = 32
 
 GROUP = 512
 """How many pieces are held in the memory at once. A group is embedded, then written."""
+
+Progress = Callable[[str, int, int | None], None]
+"""Where the reader is: the document it reads, the page it is on, and the
+pages there are. A reader that does not count its pages says nothing of the
+number: the pages are not known, and not known is not zero."""
 
 
 def _hidden(path: Path) -> bool:
@@ -46,7 +52,12 @@ def _item(item: tuple[Any, ...]) -> tuple[str, str, float, int, list[Any], Usage
     return str(item[0]), str(item[1]), 0.0, 0, [], Usage()
 
 
-def _read(path: Path, model: Any = None, root: str = "") -> tuple[str, str, float, int, list[Any], Usage]:
+def _read(
+    path: Path,
+    model: Any = None,
+    root: str = "",
+    progress: Callable[[int, int | None], None] | None = None,
+) -> tuple[str, str, float, int, list[Any], Usage]:
     """A document of the disk: its text, and when it was last touched.
 
     The text comes from the loader: every kind of file has its own reader, and
@@ -56,8 +67,10 @@ def _read(path: Path, model: Any = None, root: str = "") -> tuple[str, str, floa
 
     The root is the folder that owns the document: a picture that the document
     points at is read inside that folder, and nowhere else.
+
+    The progress is where the reader is, and it is said as the reader goes.
     """
-    read = read_file(path, model, root)
+    read = read_file(path, model, root, progress)
     stat = path.stat()
     return str(path), read.text, float(stat.st_mtime), int(stat.st_size), list(read.notices), read.usage
 
@@ -187,18 +200,42 @@ class Documents:
     """What the reading of the documents cost."""
 
 
-def read_documents(paths: list[Path], vision: Any = None, owners: dict[str, str] | None = None) -> Documents:
+def _progress_of(progress: Progress | None, path: Path) -> Callable[[int, int | None], None] | None:
+    """The progress of one document, said with the name of the document.
+
+    The loader knows the page the reader is on; the name of the file is known
+    here, and a progress without a name is a progress of nothing.
+    """
+    if progress is None:
+        return None
+
+    def say(done: int, total: int | None) -> None:
+        progress(str(path), done, total)
+
+    return say
+
+
+def read_documents(
+    paths: list[Path],
+    vision: Any = None,
+    owners: dict[str, str] | None = None,
+    progress: Progress | None = None,
+) -> Documents:
     """The documents of the disk, read once.
 
     A document that cannot be read does not stop the others: the others are
     worth indexing, and the one that failed is remembered and said at the
     end. One unreadable file must not take the whole folder with it.
+
+    The progress is said while the documents are read: a document of a
+    hundred pages takes a minute, and a minute of silence is a minute of
+    not knowing.
     """
     found = Documents()
     for path in paths:
         root = str((owners or {}).get(str(path)) or "")
         try:
-            source, text, mtime, size, notices, spent = _read(path, vision, root)
+            source, text, mtime, size, notices, spent = _read(path, vision, root, _progress_of(progress, path))
         except LoaderError as error:
             found.failures.append((str(path), str(error)))
             continue

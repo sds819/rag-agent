@@ -985,10 +985,10 @@ def test_the_documents_of_a_dual_write_are_read_once(tmp_path, monkeypatch):
     reads: list[str] = []
     real = index.read_file
 
-    def counted(path, model=None, root=""):
+    def counted(path, model=None, root="", progress=None):
         """The reading of a file: it is counted, and it goes on."""
         reads.append(str(path))
-        return real(path, model, root)
+        return real(path, model, root, progress)
 
     monkeypatch.setattr(index, "read_file", counted)
 
@@ -1009,6 +1009,37 @@ def test_the_documents_of_a_dual_write_are_read_once(tmp_path, monkeypatch):
 
     assert code == 0
     assert len(reads) == 1
+
+
+def test_the_ingest_says_where_the_reader_is(tmp_path, monkeypatch, capsys):
+    """A document of a hundred pages takes a minute, and the one who waits wants to know.
+
+    The reading of the documents is said while it goes on, and it goes to the
+    error output: the answer of the command is on the standard output, and a
+    program that reads it must not find the reading of a document in it.
+    """
+    pytest.importorskip("pypdf")
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "a.pdf").write_bytes(pdf_bytes(["The cat sleeps in the room of the context."]))
+    db = tmp_path / "index.db"
+
+    code = cli.main(["ingest", str(docs), "--db", str(db)])
+
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "reading a.pdf: page 1 of 1" in err
+    """The page the reader is on is said, and the pages there are."""
+
+    code = cli.main(["--lang", "zh", "ingest", str(docs), "--db", str(db)])
+
+    err = capsys.readouterr().err
+    assert code == 0
+    assert "正在读 a.pdf：第 1 页，共 1 页" in err
+    """The words of the command are in both languages."""
 
 
 def test_the_ingest_says_what_it_cost(tmp_path, monkeypatch, capsys):
@@ -1074,10 +1105,10 @@ def test_the_corpus_of_a_comparison_is_read_once(tmp_path, monkeypatch):
     reads: list[str] = []
     real = index.read_file
 
-    def counted(path, model=None, root=""):
+    def counted(path, model=None, root="", progress=None):
         """The reading of a file: it is counted, and it goes on."""
         reads.append(str(path))
-        return real(path, model, root)
+        return real(path, model, root, progress)
 
     monkeypatch.setattr(index, "read_file", counted)
     corpus = len(index.documents([str(CORPUS)]))
@@ -1202,10 +1233,10 @@ def test_a_document_that_is_there_already_is_not_read_again(tmp_path, monkeypatc
     reads: list[str] = []
     real = index.read_file
 
-    def counted(path, model=None, root=""):
+    def counted(path, model=None, root="", progress=None):
         """The reading of a file: it is counted, and it goes on."""
         reads.append(str(path))
-        return real(path, model, root)
+        return real(path, model, root, progress)
 
     monkeypatch.setattr(index, "read_file", counted)
 

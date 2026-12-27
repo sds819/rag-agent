@@ -1112,3 +1112,58 @@ def test_an_embedded_object_that_cannot_be_read_is_said(tmp_path):
     said = [notice for notice in notices if notice.kind == document.EMBEDDED]
     assert said
     assert said[0].count == 1
+
+
+def test_the_reader_of_a_pdf_says_where_it_is(tmp_path):
+    """A pdf takes a moment, and the one who waits wants to know it.
+
+    The reader of a pdf says after every page where it is, so that the page
+    of the browser can say it too.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_bytes(["The words of the first page.", "The words of the second page."]))
+
+    said = []
+    loader.read(path, None, "", lambda done, total: said.append((done, total)))
+
+    assert said
+    assert said[-1] == (said[-1][0], said[-1][1])
+    assert said[-1][0] == said[-1][1]
+    """The last thing the reader says is that it is done."""
+
+
+def test_a_reader_that_cannot_count_its_pages_says_that_it_is_reading(tmp_path):
+    """A document of a minute must not be a minute of silence.
+
+    A reader that does not count its pages cannot say which page it is on,
+    but it says that it is reading: the number of the pages is not known,
+    and not known is not zero.
+    """
+    path = tmp_path / "a.md"
+    path.write_text("the words of the document", encoding="utf-8")
+
+    said = []
+    loader.read(path, None, "", lambda done, total: said.append((done, total)))
+
+    assert said == [(0, None)]
+    """The reader says that it is reading, and says no page of nothing."""
+
+
+def test_a_reader_the_user_added_is_not_asked_to_change(tmp_path):
+    """The list of the readers is open, and a reader is read the way it was.
+
+    A reader that cannot say where it is is read the way it always was: the
+    user is not asked to change the reader they wrote.
+    """
+
+    def _read(path, model=None, root=""):
+        return document.Document("the words of the reader that was added")
+
+    reader = loader.register(loader.Reader("notes", (".notes",), _read))
+    try:
+        path = tmp_path / "a.notes"
+        path.write_text("words", encoding="utf-8")
+
+        assert loader.read(path, None, "", lambda done, total: None).text == "the words of the reader that was added"
+    finally:
+        loader.unregister(reader)

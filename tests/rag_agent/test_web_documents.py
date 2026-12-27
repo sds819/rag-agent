@@ -7,6 +7,7 @@ document was cut into.
 
 from __future__ import annotations
 
+import http.client
 import threading
 import urllib.error
 import urllib.request
@@ -16,7 +17,7 @@ from urllib.parse import quote, urlencode
 
 import pytest
 
-from rag_agent import web
+from rag_agent import document, web
 from rag_agent.store import Store
 
 from .documents import pdf_placed
@@ -274,6 +275,52 @@ def test_the_body_that_is_refused_is_read_to_the_end():
     assert body.taken >= 100 << 20
 
 
+def test_the_page_shows_the_progress_of_the_parse(served, monkeypatch, tmp_path):
+    """The user waits for the document, and the page says where the reader is.
+
+    The answer comes in pieces: the head of the page at once, and the
+    progress of the read while the document is still being read. A minute of
+    nothing on the screen is a minute of not knowing.
+    """
+    _, address = served
+    release = threading.Event()
+
+    def slow_read(path, model=None, root="", progress=None):
+        if progress is not None:
+            progress(1, 79)
+        release.wait(10)
+        return document.Document(DOCUMENT)
+
+    monkeypatch.setattr(web.loader, "read", slow_read)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+    content_type, body = _body({"token": "the-token"}, {"file": ("a.pdf", path.read_bytes())})
+
+    port = int(address.rsplit(":", 1)[1])
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("POST", "/documents", body=body, headers={"Content-Type": content_type})
+        response = connection.getresponse()
+        assert response.status == 200
+        first = ""
+        while "the page is being read" not in first:
+            chunk = response.read1(4096).decode("utf-8")
+            if not chunk:
+                break
+            first += chunk
+        """The head of the page is at once, and the progress is in it."""
+        assert "the page is being read: page 1 of 79" in first
+        release.set()
+        rest = response.read().decode("utf-8")
+    finally:
+        release.set()
+        connection.close()
+
+    """The page is still the whole page when the document is read."""
+    assert "The cat sleeps in the room of the context." in rest
+    assert "the document after the cut" in rest
+
+
 def test_a_document_that_cannot_be_read_at_all_is_said(served, monkeypatch):
     """A document that breaks the reader is said, and the page is still a page.
 
@@ -282,7 +329,7 @@ def test_a_document_that_cannot_be_read_at_all_is_said(served, monkeypatch):
     """
     _, address = served
 
-    def broken(path):
+    def broken(path, model=None, root="", progress=None):
         raise RuntimeError("the file is broken in a way nobody knows")
 
     monkeypatch.setattr(web.loader, "read", broken)

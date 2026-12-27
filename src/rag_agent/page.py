@@ -357,6 +357,17 @@ button:active { transform: scale(.98); }
 }
 .notice.good { color: var(--good); }
 .notice.bad { color: var(--bad); }
+/* The progress of the parse: the lines come one after the other while the
+   document is read, and only the newest one is seen — the older ones are
+   hidden, so the page keeps its shape under the one who waits. */
+.progress {
+  margin-top: .5rem;
+  font-size: .84rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.progress-line { display: none; }
+.progress-line:last-child { display: block; }
 .cost {
   font-size: .82rem;
   color: var(--muted);
@@ -700,7 +711,7 @@ def turn(question: str, answer: str, notes: str = "", pieces: str = "") -> str:
 
 # ---- the page of the documents ----
 
-DOCUMENTS_TEMPLATE = Template(
+DOCUMENTS_HEAD = Template(
     """<!doctype html>
 <html lang="$lang">
 <head>
@@ -719,7 +730,19 @@ DOCUMENTS_TEMPLATE = Template(
     $collection
     <a href="/">$back_to_the_talk</a>
   </header>
+  <div class="progress">
+"""
+)
+"""The page of the documents, up to the place where the progress stands.
 
+The page is written in two pieces: the head comes first, and the browser
+paints it while the document is still being read. The progress is written
+between the two pieces.
+"""
+
+DOCUMENTS_TAIL = Template(
+    """
+  </div>
   $notice
 
   <div class="docs">
@@ -736,6 +759,11 @@ DOCUMENTS_TEMPLATE = Template(
 </html>
 """
 )
+"""The page of the documents, from the notice to the end.
+
+The notice is here and not in the head: what was not read of the document
+is known only when the document has been read.
+"""
 
 
 @dataclass
@@ -755,13 +783,30 @@ class Documents:
     """The words of the page, in the language of the page."""
 
 
-def render_documents(view: Documents) -> str:
-    """The page of the documents: the glass, the same words, and the documents.
+def documents_head(view: Documents) -> str:
+    """The head of the page of the documents: the glass, and the words above it.
 
-    The columns of the page are three and they are three from the first
-    moment: the way in, the original, and the pieces. A document that is not
-    chosen yet leaves its two columns waiting, so that the page does not
-    change its shape under the user.
+    The page is sent in two pieces while the document is read: this is the
+    first, and the browser paints it at once.
+    """
+    return DOCUMENTS_HEAD.substitute(
+        style=STYLE,
+        lang=escape(view.language),
+        collection=view.collection,
+        back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
+    )
+
+
+def documents_tail(view: Documents) -> str:
+    """The tail of the page of the documents: the notice and the three columns.
+
+    The columns are three and they are three from the first moment: the way
+    in, the original, and the pieces. A document that is not chosen yet
+    leaves its two columns waiting, so that the page does not change its
+    shape under the user.
+
+    The notice is here and not in the head: what was not read of the
+    document is known only when the document has been read.
     """
     words = view.placeholders
     center = view.original or waiting(
@@ -773,18 +818,34 @@ def render_documents(view: Documents) -> str:
         words.get("the_parsed_waits", "the pieces of the document will be here"),
     )
     panes = f'<div class="col center">{center}</div><div class="col right">{right}</div>'
-    return DOCUMENTS_TEMPLATE.substitute(
-        style=STYLE,
-        lang=escape(view.language),
-        token=escape(view.token),
-        collection=view.collection,
+    return DOCUMENTS_TAIL.substitute(
         notice=view.notice,
         form=view.form,
         panes=panes,
         uploads=view.uploads,
         sources=view.sources,
-        back_to_the_talk=escape(words.get("back_to_the_talk", "back to the talk")),
     )
+
+
+def render_documents(view: Documents) -> str:
+    """The page of the documents: the glass, the same words, and the documents.
+
+    The columns of the page are three and they are three from the first
+    moment: the way in, the original, and the pieces. A document that is not
+    chosen yet leaves its two columns waiting, so that the page does not
+    change its shape under the user.
+    """
+    return documents_head(view) + documents_tail(view)
+
+
+def progress_line(text: str) -> str:
+    """A line of the progress of the parse: where the reader is now.
+
+    The lines come one after the other while the document is read, and the
+    page shows the newest one: the older ones stay in the page, but they are
+    not seen.
+    """
+    return f'<div class="progress-line">{escape(text)}</div>'
 
 
 def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:

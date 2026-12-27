@@ -86,6 +86,7 @@ class Reader:
         kind: str,
         suffixes: tuple[str, ...],
         read: Callable[..., document.Document],
+        tells_progress: bool = False,
     ) -> None:
         self.kind = kind
         """The kind of the files this reader reads: what the suffix says it is."""
@@ -93,17 +94,40 @@ class Reader:
         """The suffixes that are this reader's own."""
         self._read = read
         """The way the files of this family are read."""
+        self.tells_progress = tells_progress
+        """Whether this reader can say where it is while it reads.
+
+        A reader that can is given the progress to say; a reader that cannot
+        is read the way it was before. The list of the readers is open, and
+        a reader the user added is not asked to change.
+        """
 
     def reads(self, suffix: str) -> bool:
         """Whether this reader reads the files of that suffix."""
         return suffix.lower() in self.suffixes
 
-    def read(self, path: Path, model: Any = None, root: str = "") -> document.Document:
+    def read(
+        self,
+        path: Path,
+        model: Any = None,
+        root: str = "",
+        progress: Callable[[int, int | None], None] | None = None,
+    ) -> document.Document:
         """The document of the file, and the notices of what was not read of it.
 
         The root is the folder the user gave: a picture that the document
         points at is read inside it, and nowhere else.
+
+        The progress is where the reader is: a reader that counts its pages
+        is given the pages to say. A reader that does not count says that it
+        is reading — a minute of silence is a minute of not knowing.
         """
+        if progress is None:
+            return self._read(path, model, root)
+        if self.tells_progress:
+            return self._read(path, model, root, progress)
+        progress(0, None)
+        """The reader does not count its pages: it says that it is reading."""
         return self._read(path, model, root)
 
 
@@ -276,7 +300,12 @@ def _notices_of(pictures: _Pictures) -> list[document.Notice]:
     return notices
 
 
-def _pdf(path: Path, model: Any = None, root: str = "") -> document.Document:
+def _pdf(
+    path: Path,
+    model: Any = None,
+    root: str = "",
+    progress: Callable[[int, int], None] | None = None,
+) -> document.Document:
     """The words of a pdf: its titles and its paragraphs.
 
     A pdf is a picture of a page, so the reader puts the lines back into the
@@ -286,9 +315,12 @@ def _pdf(path: Path, model: Any = None, root: str = "") -> document.Document:
 
     The model is the one that sees: the figures of the document are read by
     it, when there is one.
+
+    The progress is where the reader is: a pdf of a hundred pages of pictures
+    takes a minute, and the page says where it is.
     """
     try:
-        return pdf.read(path, model)
+        return pdf.read(path, model, progress=progress)
     except pdf.PdfError as error:
         raise LoaderError(str(error)) from error
 
@@ -371,7 +403,7 @@ READERS: list[Reader] = [
     Reader(RST, (".rst",), _words),
     Reader(HTML, (".html", ".htm"), _markup),
     Reader(CSV, (".csv", ".tsv"), _rows),
-    Reader(PDF, (".pdf",), _pdf),
+    Reader(PDF, (".pdf",), _pdf, tells_progress=True),
     Reader(WORD, (".docx", ".docm", ".doc"), _office),
     Reader(EXCEL, (".xlsx", ".xlsm", ".xls"), _office),
     Reader(POWERPOINT, (".pptx", ".pptm", ".ppt"), _office),
@@ -454,7 +486,12 @@ def accept() -> str:
     return ",".join(sorted(kinds()))
 
 
-def read(path: Path | str, model: Any = None, root: str = "") -> document.Document:
+def read(
+    path: Path | str,
+    model: Any = None,
+    root: str = "",
+    progress: Callable[[int, int | None], None] | None = None,
+) -> document.Document:
     """A document of the disk: its words, and what could not be read of it.
 
     The words of a text file are its text. The words of an html file are its
@@ -472,10 +509,13 @@ def read(path: Path | str, model: Any = None, root: str = "") -> document.Docume
 
     The root is the folder the user gave: a picture that the document points
     at is read inside it, and nowhere else.
+
+    The progress is where the reader is: a reader that can say says, and a
+    reader that cannot says that it is reading.
     """
     path = Path(path)
     reader = reader_of(path)
     if reader is None:
         kind = suffix_of(path) or "none"
         raise LoaderError(f"the agent cannot read '{path.name}': the kind '{kind}' is not known")
-    return reader.read(path, model, root)
+    return reader.read(path, model, root, progress)

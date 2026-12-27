@@ -63,6 +63,7 @@ from __future__ import annotations
 import math
 import re
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -1268,6 +1269,33 @@ def _words_of(found: list[_Fragment], boxes: list[tuple[float, float, float, flo
     return lines
 
 
+def _pages_of(
+    reader: Any,
+    fonts: _Fonts,
+    path: Path,
+    progress: Callable[[int, int], None] | None = None,
+) -> list[_Page]:
+    """The pages of a pdf, one after the other, and where the reader is.
+
+    The scan of a page is read with the page: the words of a scan are the
+    words of that page, and a page is read when both are done. So the
+    progress counts the pages that are really read, and not the pages whose
+    words were taken out of them.
+
+    The progress is said after every page: a page of a big document takes a
+    moment, and the one who waits wants to know that the reader is alive.
+    """
+    pages = []
+    total = len(reader.pages)
+    for number, page in enumerate(reader.pages, start=1):
+        found = _lines_of(page, number, reader, fonts)
+        _scan_of(found, path)
+        pages.append(found)
+        if progress is not None:
+            progress(number, total)
+    return pages
+
+
 def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
     """The lines of a page: the words that stand on one height.
 
@@ -1412,8 +1440,8 @@ def _line_of(line: ocr.Line) -> _Line:
     )
 
 
-def _scans_of(pages: list[_Page], path: Path) -> None:
-    """The scans are read by the OCR program, when it is there.
+def _scan_of(page: _Page, path: Path) -> None:
+    """The scan of a page is read by the OCR program, when it is there.
 
     A scan that the program reads is a page of the document like any other:
     its words go through the same reader, so the titles and the paragraphs
@@ -1421,19 +1449,18 @@ def _scans_of(pages: list[_Page], path: Path) -> None:
     read keeps its mark, and the reason is said — the tools that are missing,
     or what the program said.
     """
-    for page in pages:
-        if page.kind != scan.SCAN:
-            continue
-        try:
-            found = ocr.read(path, page.number)
-        except ocr.OcrError as error:
-            page.reason = error.reason
-            continue
-        if not found:
-            page.reason = scan.NO_WORDS
-            continue
-        page.lines = [_line_of(line) for line in found]
-        page.kind = scan.READ
+    if page.kind != scan.SCAN:
+        return
+    try:
+        found = ocr.read(path, page.number)
+    except ocr.OcrError as error:
+        page.reason = error.reason
+        return
+    if not found:
+        page.reason = scan.NO_WORDS
+        return
+    page.lines = [_line_of(line) for line in found]
+    page.kind = scan.READ
 
 
 def _picture_of(page: Any, figure: _Figure) -> tuple[bytes, str, str]:
@@ -1985,7 +2012,12 @@ def _attachments_of(reader: Any) -> list[tuple[str, bytes]]:
     return found
 
 
-def read(path: Path | str, model: Any = None, depth: int = 0) -> document.Document:
+def read(
+    path: Path | str,
+    model: Any = None,
+    depth: int = 0,
+    progress: Callable[[int, int], None] | None = None,
+) -> document.Document:
     """The words of a pdf, as markdown: its titles and its paragraphs.
 
     The reader of a pdf is not always installed: the extra
@@ -1996,6 +2028,9 @@ def read(path: Path | str, model: Any = None, depth: int = 0) -> document.Docume
 
     The files the pdf carries are read too: they are documents of their own,
     and the depth says how deep that goes.
+
+    The progress is where the reader is: a page of a big document takes a
+    moment, and the one who waits wants to know that the reader is alive.
     """
     try:
         from pypdf import PdfReader
@@ -2006,11 +2041,10 @@ def read(path: Path | str, model: Any = None, depth: int = 0) -> document.Docume
     try:
         reader = PdfReader(str(path))
         fonts = _Fonts()
-        pages = [_lines_of(page, number, reader, fonts) for number, page in enumerate(reader.pages, start=1)]
+        pages = _pages_of(reader, fonts, path, progress)
     except Exception as error:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 
-    _scans_of(pages, path)
     usage = Usage()
     if model is not None:
         usage = _figures_of(pages, path, model)

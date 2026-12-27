@@ -240,6 +240,27 @@ def _weights(given: str) -> list[float] | None:
     return values
 
 
+def _progress(language: str) -> index.Progress:
+    """Where the reader is, said while the documents are read.
+
+    A document of a hundred pages takes a minute, and a minute of silence is
+    a minute of not knowing. The words go to the error output: the answer of
+    the command is on the standard output, and a program that reads it must
+    not find the reading of a document in the middle of it.
+    """
+
+    def say(source: str, done: int, total: int | None) -> None:
+        name = Path(source).name
+        if total is None:
+            """The reader does not count its pages: it says that it is reading."""
+            said = words.text("reading_the_document", language).format(name=name)
+        else:
+            said = words.text("reading_the_page", language).format(name=name, done=done, total=total)
+        print(said, file=sys.stderr, flush=True)
+
+    return say
+
+
 def _ingest(args: Any, language: str) -> int:
     """The documents are read, and the index is written.
 
@@ -269,7 +290,7 @@ def _ingest(args: Any, language: str) -> int:
     if other:
         targets.append((other, _models_of_collection(args.db, other, args.embedding)))
     """The documents are read once: every collection embeds them in its own space."""
-    documents = index.read_documents(files, models.vision_model(), owners)
+    documents = index.read_documents(files, models.vision_model(), owners, progress=_progress(language))
     cutter = index.Cutter()
     for name, models in targets:
         try:
@@ -415,7 +436,7 @@ def _sync(args: Any, language: str) -> int:
         files.append(path)
         owners[str(path)] = str(row["root"] or "")
     source.close()
-    documents = index.read_documents(files, models.vision_model(), owners)
+    documents = index.read_documents(files, models.vision_model(), owners, progress=_progress(language))
     indexer = index.Indexer(
         target,
         embedder,
@@ -1225,7 +1246,7 @@ def _eval_compare(args: Any, chosen: list[evaluate.Golden], names: list[str], la
         print(words.text("the_golden_is_empty", language))
         return 1
     """The corpus is read once and cut once: the two runs share the work."""
-    documents = index.read_documents(files, _models(names[0]).vision_model())
+    documents = index.read_documents(files, _models(names[0]).vision_model(), progress=_progress(language))
     cutter = index.Cutter()
     with tempfile.TemporaryDirectory() as work:
         for name in names:

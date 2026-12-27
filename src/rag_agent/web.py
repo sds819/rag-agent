@@ -23,6 +23,7 @@ import socket
 import threading
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from contextlib import closing, suppress
 from datetime import datetime
 from http.cookies import SimpleCookie
@@ -135,6 +136,25 @@ def _notices_of(read: Any, language: str) -> str:
     return "".join(page.note(_escape(document.notice_words(notice, language))) for notice in read.notices)
 
 
+def _pages_of(say: Callable[[str], None] | None, language: str) -> Callable[[int, int | None], None] | None:
+    """The pages of a document, said as they are read.
+
+    A reader that counts its pages says which page it is on. A reader that
+    does not count says that it is reading: the pages are not known, and not
+    known is not zero.
+    """
+    if say is None:
+        return None
+
+    def pages(done: int, total: int | None) -> None:
+        if total is None:
+            say(words.text("the_document_is_being_read", language))
+            return
+        say(words.text("the_page_is_being_read", language).format(done=done, total=total))
+
+    return pages
+
+
 class Handler(BaseHTTPRequestHandler):
     """The requests of the page: the form, the answer, and the models."""
 
@@ -217,13 +237,38 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        self._send_the_cookie()
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
+    def _send_the_cookie(self) -> None:
+        """The talk of the browser is given a name, when it has none."""
         if getattr(self, "_new_session", False):
             """The browser had no talk of its own: it is given one, and it keeps it."""
             self.send_header(
                 "Set-Cookie",
                 f"{SESSION_COOKIE}={self._session}; Path=/; Max-Age={SESSION_AGE}; SameSite=Lax",
             )
+
+    def _send_the_head_of_a_page(self) -> None:
+        """The answer of a page that is written while the document is read.
+
+        The page comes in pieces: the head of it goes out first, and the
+        browser paints it at once. The rest follows while the document is
+        still being read, and the length of it is not known before — so the
+        answer ends when the connection ends.
+        """
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self._send_the_cookie()
         self.end_headers()
+        self.close_connection = True
+        """The answer has no length: the browser reads it until the end."""
+
+    def _say(self, body: str) -> None:
+        """A piece of the page is written out, and the browser sees it now."""
         self.wfile.write(body.encode("utf-8"))
 
     def session(self) -> str:
@@ -273,7 +318,10 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse()
             return
         if self._path() == "/documents":
-            self._send(self._documents_page(shown=self._wanted_document()))
+            """The page of the documents is written while the document is read:
+            a document that was brought before is read again, and that takes
+            a moment."""
+            self._stream_the_documents(shown=self._wanted_document())
             return
         self._send(self._render(run=self._wanted_run()))
 
@@ -328,21 +376,23 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/documents":
             try:
                 source, notice = self._bring(parts)
-                body = self._documents_page(notice=notice, shown=source)
             except Exception as error:  # noqa: BLE001 - the page must not fall over
                 """The user brought a file and the page could not take it: the
                 page says what happened, and the page is still a page."""
-                body = self._documents_page(
-                    notice=page.note(
-                        _escape(
-                            words.text("cannot_read", self.language).format(
-                                what=str(error) or type(error).__name__,
-                            )
-                        ),
-                        "bad",
+                self._send(
+                    self._documents_page(
+                        notice=page.note(
+                            _escape(
+                                words.text("cannot_read", self.language).format(
+                                    what=str(error) or type(error).__name__,
+                                )
+                            ),
+                            "bad",
+                        )
                     )
                 )
-            self._send(body)
+                return
+            self._stream_the_documents(notice=notice, shown=source)
             return
         if path == "/documents/ingest":
             self._send(self._documents_page(notice=self._ingest(upload.text_of(parts.get("source")))))
@@ -783,6 +833,55 @@ class Handler(BaseHTTPRequestHandler):
         )
         return page.render_documents(view)
 
+    def _stream_the_documents(self, notice: str = "", shown: str = "") -> None:
+        """The page of the documents, written while the document is read.
+
+        The user brought a document and waits: a pdf of a hundred pages of
+        pictures takes a minute, and a minute of nothing on the screen is a
+        minute of not knowing. So the page is written in pieces — the head of
+        it at once, the progress of the read as it goes, and the pieces of
+        the document at the end.
+        """
+        said = self._words_of_the_documents_page()
+        view = page.Documents(
+            token=self.token,
+            language=self.language,
+            collection=self._collection_chip(),
+            notice=notice,
+            form=page.upload_form(self.token, said, loader.accept()),
+            uploads=page.files(self._uploads(), said["the_uploads"]),
+            sources=page.files(self._recent_documents(), said["documents"]),
+            placeholders=said,
+        )
+        self._send_the_head_of_a_page()
+        self._say(page.documents_head(view))
+        if shown:
+            try:
+                shown = self._where(shown)
+                original, parsed, trouble = self._parse(shown, said, say=self._progress)
+            except Exception as error:  # noqa: BLE001 - the page must not fall over
+                """The page has already begun, so it has to end: the notice
+                says what happened, and the page is still a page."""
+                original, parsed = "", ""
+                trouble = page.note(
+                    _escape(
+                        words.text("cannot_read", self.language).format(
+                            what=str(error) or type(error).__name__,
+                        )
+                    ),
+                    "bad",
+                )
+            view.original = original
+            view.parsed = parsed
+            view.notice = trouble or notice
+        else:
+            view.notice = notice
+        self._say(page.documents_tail(view))
+
+    def _progress(self, text: str) -> None:
+        """A line of the progress of the parse, said to the one who waits."""
+        self._say(page.progress_line(text))
+
     def _where(self, shown: str) -> str:
         """Where the document that is shown is: a path, or a name in the home.
 
@@ -831,12 +930,20 @@ class Handler(BaseHTTPRequestHandler):
             return where, ""
         return "", page.note(_escape(words.text("nothing_to_read", language)), "bad")
 
-    def _parse(self, source: str, said: dict[str, str]) -> tuple[str, str, str]:
+    def _parse(
+        self,
+        source: str,
+        said: dict[str, str],
+        say: Callable[[str], None] | None = None,
+    ) -> tuple[str, str, str]:
         """The document is read and cut into its pieces.
 
         No model is asked: a parse is a cut and a count of tokens, and it is
         free. The words of the document and the pieces it was cut into are
         returned, and a sentence when the document could not be read.
+
+        The say is where the reader is: the page says it while the document
+        is read, and while it is cut.
         """
         language = self.language
         path = Path(source)
@@ -850,7 +957,7 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
         try:
-            read = loader.read(path)
+            read = loader.read(path, None, "", _pages_of(say, language))
         except loader.LoaderError as error:
             return (
                 "",
@@ -876,6 +983,8 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
         text = read.text
+        if say is not None:
+            say(words.text("the_document_is_being_cut", language))
         items = []
         for piece in chunk_document(text, str(path)):
             for child in piece.children:
@@ -888,6 +997,8 @@ class Handler(BaseHTTPRequestHandler):
                         said["tokens"],
                     )
                 )
+        if say is not None:
+            say(words.text("the_document_is_read", language).format(count=len(items)))
         action = page.ingest_form(self.token, str(path), said["write_into_the_index"])
         return (
             page.original(text, said["the_original"]),
