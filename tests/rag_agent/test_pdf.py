@@ -571,6 +571,93 @@ def test_the_picture_inside_a_form_is_a_picture_of_the_page(tmp_path):
     assert "[image (page 1)]" in text
 
 
+def test_the_words_of_a_form_stand_where_the_form_puts_them(tmp_path):
+    """A form is a page of its own: its words stand where the form puts them.
+
+    A form has a matrix of its own, and the page that draws it has a matrix
+    too. A reader that knows only the first one puts the words of the form
+    at the bottom of the page, and reads the page in the wrong order.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 100, 20, "The words of the page.")]],
+            form_words=[(0, 70.0, 600.0, 2.0, 2.0, "The words of a form.")],
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert text.index("The words of a form.") < text.index("The words of the page.")
+
+
+def test_the_drawing_inside_a_form_is_a_drawing_of_the_page(tmp_path):
+    """The curves of a form are the curves of the page.
+
+    A chart that a program put into a form is a chart of the page, and the
+    reader has to say that it is there: the page is drawn, and the model that
+    sees is asked about the page.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 600, 20, "The words of the page are many enough to be a page.")]],
+            form_curves=[(0, 50.0, 100.0, 3.0, 3.0, "")],
+        )
+    )
+    model = FakeVision(answer="a chart of the revenue by quarter")
+
+    read = loader.read(path, model)
+
+    assert "[image (page 1)]" in read.text
+    assert "a chart of the revenue by quarter" in read.text
+    assert model.calls == 1
+
+
+def test_the_curves_of_a_form_that_holds_the_words_are_not_a_drawing(tmp_path):
+    """The curves of a form that holds the words of the page are the words.
+
+    The letters of a book that is drawn and not typed are curves too, and
+    the money of a call is not spent on every page that has a line in it.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 100, 20, "A line of the page.")]],
+            form_curves=[(0, 70.0, 600.0, 2.0, 2.0, "The words of a form are many enough to be a page.")],
+        )
+    )
+    model = FakeVision()
+
+    read = loader.read(path, model)
+
+    assert read.text.index("The words of a form are many enough to be a page.") < read.text.index("A line of the page.")
+    assert "[image (page 1)]" not in read.text
+    assert model.calls == 0
+
+
+def test_the_letters_of_a_form_are_the_size_they_stand_at(tmp_path):
+    """A chart is drawn big and shrunk into its place: its letters are small.
+
+    The font of a chart may be a big one, and the letters of it stand small
+    on the page. What the reader compares is what stands on the page: the
+    letters of a chart are labels, and a label is not a title.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[(70, 100, 10, "The words of the page are many enough to be a page.")]],
+            form_curves=[(0, 70.0, 600.0, 0.2, 0.2, "65.0")],
+            form_size=24.0,
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "65.0" in text
+    assert "#" not in text
+
+
 def test_the_words_of_a_file_the_pdf_carries_are_read(tmp_path):
     """A pdf may carry a file of its own: the words of it are the words of it.
 

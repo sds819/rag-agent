@@ -68,6 +68,9 @@ def pdf_placed(
     drawings: list[tuple[int, float, float, float, float]] = (),
     forms: list[tuple[int, float, float, float, float]] = (),
     side: int = PICTURE_SIDE,
+    form_words: list[tuple[int, float, float, float, float, str]] = (),
+    form_curves: list[tuple[int, float, float, float, float, str]] = (),
+    form_size: float = 12.0,
 ) -> bytes:
     """A pdf whose lines stand where the test puts them.
 
@@ -86,6 +89,15 @@ def pdf_placed(
 
     A form is a page of its own inside the page: a form holds a picture, and
     the picture of the form is a picture of the page.
+
+    A form of words holds the words, and a form of curves holds the curves
+    of a chart (and the words that stand beside them: a chart and its labels
+    are one form). Both are a page, a place (x, y) and a size (width,
+    height) — the size is how much the form is stretched by.
+
+    The letters of a form are written with a font of `form_size`: a chart is
+    drawn big and shrunk into its place, and the letters of it are small on
+    the page even when the font of them is a big one.
     """
     objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>"]
     kids = " ".join(f"{3 + number * 2} 0 R" for number in range(len(pages)))
@@ -94,14 +106,20 @@ def pdf_placed(
     first_picture = font + 1
     first_form = first_picture + len(pictures)
     first_form_picture = first_form + len(forms)
+    first_form_words = first_form_picture + len(forms)
+    first_form_curves = first_form_words + len(form_words)
     for number, lines in enumerate(pages):
         page = 3 + number * 2
         content = page + 1
         of_page = [p for p in pictures if p[0] == number]
         of_drawing = [d for d in drawings if d[0] == number]
         of_form = [form for form in forms if form[0] == number]
+        of_words = [form for form in form_words if form[0] == number]
+        of_curves = [form for form in form_curves if form[0] == number]
         xobjects = [f"/Im{index} {first_picture + index} 0 R" for index, _ in enumerate(of_page)]
         xobjects += [f"/Fm{index} {first_form + index} 0 R" for index, _ in enumerate(of_form)]
+        xobjects += [f"/Fw{index} {first_form_words + index} 0 R" for index, _ in enumerate(of_words)]
+        xobjects += [f"/Fc{index} {first_form_curves + index} 0 R" for index, _ in enumerate(of_curves)]
         resources = f"/Font << /F1 {font} 0 R >>"
         if xobjects:
             resources += f" /XObject << {' '.join(xobjects)} >>"
@@ -116,6 +134,10 @@ def pdf_placed(
             stream += f"q {width} 0 0 {height} {x} {y} cm /Im{index} Do Q\n"
         for index, (_, x, y, width, height) in enumerate(of_form):
             stream += f"q {width} 0 0 {height} {x} {y} cm /Fm{index} Do Q\n"
+        for index, (_, x, y, width, height, _words) in enumerate(of_words):
+            stream += f"q {width} 0 0 {height} {x} {y} cm /Fw{index} Do Q\n"
+        for index, (_, x, y, width, height, _words) in enumerate(of_curves):
+            stream += f"q {width} 0 0 {height} {x} {y} cm /Fc{index} Do Q\n"
         for _, x0, y0, x1, y1 in of_drawing:
             stream += f"{x0} {y0} m {x1} {y0} l {x1} {y1} l {x0} {y1} l S\n"
         raw = stream.encode()
@@ -155,6 +177,30 @@ def pdf_placed(
             + str(side * side).encode()
             + b" >>\nstream\n"
             + b"\x80" * (side * side)
+            + b"\nendstream"
+        )
+    for _, _x, _y, _width, _height, words in form_words:
+        inner = f"BT /F1 {form_size} Tf 10 10 Td ({words}) Tj ET\n".encode()
+        objects.append(
+            b"<< /Type /XObject /Subtype /Form /BBox [0 0 300 300] /Resources << /Font << /F1 "
+            + str(font).encode()
+            + b" 0 R >> >> /Length "
+            + str(len(inner)).encode()
+            + b" >>\nstream\n"
+            + inner
+            + b"\nendstream"
+        )
+    for _, _x, _y, _width, _height, words in form_curves:
+        inner = b"10 10 m 110 10 l 110 110 l 10 110 l S\n"
+        if words:
+            inner += f"BT /F1 {form_size} Tf 10 10 Td ({words}) Tj ET\n".encode()
+        objects.append(
+            b"<< /Type /XObject /Subtype /Form /BBox [0 0 300 300] /Resources << /Font << /F1 "
+            + str(font).encode()
+            + b" 0 R >> >> /Length "
+            + str(len(inner)).encode()
+            + b" >>\nstream\n"
+            + inner
             + b"\nendstream"
         )
 

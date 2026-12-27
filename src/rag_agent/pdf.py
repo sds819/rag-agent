@@ -188,14 +188,34 @@ class _Fragment:
     x: float
     y: float
     size: float
+    """The size of the letters as they stand on the page: a form that is
+    shrunk shrinks its letters too, and what the reader compares is what
+    stands on the page, not what the font of the form says."""
     text: str
     width: float = 0.0
     """How wide the words stand: the font of the page says how wide a letter
     is, and the reader asks the font."""
-    em: float = 0.0
-    """The em of the page: how tall a letter of the body stands. A page may
-    stretch its letters, and the reader measures the space between two words
-    in the em of the page, not in the em of the font."""
+
+
+@dataclass
+class _Words:
+    """The words of a page: the pieces of them, and the words of the forms.
+
+    A form is a page of its own inside the page, and the reader has to know
+    how many words stand inside it: the curves of a form are the drawing of
+    the page, unless the words of the page stand inside that form — the
+    letters of a book that is drawn and not typed are curves too.
+    """
+
+    found: list[_Fragment] = field(default_factory=list)
+    """The pieces of text of the page, with the place each one stands in."""
+
+    forms: dict[int, int] = field(default_factory=dict)
+    """The characters of the words that stand inside a form, by the name of the
+    form. A number that names an object is only good while the object lives."""
+
+    total: int = 0
+    """The characters of the words of the page."""
 
 
 @dataclass
@@ -258,6 +278,10 @@ class _Line:
     rows: list[list[str]] = field(default_factory=list)
     """The words of a table of the page: a line that is a table says the rows
     of it, and the reader puts them in a grid."""
+    inside: bool = False
+    """Whether the words of the line stand inside a drawing: they are the
+    words of the drawing, and they do not say how big the body of the page
+    is."""
 
 
 @dataclass
@@ -402,11 +426,14 @@ def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) 
     return total / 1000.0 * size * scale
 
 
-def _fragments(page: Any, fonts: _Fonts) -> list[_Fragment]:
+def _fragments(page: Any, fonts: _Fonts) -> _Words:
     """The pieces of text of a page, with the place each one stands in.
 
     The place is the text matrix times the matrix of the page: the text
-    matrix alone is not the page.
+    matrix alone is not the page. And a form has a matrix of its own: the
+    words of a form stand where the form puts them, and not where the words
+    of the form's own space stand. The matrix of the page at the place the
+    form is drawn, and the matrix of the form, are the two that are missing.
 
     Every piece is also measured: the reader has to know where a piece ends
     to know where the next one begins — that is how a cell of a table is
@@ -414,11 +441,51 @@ def _fragments(page: Any, fonts: _Fonts) -> list[_Fragment]:
     reader: a document has few fonts, and the reader does not read them
     twice.
 
+    The size of a piece is the size its letters stand at on the page: the
+    font of a form may be a big one, and the form may be shrunk into its
+    place, and what the reader compares — a title against the body, a label
+    against the body — is what stands on the page.
+
     A piece whose font does not say what its codes mean is not a piece of
     words: it is left out, and the reader counts it, so that the document
     can say that those words are missing.
+
+    The reader also counts the words that stand inside a form: a form that
+    holds the words of the page is not a drawing, and the reader has to know
+    it.
     """
-    found: list[_Fragment] = []
+    words = _Words()
+    stack: list[tuple[Any, list[float], Any]] = []
+    """The forms the page is inside: the form itself, the matrix its words are
+    placed by, and the resources it draws with."""
+
+    def before(operator: Any, operands: Any, cm: Any, tm: Any) -> None:
+        """The place of a form: the matrix of the page where it is drawn."""
+        name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
+        if name != "Do":
+            return
+        resources = stack[-1][2] if stack else _resources_of(page)
+        xobjects = resources.get("/XObject", {}) if resources else {}
+        reference = (xobjects or {}).get(operands[0]) if operands else None
+        form = None
+        if reference is not None:
+            thing = reference.get_object()
+            if thing.get("/Subtype") == "/Form":
+                form = thing
+        if form is None:
+            """A picture is drawn and not written in: there are no words in it."""
+            stack.append((None, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], resources))
+            return
+        """The words of the form stand where the form puts them: the matrix of
+        the form, and then the matrix of the page at the place it is drawn."""
+        matrix = _multiply(_matrix_of(form), [float(value) for value in cm])
+        stack.append((form, matrix, form.get("/Resources") or {}))
+
+    def after(operator: Any, operands: Any, cm: Any, tm: Any) -> None:
+        """The form is drawn: the page is out of it."""
+        name = operator.decode("latin-1") if isinstance(operator, bytes) else str(operator)
+        if name == "Do" and stack:
+            stack.pop()
 
     def visitor(text: str, cm: Any, tm: Any, font: Any, size: Any) -> None:
         """The place of every piece of text of the page."""
@@ -435,20 +502,34 @@ def _fragments(page: Any, fonts: _Fonts) -> list[_Fragment]:
             fonts.unreadable += 1
             return
         place = _multiply([float(value) for value in tm], [float(value) for value in cm])
-        scale = math.hypot(place[0], place[1])
-        found.append(
+        for _form, matrix, _resources in reversed(stack):
+            """The words of a form stand in the page the form is drawn in."""
+            place = _multiply(place, matrix)
+        wide = math.hypot(place[0], place[1])
+        tall = math.hypot(place[2], place[3])
+        """How wide and how tall the letters stand: a line that is justified
+        is stretched sideways, and the stretch is the width of the letters;
+        the height of the letters is their size."""
+        words.total += len(text)
+        for form, _matrix, _resources in stack:
+            if form is not None:
+                words.forms[id(form)] = words.forms.get(id(form), 0) + len(text)
+        words.found.append(
             _Fragment(
                 place[4],
                 place[5],
-                float(size),
+                float(size) * tall,
                 text,
-                _advance_of(text, face.widths, float(size), scale),
-                float(size) * scale,
+                _advance_of(text, face.widths, float(size), wide),
             )
         )
 
-    page.extract_text(visitor_text=visitor)
-    return found
+    page.extract_text(
+        visitor_text=visitor,
+        visitor_operand_before=before,
+        visitor_operand_after=after,
+    )
+    return words
 
 
 def _resources_of(page: Any) -> Any:
@@ -541,12 +622,10 @@ def _pictures(page: Any, operations: list[tuple[str, Any, list[float]]], reader:
     return found
 
 
-def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figure]:
-    """The pictures of a form: the page that is drawn inside the page.
+def _matrix_of(form: Any) -> list[float]:
+    """The matrix of a form: the place of the form in the page that draws it.
 
-    The form has a matrix of its own (the place of the form on the page) and
-    resources of its own (the picture it draws), so the walk goes on inside
-    it with the matrix of the form.
+    A form without a matrix of its own stands where it is drawn.
     """
     try:
         own = [float(value) for value in form.get("/Matrix", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])]
@@ -554,7 +633,17 @@ def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figu
         own = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
     if len(own) != 6:
         own = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0]
-    inside = _multiply(own, matrix)
+    return own
+
+
+def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figure]:
+    """The pictures of a form: the page that is drawn inside the page.
+
+    The form has a matrix of its own (the place of the form on the page) and
+    resources of its own (the picture it draws), so the walk goes on inside
+    it with the matrix of the form.
+    """
+    inside = _multiply(_matrix_of(form), matrix)
     operations = _operations_of_stream(form.get_object(), reader, inside)
     resources = form.get("/Resources") or {}
     xobjects = resources.get("/XObject", {}) if resources else {}
@@ -601,6 +690,71 @@ def _drawings_of(page: Any, operations: list[tuple[str, Any, list[float]]]) -> l
     A box that covers the whole page is a background or a clip, and not a
     drawing: the page behind the words is not a picture of them.
     """
+    points = _points_of(operations)
+    if not points:
+        return []
+    figure = _drawing_of(points, page)
+    return [figure] if figure is not None else []
+
+
+def _drawings_of_forms(
+    page: Any, operations: list[tuple[str, Any, list[float]]], reader: Any
+) -> list[tuple[_Figure, int]]:
+    """The drawings of the forms of a page: a form is a page of its own.
+
+    The curves that are drawn in a form are drawn on the page: the bars of a
+    chart that a program put into a form are the bars of the chart of the
+    page, and the reader has to say that they are there.
+
+    The name of the form goes with the drawing: the reader has to know how
+    many words stand inside the form, to know whether the curves are the
+    words of the page or the drawing of it.
+    """
+    resources = _resources_of(page)
+    xobjects = resources.get("/XObject", {}) if resources else {}
+    found: list[tuple[_Figure, int]] = []
+    for name, operands, matrix in operations:
+        if name != "Do" or not operands:
+            continue
+        reference = (xobjects or {}).get(operands[0])
+        if reference is None:
+            continue
+        thing = reference.get_object()
+        if thing.get("/Subtype") != "/Form":
+            continue
+        points = _points_of_form(thing, matrix, reader)
+        if not points:
+            continue
+        figure = _drawing_of(points, page)
+        if figure is not None:
+            found.append((figure, id(thing)))
+    return found
+
+
+def _points_of_form(form: Any, matrix: list[float], reader: Any) -> list[tuple[float, float]]:
+    """The points of the curves of a form: its own curves, and the curves of
+    the forms that are drawn inside it."""
+    inside = _multiply(_matrix_of(form), matrix)
+    operations = _operations_of_stream(form.get_object(), reader, inside)
+    points = _points_of(operations)
+    resources = form.get("/Resources") or {}
+    xobjects = resources.get("/XObject", {}) if resources else {}
+    for name, operands, place in operations:
+        if name != "Do" or not operands:
+            continue
+        reference = (xobjects or {}).get(operands[0])
+        if reference is None:
+            continue
+        thing = reference.get_object()
+        if thing.get("/Subtype") != "/Form":
+            continue
+        """A form inside a form: the walk goes on."""
+        points.extend(_points_of_form(thing, place, reader))
+    return points
+
+
+def _points_of(operations: list[tuple[str, Any, list[float]]]) -> list[tuple[float, float]]:
+    """The points of the curves of a stream: where they stand on the page."""
     points: list[tuple[float, float]] = []
     for name, operands, matrix in operations:
         if name in ("m", "l") and len(operands) >= 2:
@@ -616,17 +770,44 @@ def _drawings_of(page: Any, operations: list[tuple[str, Any, list[float]]]) -> l
             x, y, width, height = (float(one) for one in operands)
             for corner in ((x, y), (x + width, y), (x, y + height), (x + width, y + height)):
                 points.append(_place(corner, matrix))
-    if not points:
-        return []
+    return points
 
+
+def _drawing_of(points: list[tuple[float, float]], page: Any) -> _Figure | None:
+    """The drawing of a set of curves: the box they stand in.
+
+    The part of the box that is off the page is not on the page: a chart that
+    the edge of the page cuts off is as big as the page says it is.
+
+    A box that covers the whole page is a background or a clip, and not a
+    drawing: the page behind the words is not a picture of them.
+    """
     xs = [point[0] for point in points]
     ys = [point[1] for point in points]
-    figure = _Figure(min(xs), min(ys), max(xs), max(ys), drawing=True)
+    figure = _clipped(_Figure(min(xs), min(ys), max(xs), max(ys), drawing=True), page)
     area = _area_of(page)
     if area and figure.area() >= area * WHOLE:
         """The box of the whole page is the page behind the words, and not a drawing."""
-        return []
-    return [figure]
+        return None
+    return figure
+
+
+def _clipped(figure: _Figure, page: Any) -> _Figure:
+    """The figure as it stands on the page: what is off the page is not on it."""
+    try:
+        box = page.mediabox
+        left, bottom = float(box.left), float(box.bottom)
+        right, top = float(box.right), float(box.top)
+    except Exception:  # noqa: BLE001 - a page without a box holds everything
+        return figure
+    return _Figure(
+        max(figure.x0, left),
+        max(figure.y0, bottom),
+        min(figure.x1, right),
+        min(figure.y1, top),
+        reference=figure.reference,
+        drawing=figure.drawing,
+    )
 
 
 def _area_of(page: Any) -> float:
@@ -747,7 +928,7 @@ def _seams_of(rows: list[list[_Fragment]]) -> list[tuple[float, float]]:
             if (
                 end is not None
                 and piece.x > end
-                and LETTER * piece.em <= piece.x - end < GUTTER * piece.em
+                and LETTER * piece.size <= piece.x - end < GUTTER * piece.size
                 and _says(before)
                 and _says(piece.text)
             ):
@@ -756,7 +937,10 @@ def _seams_of(rows: list[list[_Fragment]]) -> list[tuple[float, float]]:
             before = piece.text
     if len(middles) < 2:
         return []
-    em = max(piece.em for row in rows for piece in row)
+    em = max(piece.size for row in rows for piece in row)
+    """The em of the table: the height of the letters of it. The space
+    between two cells is measured in the letters of the table, and not in
+    the letters of the page: a table of small letters has small cells."""
     seams: list[list[float]] = []
     for middle in sorted(middles):
         if seams and middle - seams[-1][0] <= SEAM * em:
@@ -784,6 +968,9 @@ def _cells_of(row: list[_Fragment], seams: list[tuple[float, float]] | None = No
     the reader takes it for one.
     """
     cells: list[_Cell] = []
+    if not row:
+        """A row of nothing is a row of nothing: it has no cell."""
+        return cells
     start = row[0]
     end = start.x + start.width
     text = start.text.strip()
@@ -807,12 +994,12 @@ def _apart_of(end: float, piece: _Fragment, seams: list[tuple[float, float]] | N
     columns stand apart at the same place in every row, and a space that
     stands at a seam of the table is a space between two cells.
     """
-    if piece.x - end >= GUTTER * piece.em:
+    if piece.x - end >= GUTTER * piece.size:
         return True
     if not seams:
         return False
     middle = (end + piece.x) / 2
-    return any(low - SEAM * piece.em <= middle <= high + SEAM * piece.em for low, high in seams)
+    return any(low - SEAM * piece.size <= middle <= high + SEAM * piece.size for low, high in seams)
 
 
 def _fits(cell: _Cell, columns: list[_Cell], index: int) -> bool:
@@ -954,7 +1141,25 @@ def _grid_of(
     return grid, used
 
 
-def _tables_of(rows: list[list[_Fragment]]) -> tuple[list[_Table], set[int]]:
+def _bare_of(row: list[_Fragment], boxes: list[tuple[float, float, float, float]]) -> list[_Fragment]:
+    """The words of a row that are not the words of a drawing.
+
+    The labels of a chart are the words of the chart: they stand inside the
+    box of the drawing, and a table that stands beside the chart is not
+    broken by them.
+    """
+    if not boxes:
+        return row
+    return [
+        fragment
+        for fragment in row
+        if not any(x0 <= fragment.x <= x1 and y0 <= fragment.y <= y1 for x0, y0, x1, y1 in boxes)
+    ]
+
+
+def _tables_of(
+    rows: list[list[_Fragment]], boxes: list[tuple[float, float, float, float]]
+) -> tuple[list[_Table], set[int]]:
     """The tables of a group of fragments, and the rows that belong to them.
 
     A table is a run of rows that stand in the same columns: the cells of
@@ -969,7 +1174,8 @@ def _tables_of(rows: list[list[_Fragment]]) -> tuple[list[_Table], set[int]]:
     The rows of a table are not lines of the page: they are taken out of the
     flow of the words, and the reader says them as a table.
     """
-    cells = [_cells_of(row) for row in rows]
+    bare = [_bare_of(row, boxes) for row in rows]
+    cells = [_cells_of(row) for row in bare]
     tables: list[_Table] = []
     taken: set[int] = set()
     index = 0
@@ -979,22 +1185,30 @@ def _tables_of(rows: list[list[_Fragment]]) -> tuple[list[_Table], set[int]]:
             continue
         run = [index]
         probe = index + 1
-        while probe < len(rows) and len(cells[probe]) >= CELLS:
-            run.append(probe)
-            probe += 1
-        seams = _seams_of([rows[number] for number in run])
+        while probe < len(rows):
+            if len(cells[probe]) >= CELLS:
+                run.append(probe)
+                probe += 1
+                continue
+            if not cells[probe]:
+                """A row of nothing is the words of a drawing: the labels of a
+                chart that stands beside the table do not break the table."""
+                probe += 1
+                continue
+            break
+        seams = _seams_of([bare[number] for number in run])
         if seams:
             """The columns of the table are known now: the rows are read again,
             and the small spaces that stand at a seam are spaces between two
             cells."""
             for number in run:
-                cells[number] = _cells_of(rows[number], seams)
+                cells[number] = _cells_of(bare[number], seams)
         shapes: dict[int, int] = {}
         for number in run:
             shapes[len(cells[number])] = shapes.get(len(cells[number]), 0) + 1
         shape = max(shapes, key=lambda count: (shapes[count], count))
         seed = next(number for number in run if len(cells[number]) == shape)
-        grid, used = _grid_of(run, rows, cells, _bands_of(run, cells, shape), shape)
+        grid, used = _grid_of(run, bare, cells, _bands_of(run, cells, shape), shape)
         if len(grid) >= 2:
             head = run[0] - 1
             if head >= 0 and not grid[0][0] and len(cells[head]) == 1:
@@ -1015,14 +1229,14 @@ def _tables_of(rows: list[list[_Fragment]]) -> tuple[list[_Table], set[int]]:
     return tables, taken
 
 
-def _words_of(found: list[_Fragment]) -> list[_Line]:
+def _words_of(found: list[_Fragment], boxes: list[tuple[float, float, float, float]]) -> list[_Line]:
     """The lines of a group of fragments: the words that stand on one height.
 
     The rows of a table are not lines: they are taken out of the flow of the
     words and said as a table, one line standing for the whole of it.
     """
     rows = _rows_of(found)
-    tables, taken = _tables_of(rows)
+    tables, taken = _tables_of(rows, boxes)
     lines: list[_Line] = []
     for number, row in enumerate(rows):
         if number in taken:
@@ -1074,24 +1288,35 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
     a page of words: the curves of a table and the letters of a book are
     curves too, and the money of a call is not spent on every page that has
     a line in it.
+
+    The curves of a form are the curves of the page: a chart that a program
+    put into a form is a chart of the page. They are judged the same way,
+    and the words that stand inside the form are counted: a form that holds
+    the words of the page is the text of the page, and not a drawing.
     """
-    found = _fragments(page, fonts)
+    words = _fragments(page, fonts)
+    found = words.found
+    operations = _operations_of(page, reader)
+    pictures = _pictures(page, operations, reader)
+    forms = _drawings_of_forms(page, operations, reader)
+    """The drawings of the forms are known before the lines: the labels of a
+    chart are the words of the chart, and they are not the rows of a table
+    that stands beside it."""
+    boxes = [(figure.x0, figure.y0, figure.x1, figure.y1) for figure, _ in forms]
     groups = _columns_of(found, _page_width_of(page))
 
     lines: list[_Line] = []
     for number_of_column, group in enumerate(groups):
-        for line in _words_of(group):
+        for line in _words_of(group, boxes):
             line.column = number_of_column
             lines.append(line)
 
     theirs = [line for line in (page.extract_text() or "").split("\n") if line.strip()]
     if len(groups) == 1 and len(theirs) == len(lines):
-        for line, words in zip(lines, theirs, strict=False):
-            if line.joined == words.replace(" ", ""):
-                line.text = words.strip()
+        for line, words_of_pypdf in zip(lines, theirs, strict=False):
+            if line.joined == words_of_pypdf.replace(" ", ""):
+                line.text = words_of_pypdf.strip()
 
-    operations = _operations_of(page, reader)
-    pictures = _pictures(page, operations, reader)
     letters = sum(len(line.text) for line in lines)
     drawings: list[_Figure] = []
     if letters < scan.WORDS:
@@ -1103,6 +1328,26 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
         """
         drawings = _drawings_of(page, operations)
     figures = pictures + drawings
+    drawing = drawings[0] if drawings else None
+    drawn: list[tuple[float, float, float, float]] = []
+    for figure, form in forms:
+        """The drawing of a form is a drawing of the page.
+
+        The curves of a form are the curves of the page, unless the words of
+        the page stand inside that form: the letters of a book that is drawn
+        and not typed are curves too, and the money of a call is not spent on
+        every page that has a line in it.
+        """
+        inside = words.forms.get(form, 0)
+        if letters < scan.WORDS or words.total - inside > inside:
+            figures.append(figure)
+            drawing = drawing or figure
+            drawn.append((figure.x0, figure.y0, figure.x1, figure.y1))
+    for line in lines:
+        """The words that stand inside a drawing are the words of the drawing:
+        the labels of a chart are small, and a page of small labels is not a
+        page of small words."""
+        line.inside = any(x0 <= line.x <= x1 and y0 <= line.y <= y1 for x0, y0, x1, y1 in drawn)
     kind = scan.judge(letters, _covered_of(figures, _area_of(page)))
     marks: list[_Line] = []
     if kind == scan.SCAN:
@@ -1136,7 +1381,7 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
         for line in column:
             line.column = number_of_column
         ordered.extend(column)
-    return _Page(ordered, number, kind, source=page, drawing=drawings[0] if drawings else None)
+    return _Page(ordered, number, kind, source=page, drawing=drawing)
 
 
 def _column_at(x: float, groups: list[list[_Fragment]]) -> int:
@@ -1375,11 +1620,15 @@ def _body_size(pages: list[_Page]) -> float:
     exception, and an exception does not decide what the body is. The lines
     are counted, not the words: a title is often longer than the line of the
     body under it, and it is still a title.
+
+    The words that stand inside a drawing are not counted: they are the
+    words of the drawing, and the labels of a chart are small. A page of
+    labels is not a page of small words.
     """
     counted: dict[float, int] = {}
     for page in pages:
         for line in page.lines:
-            if line.mark:
+            if line.mark or line.inside:
                 continue
             counted[round(line.size, 1)] = counted.get(round(line.size, 1), 0) + 1
     if not counted:

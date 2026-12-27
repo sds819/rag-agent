@@ -278,6 +278,29 @@ the office, and the two columns of a page.
   for the name it carries in its links on the disk first: the documents that
   were brought before the agent learned to keep the names of the user are
   still there, under the name they were given.
+- **The curves of a form are the curves of the page.** A chart that a
+  program put into a form (a Form XObject) was invisible: the reader looked
+  for the curves of the page in the page itself, and the chart of the
+  arXiv paper — five charts, 2108 curves — was not there. Now the curves of
+  a form are the curves of the page, the page is drawn, and the model that
+  sees is asked about the page. The words of the page standing inside that
+  form are the words of the page — the letters of a book that is drawn and
+  not typed are curves too — and then it is not a drawing.
+- **The words of a form stand where the form puts them.** The reader of the
+  layer starts a form from the identity matrix and loses two matrices: the
+  one of the form and the one of the page at the place the form is drawn. The
+  words of a form stood in the wrong place — on page 7 of the paper they
+  stood 70 points to the left of where they stand — and a page read in the
+  wrong place is a page read in the wrong order.
+- **A label is the size it stands at.** The font of a chart may be a big
+  one, and the chart may be shrunk into its place: the labels of the charts
+  of the paper are written with a font of 24 points and stand 8.9 points
+  tall on the page. What the reader compares is what stands on the page, so
+  the labels of a chart are labels and not titles — and, as the design says,
+  they do not stand alone as blocks of their own.
+- **The words of a drawing do not decide the body of the page.** The body is
+  the size most of the lines are, and the lines of a chart are small: a page
+  of labels is not a page of small words.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
