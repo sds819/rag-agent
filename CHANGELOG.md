@@ -306,6 +306,17 @@ the office, and the two columns of a page.
   no notice either. The reader sees the curves of them now, and says that
   those pages are scans: the words are in the picture, and the OCR program
   is not here to read them.
+- **The page takes the books of the user.** A document may bring 64 MiB
+  (was 16 MiB): a book of a hundred pages of pictures is 42 MB, and it is
+  the file of the user, not a trespass. The body that is too big is read to
+  the end before it is refused (the drain is 256 MiB, bigger than the
+  limit), so the browser gets the answer instead of a broken connection.
+- **A refusal is a sentence.** A body that is too big is answered with the
+  words of the page — in the language of the user — and not with the
+  machine's `too large`.
+- **The page does not fall over.** A reader that breaks is a document that
+  was not read: the page says what happened and stays a page. The user
+  brought a file; the file must not take the page down with it.
 
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
