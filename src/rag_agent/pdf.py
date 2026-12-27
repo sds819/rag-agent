@@ -63,14 +63,14 @@ from __future__ import annotations
 import math
 import re
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
-from rag_agent import document, ocr, scan, table, vision
+from rag_agent import document, ocr, scan, stream, table, vision
 from rag_agent.protocols import Usage
 
 DEPTH = 1
@@ -90,6 +90,37 @@ _CURVES = frozenset({b"m", b"l", b"c", b"v", b"y", b"re"})
 """The operators that draw a curve: the move, the line, the curve and the
 rectangle. The letters of a book that is drawn and not typed are made of
 them."""
+
+_WORDS = frozenset(
+    {
+        b"BT",
+        b"ET",
+        b"q",
+        b"Q",
+        b"cm",
+        b"Tz",
+        b"Tc",
+        b"Tw",
+        b"TL",
+        b"Tf",
+        b"Td",
+        b"TD",
+        b"Tm",
+        b"T*",
+        b"Tj",
+        b"TJ",
+        b"'",
+        b'"',
+        b"Do",
+    }
+)
+"""The operators that make the words of a page: the text of pypdf, and the
+things that are drawn.
+
+They are the operators the reader of the words knows, and the ones that
+place the things that are drawn. The rest of a stream is the numbers of the
+lines that draw the letters of a book, and nobody reads those numbers.
+"""
 
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
@@ -441,7 +472,7 @@ def _advance_of(text: str, widths: dict[str, float], size: float, scale: float) 
     return total / 1000.0 * size * scale
 
 
-def _fragments(page: Any, fonts: _Fonts, stream: Any) -> tuple[_Words, str]:
+def _fragments(page: Any, fonts: _Fonts, stream: _Stream | None) -> tuple[_Words, str]:
     """The pieces of text of a page, with the place each one stands in.
 
     The text of pypdf comes with them: pypdf has read the page already, and
@@ -552,7 +583,7 @@ def _fragments(page: Any, fonts: _Fonts, stream: Any) -> tuple[_Words, str]:
     if stream is not None:
         """The page reads the stream that was parsed: one parse for the words
         and the drawings. The page is given back what it had afterwards."""
-        page[key] = stream
+        page[key] = stream.stream
     try:
         theirs = page.extract_text(
             visitor_text=visitor,
@@ -596,7 +627,52 @@ def _resources_of(page: Any) -> Any:
     return resources
 
 
-def _stream_of(page: Any, reader: Any) -> Any:
+_Operations = Sequence[tuple[list[Any], Any]]
+"""The operations of a stream: the operands of one, and its operator."""
+
+
+@dataclass
+class _Stream:
+    """The stream of a page: the bytes of it, and the operations of it.
+
+    The tokenizer of the agent reads the stream when it knows it, and the
+    reader of pypdf reads it when the tokenizer does not: the words of the
+    page are the same either way.
+
+    The operations that are kept are the ones the words need. The curves are
+    wanted only when the page is not a page of words, so they are read when
+    they are asked for — and they are most of the stream.
+    """
+
+    stream: Any
+    """The stream of pypdf: the page is lent this one, and pypdf reads it."""
+
+    data: bytes | None = None
+    """The bytes of the stream, when our tokenizer read it."""
+
+    words: list[tuple[list[Any], bytes]] | None = None
+    """The operations that make the words of the page, when our tokenizer read them."""
+
+    def operations(self) -> _Operations:
+        """The operations of the stream: ours, or the ones of pypdf."""
+        if self.words is not None:
+            return self.words
+        return cast(_Operations, self.stream.operations)
+
+    def curves(self) -> _Operations:
+        """The operations of the stream with the curves in them.
+
+        The curves are read again for the page that is not a page of words:
+        they are most of the stream, and the money of a call is not spent on
+        the curves of a page of words.
+        """
+        if self.words is None or self.data is None:
+            return cast(_Operations, self.stream.operations)
+        found = stream.operations_of(self.data, _WORDS | _CURVES)
+        return self.words if found is None else found
+
+
+def _stream_of(page: Any, reader: Any) -> _Stream | None:
     """The stream of a page, parsed once.
 
     The stream of a page is big: the letters of a book that is drawn and not
@@ -605,8 +681,10 @@ def _stream_of(page: Any, reader: Any) -> Any:
     reader of the drawings parses it again — parsing it twice is reading the
     book twice.
 
-    The stream is the one pypdf would have made for itself: the same
-    operations, the same operands.
+    The tokenizer of the agent reads the stream when it knows it: the
+    operations are ours, and the page is lent them, so that the reader of the
+    words and the reader of the drawings share one parse. A stream that the
+    tokenizer does not know is read by pypdf, as it was read before.
     """
     try:
         from pypdf.generic import ContentStream
@@ -616,13 +694,20 @@ def _stream_of(page: Any, reader: Any) -> Any:
         contents = page["/Contents"].get_object() if "/Contents" in page else None
         if contents is None:
             return None
-        return ContentStream(contents, reader, "bytes")
+        parsed = ContentStream(contents, reader, "bytes")
     except Exception:  # noqa: BLE001 - a page without a stream has no drawings
         return None
+    data = parsed.get_data()
+    found = stream.operations_of(data, _WORDS)
+    if found is None:
+        """The tokenizer does not know this stream: pypdf reads it."""
+        return _Stream(parsed)
+    parsed.operations = found
+    return _Stream(parsed, data, found)
 
 
 def _walk_of(
-    stream: Any, matrix: list[float], curves: bool
+    operations: _Operations, matrix: list[float], curves: bool
 ) -> tuple[list[tuple[Any, list[float]]], list[tuple[float, float]]]:
     """One walk over a stream: the things that are drawn in it.
 
@@ -647,7 +732,7 @@ def _walk_of(
     stack: list[list[float]] = []
     dos: list[tuple[Any, list[float]]] = []
     points: list[tuple[float, float]] = []
-    for operands, operator in stream.operations:
+    for operands, operator in operations:
         if type(operator) is not bytes:
             operator = operator.encode("latin-1") if isinstance(operator, str) else b""
         if operator == b"Do":
@@ -729,7 +814,7 @@ def _pictures_of_form(form: Any, matrix: list[float], reader: Any) -> list[_Figu
     stream = _stream_of_form(form, reader)
     if stream is None:
         return []
-    dos, _points = _walk_of(stream, inside, False)
+    dos, _points = _walk_of(stream.operations, inside, False)
     resources = form.get("/Resources") or {}
     xobjects = resources.get("/XObject", {}) if resources else {}
     found: list[_Figure] = []
@@ -832,7 +917,7 @@ def _points_of_form(form: Any, matrix: list[float], reader: Any) -> list[tuple[f
     stream = _stream_of_form(form, reader)
     if stream is None:
         return []
-    _dos, points = _walk_of(stream, inside, True)
+    _dos, points = _walk_of(stream.operations, inside, True)
     resources = form.get("/Resources") or {}
     xobjects = resources.get("/XObject", {}) if resources else {}
     for operands, place in _dos:
@@ -849,7 +934,7 @@ def _points_of_form(form: Any, matrix: list[float], reader: Any) -> list[tuple[f
     return points
 
 
-def _points_of_page(stream: Any) -> list[tuple[float, float]]:
+def _points_of_page(stream: _Stream | None) -> list[tuple[float, float]]:
     """The points of the curves of a page: where they stand on the page.
 
     The stream is walked a second time for this: the curves of a page are
@@ -858,7 +943,7 @@ def _points_of_page(stream: Any) -> list[tuple[float, float]]:
     """
     if stream is None:
         return []
-    _dos, points = _walk_of(stream, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], True)
+    _dos, points = _walk_of(stream.curves(), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], True)
     return points
 
 
@@ -1449,7 +1534,9 @@ def _lines_of(page: Any, number: int, reader: Any, fonts: _Fonts) -> _Page:
     stream = _stream_of(page, reader)
     words, theirs = _fragments(page, fonts, stream)
     found = words.found
-    dos, points = _walk_of(stream, [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], False) if stream is not None else ([], [])
+    dos, points = (
+        _walk_of(stream.operations(), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], False) if stream is not None else ([], [])
+    )
     pictures = _pictures(page, dos, reader)
     forms = _drawings_of_forms(page, dos, reader)
     """The drawings of the forms are known before the lines: the labels of a

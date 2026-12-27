@@ -13,7 +13,7 @@ import time
 
 import pytest
 
-from rag_agent import chunk, document, loader, pdf, scan
+from rag_agent import chunk, document, loader, pdf, scan, stream
 
 from .documents import (
     pdf_bytes,
@@ -804,13 +804,16 @@ def test_the_state_of_a_box_is_not_a_word(tmp_path):
     assert "the name of the box" not in text
 
 
-def test_the_stream_of_a_page_is_parsed_once(tmp_path, monkeypatch):
-    """The words of a page and the drawings of a page share one parse.
+def test_the_stream_of_a_page_is_read_once(tmp_path, monkeypatch):
+    """The words of a page and the drawings of a page share one read.
 
     The stream of a page is big — the letters of a book that is drawn and
     not typed are curves, and there are megabytes of them — and the reader
     of the words and the reader of the drawings used to parse it each for
     themselves. Parsing it twice is reading the book twice.
+
+    The tokenizer of the agent reads it now: pypdf does not parse the stream
+    of a page at all.
     """
     from pypdf.generic import _data_structures
 
@@ -823,12 +826,42 @@ def test_the_stream_of_a_page_is_parsed_once(tmp_path, monkeypatch):
 
     monkeypatch.setattr(_data_structures.ContentStream, "_parse_content_stream", counting)
 
+    read: list[bytes] = []
+    ours = stream.operations_of
+
+    def counting_ours(data: bytes, keep: frozenset[bytes]):
+        read.append(data)
+        return ours(data, keep)
+
+    monkeypatch.setattr(stream, "operations_of", counting_ours)
+
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_placed([[(70, 100, 20, "The words of the page.")], [(70, 100, 20, "The words of page two.")]]))
 
     loader.read(path)
 
-    assert len(parsed) == 2, "the two pages of the document were parsed more than once"
+    assert len({id(one) for one in read}) == 2, "the two pages of the document were not read once each"
+    assert not parsed, "pypdf parsed a stream that our tokenizer had read"
+
+
+def test_the_words_of_a_page_do_not_move_when_our_tokenizer_reads_the_stream(tmp_path, monkeypatch):
+    """The tokenizer of the agent must not move a word of the page.
+
+    The words of a page are the words of its text operators, and the
+    operands of those operators are what pypdf's reader expects. A tokenizer
+    that reads the stream another way moves every word of the book.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 100, 20, "The words of the page.")]]))
+
+    ours = loader.read(path).text
+
+    def not_ours(data: bytes, keep: frozenset[bytes]):
+        return None
+
+    monkeypatch.setattr(stream, "operations_of", not_ours)
+
+    assert loader.read(path).text == ours
 
 
 def test_the_page_is_given_back_the_stream_it_had(tmp_path):
