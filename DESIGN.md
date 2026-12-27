@@ -1688,12 +1688,28 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 显示名与文件名一致（`release.yml`）：人在 GitHub 上看到并抄下来的名字，
 就是 PyPI 认的那个。
 
-### 17.5 锁文件是提交的一部分
+### 17.5 机器上的环境跑同一个版本
+
+发布不是终点：**机器上跑 agent 的环境都要装同一版**。一个环境里跑着旧版，
+用户按的就是旧的按钮，而源码是新的——两份代码，两种行为，最难查的那种。
+
+| 环境 | 装的是什么 | 谁来管 |
+| --- | --- | --- |
+| conda 环境 `rag-agent` | **PyPI 上的发行包**（`pip install rag-agent-lite[pdf,scan,office]==<version>`） | 发一版之后立刻跟上 |
+| 仓库的 `.venv` | **源码**（可编辑安装，指向 `src/`） | 天然是新的 |
+| 其他 conda 环境 | 不是 agent 的环境 | 不动 |
+
+`extra` 也要跟着装：没有 `scan` 就画不了页（扫描书读不了），没有 `office`
+就读不了 word / sheet / slide。**OCR 程序（tesseract）不是 python 的包**——
+它在 conda 环境的 `bin` 里，环境不激活就找不到它，而 agent 只会说
+"the OCR program is not on the path of the machine"。
+
+### 17.6 锁文件是提交的一部分
 
 改 `pyproject.toml`（名字、依赖、extra）就要改 `uv.lock`：CI 的第一道门是
 `uv sync --locked`，它读那把锁。锁文件是提交的，所以改名要连它一起改。
 
-### 17.6 已发布的版本，和它们的来源提交
+### 17.7 已发布的版本，和它们的来源提交
 
 | 版本 | 来源提交 | tag | 怎么发的 |
 | --- | --- | --- | --- |
@@ -1708,6 +1724,7 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 | 0.10.0–0.14.0 | 未发布 | — | — |
 | 0.15.0 | `b9533df` | 已删 | workflow（OIDC） |
 | 0.16.0 | `badcf1d` | 已删 | workflow（OIDC） |
+| 0.17.0 | `1ba4f87` | 已删 | workflow（OIDC） |
 
 **为什么记这个**：PyPI 上的文件取不回来，PyPI 也不收同一个名字的第二个文件——
 所以**来源提交就是记录**。tag 说一个版本；tag 删了之后，提交还在。

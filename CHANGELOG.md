@@ -374,8 +374,15 @@ the office, and the two columns of a page.
   a hundred and twenty-eight megabytes for a hundred and ninety-four
   pages — and it is read a third of the time faster now.
 
-**0.17.0 is not published yet.** The version is numbered and the work is
-committed; the wheel goes to PyPI when it is asked for.
+**0.17.0 is published.** The version is numbered, the work is committed and the
+wheel is on PyPI.
+
+- **Where 0.17.0 came from.** The wheel and the sdist of 0.17.0 on PyPI were
+  built from the commit `1ba4f87`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.17.0 has no tag of its own either: what is
+  published cannot be taken back, and PyPI takes no second file of the same
+  name.
 
 ## 0.16.0 — the page has a talk
 
