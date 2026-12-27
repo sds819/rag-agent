@@ -5,6 +5,14 @@ the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
 ## 0.18.1 — the same book in every room
 
+**0.18.1 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.18.1 came from.** The wheel and the sdist of 0.18.1 on PyPI were
+  built from the commit `0132644`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.18.1 has no tag of its own either.
+
 - **The extra of the pdf holds the reader to one line.** The words of a page
   are not the same words under pypdf 6.x and under pypdf 7.x: an
   environment that was installed long ago and an environment of today read
