@@ -197,6 +197,19 @@ def test_a_file_of_an_unknown_kind_is_not_supported():
     assert loader.kind_of("a.xyz") == ""
 
 
+def test_a_file_that_hides_its_kind_is_a_file_of_that_kind():
+    """A name that begins with a dot is a name with a kind: `.pdf` is a pdf."""
+    assert loader.kind_of(".pdf") == loader.PDF
+    assert loader.supports(".pdf") is True
+    assert loader.reader_of(".pdf") is not None
+
+
+def test_a_file_without_a_kind_has_no_kind():
+    """A name of nothing but a kind is a name without a kind."""
+    assert loader.kind_of("a") == ""
+    assert loader.kind_of("a.") == ""
+
+
 def test_a_file_of_commas_is_a_table(tmp_path):
     path = tmp_path / "a.csv"
     path.write_text("name,age\nAda,36\n", encoding="utf-8")

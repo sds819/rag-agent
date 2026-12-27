@@ -37,11 +37,21 @@ def clean_name(name: str) -> str:
     A name that came from a browser may hold a path of the other machine.
     Only the name of the file is kept, and the marks that a file may not
     have are taken away.
+
+    The kind of the name is kept: a name that begins with a dot is a name
+    with a kind (`.pdf` is a pdf), and the dot that says the kind is not
+    taken away.
     """
     leaf = Path(str(name or "").replace("\\", "/")).name
-    leaf = leaf.strip().strip(".")
+    leaf = leaf.strip()
     safe = UNSAFE.sub("-", leaf).strip("-")
-    return safe or DEFAULT_NAME
+    """The name is safe now: the marks that a file may not have are dashes."""
+    safe = safe.rstrip(".")
+    """A name does not end with a dot: the dot of the end is not a kind."""
+    if not safe.strip("."):
+        """A name of nothing but dots says nothing: it is not a name."""
+        return DEFAULT_NAME
+    return safe
 
 
 def uploads_dir() -> Path:
@@ -82,12 +92,28 @@ def parts(body: bytes, content_type: str) -> dict[str, tuple[str, bytes]]:
         name = part.get_param("name", header="content-disposition")
         if not name:
             continue
-        filename = part.get_filename() or ""
+        filename = _name_of(part)
         payload = part.get_payload(decode=True)
         if not isinstance(payload, bytes):
             payload = b""
-        out[str(name)] = (str(filename), payload)
+        out[str(name)] = (filename, payload)
     return out
+
+
+def _name_of(part: Message) -> str:
+    """The name of a file, in the language the browser sent it.
+
+    A browser sends the name of a file in UTF-8. A name that comes back with
+    escapes in it is a name whose letters were not read: they are turned
+    back into the letters they were. A name that keeps no letters is a
+    document that cannot be found.
+    """
+    filename = part.get_filename() or ""
+    try:
+        return filename.encode("ascii", "surrogateescape").decode("utf-8")
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        """The name is not UTF-8: it is kept as it was read."""
+        return filename
 
 
 def _multipart(body: bytes, content_type: str) -> Message:
@@ -96,10 +122,17 @@ def _multipart(body: bytes, content_type: str) -> Message:
     The browser sends the kind of the body in a header; the header is put
     back in front of the body, and the standard library reads it as a
     multipart message.
+
+    The policy is the one that reads a header as it was written: a browser
+    sends the name of a file in UTF-8, and the name comes back in the
+    language it was sent in.
     """
     head = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode()
-    parser = email.parser.BytesParser(policy=email.policy.compat32)
-    return parser.parsebytes(head + body)
+    try:
+        return email.parser.BytesParser(policy=email.policy.default).parsebytes(head + body)
+    except Exception:  # noqa: BLE001 - a body the policy cannot read is read by the older one
+        """A body that the policy cannot read is read by the older policy."""
+        return email.parser.BytesParser(policy=email.policy.compat32).parsebytes(head + body)
 
 
 def _urlencoded(body: bytes) -> dict[str, tuple[str, bytes]]:

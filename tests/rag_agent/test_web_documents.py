@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from types import SimpleNamespace
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 import pytest
 
@@ -185,6 +185,22 @@ def test_a_scan_that_the_ocr_program_read_is_said_on_the_page(served, tmp_path, 
     page = _post(address, "the-token", "/documents", fields={"path": str(path)})
     assert "read by the OCR program" in page
     assert "the words of the scan" in page
+
+
+def test_a_file_whose_name_is_in_another_language_is_shown_and_cut(served):
+    """The name of the file is read in the language the browser sent it."""
+    _, address = served
+    page = _post(address, "the-token", "/documents", files={"file": ("论文报告.md", DOCUMENT.encode())})
+    assert "The cat sleeps in the room of the context." in page
+    assert "the document after the cut" in page
+
+
+def test_a_file_that_is_brought_again_is_found_by_its_name(served):
+    """The document that was brought is on the disk: it is found by its name."""
+    _, address = served
+    _post(address, "the-token", "/documents", files={"file": ("报告.md", DOCUMENT.encode())})
+    opened = _get(address, "/documents?document=" + quote("报告.md", safe=""))
+    assert "The cat sleeps in the room of the context." in opened
 
 
 def test_a_path_that_is_not_there_is_not_invented(served, tmp_path):

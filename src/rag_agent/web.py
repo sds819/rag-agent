@@ -749,11 +749,18 @@ class Handler(BaseHTTPRequestHandler):
         """Where the document that is shown is: a path, or a name in the home.
 
         The name is what the page carries in its links; the path is where the
-        document really is.
+        document really is. The name is looked for as it is on the disk first,
+        and then as the safe name it would be given: a document that was
+        brought before the agent learned to keep the names of the user is
+        still there, under the name it was given.
         """
         if Path(shown).is_file():
             return shown
-        candidate = upload.uploads_dir() / upload.clean_name(shown)
+        home = upload.uploads_dir()
+        exact = home / Path(shown).name
+        if exact.is_file():
+            return str(exact)
+        candidate = home / upload.clean_name(shown)
         return str(candidate) if candidate.is_file() else shown
 
     def _bring(self, parts: dict[str, tuple[str, bytes]]) -> tuple[str, str]:

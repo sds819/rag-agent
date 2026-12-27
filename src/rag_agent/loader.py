@@ -169,7 +169,7 @@ def _csv(path: Path) -> str:
     as a table: the first row is the head that says what the columns are.
     """
     text = _plain(path)
-    delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
+    delimiter = "\t" if suffix_of(path) == ".tsv" else ","
     rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
     return table.grid([[table.cell(value) for value in row] for row in rows if any(value.strip() for value in row)])
 
@@ -300,7 +300,7 @@ def _office(path: Path, model: Any = None, root: str = "") -> document.Document:
     `rag-agent-lite[office]` brings it, and the error says so.
     """
     try:
-        return office.read(path.suffix.lower(), path, model)
+        return office.read(suffix_of(path), path, model)
     except office.OfficeError as error:
         raise LoaderError(str(error)) from error
 
@@ -400,9 +400,24 @@ def unregister(reader: Reader) -> None:
         READERS.remove(reader)
 
 
+def suffix_of(path: Path | str) -> str:
+    """The kind of a file: what is after the last dot of its name.
+
+    A name that begins with a dot is a name with a kind: `.pdf` is a pdf, and
+    not a file without a kind. The standard library says otherwise, because a
+    dot at the start hides a file; the agent reads the name of a file as the
+    user wrote it.
+    """
+    leaf = Path(str(path)).name
+    stem, dot, kind = leaf.rpartition(".")
+    if not dot or not kind:
+        return ""
+    return f"{dot}{kind}".lower()
+
+
 def reader_of(path: Path | str) -> Reader | None:
     """The reader that reads this file, if the agent knows one."""
-    suffix = Path(path).suffix.lower()
+    suffix = suffix_of(path)
     for reader in READERS:
         if reader.reads(suffix):
             return reader
@@ -461,5 +476,6 @@ def read(path: Path | str, model: Any = None, root: str = "") -> document.Docume
     path = Path(path)
     reader = reader_of(path)
     if reader is None:
-        raise LoaderError(f"the agent cannot read '{path.name}': the kind '{path.suffix or 'none'}' is not known")
+        kind = suffix_of(path) or "none"
+        raise LoaderError(f"the agent cannot read '{path.name}': the kind '{kind}' is not known")
     return reader.read(path, model, root)

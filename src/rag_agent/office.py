@@ -1560,18 +1560,21 @@ def _notes(slide: Any) -> str:
     return str(frame.text or "").strip()
 
 
-def _legacy(path: Path, figures: _Figures, depth: int = 0) -> str:
+def _legacy(path: Path, figures: _Figures, depth: int = 0, suffix: str = "") -> str:
     """The words of an old document: the office opens it, the reader reads it.
 
     The office turns the `.doc` into a `.docx` and the `.ppt` into a `.pptx`,
     and then the reader that is already here reads the result. The words of
     the document are the words of the document.
+
+    The suffix is the one the caller read from the name of the file: it is
+    the kind of the file, and the kind is not read twice.
     """
-    target = LEGACY_MODULES[path.suffix.lower()]
+    target = LEGACY_MODULES[suffix]
     try:
         importlib.import_module(target)
     except ImportError as error:
-        raise OfficeError(f"a {path.suffix} needs the extra: {OFFICE_EXTRA}") from error
+        raise OfficeError(f"a {suffix} needs the extra: {OFFICE_EXTRA}") from error
     with tempfile.TemporaryDirectory(prefix="rag-agent-office-") as room:
         try:
             found = convert.run(path, target, Path(room))
@@ -1615,7 +1618,7 @@ def read(suffix: str, path: Path, model: Any = None) -> document.Document:
     if suffix in (".docx", ".docm"):
         text = _docx(path, figures)
     elif suffix == ".doc":
-        text = _legacy(path, figures)
+        text = _legacy(path, figures, 0, suffix)
     elif suffix in (".xlsx", ".xlsm"):
         text = _xlsx(path, figures)
     elif suffix == ".xls":
@@ -1623,7 +1626,7 @@ def read(suffix: str, path: Path, model: Any = None) -> document.Document:
     elif suffix in (".pptx", ".pptm"):
         text = _pptx(path, figures)
     elif suffix == ".ppt":
-        text = _legacy(path, figures)
+        text = _legacy(path, figures, 0, suffix)
     else:
         raise OfficeError(f"the suffix '{suffix}' is not an office document")
     return document.Document(text, _notices_of(figures), figures.usage)
