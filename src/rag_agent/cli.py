@@ -20,7 +20,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from rag_agent import compat, config, document, evaluate, fusion, index, memory, migrate, report, scan, suites, words
+from rag_agent import (
+    compat,
+    config,
+    document,
+    evaluate,
+    fusion,
+    index,
+    memory,
+    migrate,
+    ocr,
+    report,
+    scan,
+    suites,
+    words,
+)
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
 from rag_agent.collection import embedding_model, entry_of_embedding
@@ -782,8 +796,14 @@ def _config_command(args: Any, language: str) -> int:
 
 
 def _knob_defaults() -> dict[str, Any]:
-    """The numbers of the search when the user pinned none."""
-    return {"top_k": TOP_K, "top_n": TOP_N, "weights": None, "mmr_lambda": fusion.LAMBDA}
+    """The numbers when the user pinned none."""
+    return {
+        "top_k": TOP_K,
+        "top_n": TOP_N,
+        "weights": None,
+        "mmr_lambda": fusion.LAMBDA,
+        "ocr_dpi": ocr.DPI,
+    }
 
 
 def _knob_text(value: Any) -> str:
@@ -834,6 +854,9 @@ def _config_set(args: Any, language: str) -> int:
             return 1
         written = config.write_knob(args.role, value)
         print(words.text("knob_set", language).format(name=args.role, value=value or words.text("none", language)))
+        if args.role == "ocr_dpi" and value.isdigit() and int(value) < ocr.DPI:
+            """The dots of a page are the words of a page: the user is told."""
+            print(words.text("fewer_dots_fewer_words", language))
         print(f"  {written}")
         return 0
     if args.role not in config.ROLES:
@@ -863,6 +886,12 @@ def _number_is_sane(name: str, value: str) -> bool:
     if name == "mmr_lambda":
         try:
             return 0.0 <= float(value) <= 1.0
+        except ValueError:
+            return False
+    if name == "ocr_dpi":
+        """The dots of a page: too few and the page has no words in it."""
+        try:
+            return 72 <= int(value) <= 600
         except ValueError:
             return False
     return False

@@ -181,6 +181,62 @@ def test_a_scan_that_the_program_cannot_read_keeps_its_mark_and_says_why(tmp_pat
     assert "机器上没有 OCR 程序" in document.notice_words(read.notices[0], "zh")
 
 
+def test_the_dpi_of_the_user_is_the_dpi_of_the_page(tmp_path, monkeypatch):
+    """The user may say how many dots an inch of a page is drawn with.
+
+    The dpi is the wall of a book of pictures: the program reads the dots,
+    and the dots are the money. The default is the one the program is
+    happiest with, and the user may ask for another.
+    """
+    from rag_agent import config
+
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    config.write_knob("ocr_dpi", "144")
+
+    assert ocr.dpi() == 144
+    _picture, scale, _height = ocr._draw(path, 1, ocr.dpi())
+    assert scale == pytest.approx(144 / 72)
+
+
+def test_the_dpi_of_nobody_is_the_dpi_of_the_program(tmp_path, monkeypatch):
+    """Nobody says anything: the dpi is the one the program is happiest with."""
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    assert ocr.dpi() == ocr.DPI
+
+
+def test_the_reader_of_a_scan_is_asked_with_the_dpi_of_the_user(tmp_path, monkeypatch):
+    """The reader of a pdf hands the dpi of the user to the program."""
+    from rag_agent import config, pdf
+
+    program(tmp_path, table([(70, 600, 20, "the words of the scan")]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+    config.write_knob("ocr_dpi", "144")
+
+    asked: list[int] = []
+    original = ocr.read
+
+    def watching(read_path: object, number: int, dpi: int | None = None) -> list[ocr.Line]:
+        asked.append(ocr.dpi())
+        return original(read_path, number, dpi)
+
+    monkeypatch.setattr(ocr, "read", watching)
+
+    pdf.read(path)
+
+    assert asked, "the program was never asked about the scan"
+    assert asked[0] == 144
+
+
 def test_the_reader_of_a_scan_is_its_own_module():
     """The scan has a module of its own, like the pdf does."""
     assert ocr.PROGRAM == "tesseract"

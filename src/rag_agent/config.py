@@ -54,12 +54,16 @@ user pins one here, and the user wins; nobody pins one, and the model that
 writes the answer compresses the talk too.
 """
 
-KNOBS = ("top_k", "top_n", "weights", "mmr_lambda")
-"""The numbers of the search that the user may pin.
+KNOBS = ("top_k", "top_n", "weights", "mmr_lambda", "ocr_dpi")
+"""The numbers the user may pin.
 
 The defaults are good; a different corpus, or a different question, may want
 another. The numbers are written in the file of the user, and the commands
 read them before their own defaults: the user wins, as with the roles.
+
+The numbers of the search are the first four; the last one is the way a
+page of a picture is drawn — the dots an inch of it is worth — and the
+program of the machine reads the dots.
 """
 
 FILE_NAME = "settings.yaml"
@@ -233,7 +237,7 @@ def write_compress(name: str) -> Path:
 
 
 def numbers() -> dict[str, Any]:
-    """The numbers of the search that the user pinned.
+    """The numbers the user pinned.
 
     A number that is not a number is not pinned: the default is used. The
     file of the user does not get to break the shape of the search.
@@ -264,6 +268,16 @@ def numbers() -> dict[str, Any]:
             value = -1.0
         if 0.0 <= value <= 1.0:
             out["mmr_lambda"] = value
+    raw = str(written.get("ocr_dpi") or "").strip()
+    if raw:
+        try:
+            value = int(raw)
+        except ValueError:
+            value = 0
+        if 72 <= value <= 600:
+            """A page that is drawn with too few dots has no words in it, and
+            one that is drawn with too many is a picture of nothing but dust."""
+            out["ocr_dpi"] = value
     return out
 
 

@@ -169,7 +169,7 @@ def test_the_pages_of_a_book_are_read_at_the_same_time(tmp_path, monkeypatch):
     most = 0
     lock = threading.Lock()
 
-    def counted(path, number):
+    def counted(path, number, dpi=None):
         """The program is reading a page: it takes a moment."""
         nonlocal flying, most
         with lock:

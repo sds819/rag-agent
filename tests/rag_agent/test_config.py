@@ -180,6 +180,35 @@ def test_the_numbers_of_the_search_are_pinned_by_the_user(tmp_path, monkeypatch)
     assert numbers["mmr_lambda"] == pytest.approx(0.3)
 
 
+def test_the_dpi_of_the_user_is_pinned():
+    """The user may say how many dots an inch of a page is drawn with."""
+    config.write_knob("ocr_dpi", "200")
+
+    numbers = config.numbers()
+
+    assert numbers["ocr_dpi"] == 200
+
+
+def test_a_dpi_that_is_not_a_number_is_not_pinned():
+    """A number that is not a number is not pinned: the default is used."""
+    config.write_knob("ocr_dpi", "many")
+
+    numbers = config.numbers()
+
+    assert "ocr_dpi" not in numbers
+
+
+def test_a_dpi_that_is_too_small_or_too_big_is_not_pinned():
+    """A page that is drawn with too few dots has no words in it."""
+    config.write_knob("ocr_dpi", "12")
+    numbers = config.numbers()
+    config.write_knob("ocr_dpi", "4000")
+    other = config.numbers()
+
+    assert "ocr_dpi" not in numbers
+    assert "ocr_dpi" not in other
+
+
 def test_a_number_that_is_not_a_number_is_not_pinned(tmp_path, monkeypatch):
     """A broken file says nothing: the default is used."""
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))

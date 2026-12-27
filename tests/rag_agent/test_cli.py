@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from rag_agent import cli, config, evaluate, index, memory
+from rag_agent import cli, config, evaluate, index, memory, words
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 from tests.rag_agent.documents import pdf_bytes, pdf_placed, picture_of, slides_with_embedded_thing, word_bytes
@@ -164,6 +164,43 @@ def test_a_number_that_is_not_a_number_is_refused(monkeypatch, tmp_path, capsys)
     assert code == 1
     assert "top_n" not in config.numbers()
     assert "many" in out
+
+
+def test_the_dpi_of_the_user_is_pinned(monkeypatch, tmp_path, capsys):
+    """The user may say how many dots an inch of a page is drawn with."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["config", "set", "ocr_dpi", "200"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert config.numbers()["ocr_dpi"] == 200
+    assert "ocr_dpi" in out
+
+
+def test_a_dpi_that_is_not_a_number_is_refused(monkeypatch, tmp_path, capsys):
+    """The dots of a page are a number, or they are nothing."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["config", "set", "ocr_dpi", "many"])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "ocr_dpi" not in config.numbers()
+    assert words.text("bad_knob", "en").format(name="ocr_dpi", value="many") in out
+
+
+def test_the_user_is_told_what_fewer_dots_cost(monkeypatch, tmp_path, capsys):
+    """A page drawn with fewer dots has fewer words: the user is told."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    cli.main(["config", "set", "ocr_dpi", "200"])
+
+    out = capsys.readouterr().out
+    assert words.text("fewer_dots_fewer_words", "en") in out
 
 
 def test_the_weight_of_the_two_roads_is_pinned(monkeypatch, tmp_path):

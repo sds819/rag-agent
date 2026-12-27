@@ -544,6 +544,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the number {name} is now {value}",
         "zh": "数字 {name} 现在是 {value}",
     },
+    "fewer_dots_fewer_words": {
+        "en": "a page drawn with fewer dots has fewer words: the small letters are the first to go",
+        "zh": "点少了字就少了：小字最先没有",
+    },
     "bad_knob": {
         "en": "the number {name} does not take the value {value}",
         "zh": "数字 {name} 不接受值 {value}",

@@ -1383,6 +1383,7 @@ def _pages_of(
     fonts: _Fonts,
     path: Path,
     progress: Callable[[int, int], None] | None = None,
+    dots: int = ocr.DPI,
 ) -> list[_Page]:
     """The pages of a pdf, one after the other, and where the reader is.
 
@@ -1398,6 +1399,9 @@ def _pages_of(
     machine is the wall, and the pages of a book do not wait for each other.
     The words of a page are read in order, one page after the other — only
     the program is asked of several pages at once.
+
+    The dots of the drawings are the user's: they are asked for once, for the
+    whole book, and every page is drawn the same way.
     """
     pages = []
     total = len(reader.pages)
@@ -1406,7 +1410,7 @@ def _pages_of(
         for number, page in enumerate(reader.pages, start=1):
             found = _lines_of(page, number, reader, fonts)
             pages.append(found)
-            reading.append(pool.submit(_scan_of, found, path))
+            reading.append(pool.submit(_scan_of, found, path, dots))
         for found, waiting in zip(pages, reading, strict=True):
             waiting.result()
             """The page is read: its words are there, and the program that
@@ -1561,7 +1565,7 @@ def _line_of(line: ocr.Line) -> _Line:
     )
 
 
-def _scan_of(page: _Page, path: Path) -> None:
+def _scan_of(page: _Page, path: Path, dots: int = ocr.DPI) -> None:
     """The scan of a page is read by the OCR program, when it is there.
 
     A scan that the program reads is a page of the document like any other:
@@ -1569,11 +1573,14 @@ def _scan_of(page: _Page, path: Path) -> None:
     come out as they do in a page of words. A scan that the program cannot
     read keeps its mark, and the reason is said — the tools that are missing,
     or what the program said.
+
+    The dots of the drawing are the ones the user asked for: the program
+    reads the dots, and the dots are the money.
     """
     if page.kind != scan.SCAN:
         return
     try:
-        found = ocr.read(path, page.number)
+        found = ocr.read(path, page.number, dots)
     except ocr.OcrError as error:
         page.reason = error.reason
         return
@@ -2162,7 +2169,7 @@ def read(
     try:
         reader = PdfReader(str(path))
         fonts = _Fonts()
-        pages = _pages_of(reader, fonts, path, progress)
+        pages = _pages_of(reader, fonts, path, progress, ocr.dpi())
     except Exception as error:
         raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
 

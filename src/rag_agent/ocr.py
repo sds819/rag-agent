@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from rag_agent import scan
+from rag_agent import config, scan
 
 PROGRAM = scan.PROGRAM
 """The program of the machine that reads the words of a picture."""
@@ -39,7 +39,8 @@ DPI = 300
 
 Three hundred is the number the program is happiest with: less of it and the
 small letters of a book are lost, more of it and the picture is a picture of
-nothing but dust.
+nothing but dust. The dots are the money of a book of pictures — the program
+reads the dots and nothing else — so the user may ask for another number.
 """
 
 LANGUAGES = ("chi_sim+eng", "eng")
@@ -121,6 +122,21 @@ def available() -> bool:
     return shutil.which(PROGRAM) is not None
 
 
+def dpi() -> int:
+    """How many dots an inch of the page is drawn with: the user's, or ours.
+
+    The user pins the number in the file of the user, as with the models.
+    A number that is not a number, or a number that is not a number of dots,
+    is not pinned: the default is used, and the words of the book are the
+    words the program reads at three hundred.
+    """
+    pinned = config.numbers().get("ocr_dpi")
+    try:
+        return int(pinned) if pinned else DPI
+    except (TypeError, ValueError):
+        return DPI
+
+
 def parse(text: str) -> list[Word]:
     """The words of the table of the program: the ones it is sure of.
 
@@ -184,16 +200,19 @@ def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
     return found
 
 
-def read(path: Path | str, number: int) -> list[Line]:
+def read(path: Path | str, number: int, dpi: int | None = None) -> list[Line]:
     """The words of a scanned page: the page is drawn, and the program reads it.
 
     The program is looked for before the page is drawn: a page that is drawn
     for a program that is not there buys nothing, and the drawing of a page
     is the expensive part of a book of pictures.
+
+    The dots of the drawing are the user's, when the user said: the reader of
+    a pdf asks once for the whole book, and every page is drawn the same way.
     """
     if not available():
         raise OcrError(scan.NO_PROGRAM, f"the OCR program {PROGRAM} is not on the path of the machine")
-    picture, scale, height = _draw(path, number)
+    picture, scale, height = _draw(path, number, DPI if dpi is None else dpi)
     return lines_of(_run(picture), scale, height)
 
 
@@ -209,13 +228,17 @@ def drawn(path: Path | str, number: int) -> bytes:
     return picture
 
 
-def _draw(path: Path | str, number: int) -> tuple[bytes, float, float]:
+def _draw(path: Path | str, number: int, dpi: int = DPI) -> tuple[bytes, float, float]:
     """The picture of a page: the page drawn, and how big the drawing is.
 
     The drawing is a picture of the page, and the scale says how many dots
     an inch of the page is worth. The height of the page is in points, the
     place of every word of the picture is in dots, and the two are put
     together by the scale.
+
+    The picture is in colour: the program of the machine reads the letters
+    and does not care about the colour, but the model that sees does — the
+    colours of a chart are half of the chart.
     """
     try:
         import pymupdf
@@ -233,7 +256,7 @@ def _draw(path: Path | str, number: int) -> tuple[bytes, float, float]:
 
     try:
         page = book[number - 1]
-        picture = page.get_pixmap(dpi=DPI)
+        picture = page.get_pixmap(dpi=dpi)
         width = page.rect.width
         scale = picture.width / width if width else 1.0
         return picture.tobytes("png"), scale, page.rect.height
