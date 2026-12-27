@@ -3,6 +3,16 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.18.1 — the same book in every room
+
+- **The extra of the pdf holds the reader to one line.** The words of a page
+  are not the same words under pypdf 6.x and under pypdf 7.x: an
+  environment that was installed long ago and an environment of today read
+  the same book and put two different books into the index — and nothing
+  said so. The extra of the pdf now asks for `pypdf>=7.4,<8`, and the
+  three rooms of this machine read the book of curves and the book of
+  pictures the same way, to the byte.
+
 ## 0.18.0 — the stream of a page, once
 
 The words of a page and the drawings of a page share one parsing of the
