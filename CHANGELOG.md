@@ -373,6 +373,17 @@ the office, and the two columns of a page.
   get them again. A book whose letters are curves has a very big stream —
   a hundred and twenty-eight megabytes for a hundred and ninety-four
   pages — and it is read a third of the time faster now.
+- **The stream of a page is parsed once, and walked once.** The words of a
+  page and the drawings of a page share one parsing of the stream: the
+  stream is lent to the page while the words are read, and given back
+  afterwards. A book whose letters are curves has a very big stream — a
+  hundred and twenty-eight megabytes for a hundred and ninety-four pages —
+  and it was parsed twice over: once for the words and once for the
+  drawings. The walk of the drawings does not keep every operation either:
+  four million triples are four million objects to carry and to look after,
+  and the reader wants the pictures, the forms and the curves — and nothing
+  else. The book of curves is read in half the time now, and its words are
+  the same words, to the byte.
 
 **0.17.0 is published.** The version is numbered, the work is committed and the
 wheel is on PyPI.
