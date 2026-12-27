@@ -8,6 +8,8 @@ title, and the words of a paragraph are the lines that belong together.
 from __future__ import annotations
 
 import importlib.util
+import threading
+import time
 
 import pytest
 
@@ -155,6 +157,42 @@ def test_a_page_of_a_picture_alone_is_a_scan_and_says_where_it_is(tmp_path):
     path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
 
     assert loader.read(path).text == "[scan (page 1)]"
+
+
+def test_the_pages_of_a_book_are_read_at_the_same_time(tmp_path, monkeypatch):
+    """The pages of a book do not wait for each other.
+
+    The program of the machine is the wall, and the machine of the user is
+    not: a few pages are read at once.
+    """
+    flying = 0
+    most = 0
+    lock = threading.Lock()
+
+    def counted(path, number):
+        """The program is reading a page: it takes a moment."""
+        nonlocal flying, most
+        with lock:
+            flying += 1
+            most = max(most, flying)
+        time.sleep(0.2)
+        with lock:
+            flying -= 1
+        return []
+
+    monkeypatch.setattr(pdf.ocr, "read", counted)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [[], [], [], []],
+            pictures=[(0, 0, 0, 500, 700), (1, 0, 0, 500, 700), (2, 0, 0, 500, 700), (3, 0, 0, 500, 700)],
+        )
+    )
+
+    loader.read(path)
+
+    assert most > 1
+    """More than one page was read at the same time."""
 
 
 def test_a_scan_is_named_in_the_notices_of_the_document(tmp_path):

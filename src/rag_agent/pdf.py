@@ -64,6 +64,7 @@ import math
 import re
 import tempfile
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -75,6 +76,15 @@ from rag_agent.protocols import Usage
 DEPTH = 1
 """How deep the files of a pdf are read: a file that carries a file that
 carries a file is too much for one reader."""
+
+SCANS = 4
+"""How many pages are read by the OCR program at the same time.
+
+The program of the machine is the wall: a page of a book of pictures takes
+a second and a half to be recognized, and the pages of a book do not wait
+for each other. Four at a time is what the machine of the user can hold:
+the program is a program of its own, and it is told one page at a time.
+"""
 
 TITLE = 1.15
 """How much bigger the letters of a title must be to be a title."""
@@ -1284,15 +1294,26 @@ def _pages_of(
 
     The progress is said after every page: a page of a big document takes a
     moment, and the one who waits wants to know that the reader is alive.
+
+    The scans of the pages are read at the same time: the program of the
+    machine is the wall, and the pages of a book do not wait for each other.
+    The words of a page are read in order, one page after the other — only
+    the program is asked of several pages at once.
     """
     pages = []
     total = len(reader.pages)
-    for number, page in enumerate(reader.pages, start=1):
-        found = _lines_of(page, number, reader, fonts)
-        _scan_of(found, path)
-        pages.append(found)
-        if progress is not None:
-            progress(number, total)
+    with ThreadPoolExecutor(max_workers=SCANS) as pool:
+        reading: list[Any] = []
+        for number, page in enumerate(reader.pages, start=1):
+            found = _lines_of(page, number, reader, fonts)
+            pages.append(found)
+            reading.append(pool.submit(_scan_of, found, path))
+        for found, waiting in zip(pages, reading, strict=True):
+            waiting.result()
+            """The page is read: its words are there, and the program that
+            read them is done."""
+            if progress is not None:
+                progress(found.number, total)
     return pages
 
 

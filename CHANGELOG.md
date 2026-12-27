@@ -361,6 +361,19 @@ the office, and the two columns of a page.
   four groups in the air at once are two and a half times as fast, and the
   money is the same money.
 
+- **The pages of a book are read at the same time.** The words of a page
+  are read in order, one page after the other — the order of the words is
+  the order of the document — but the OCR program is asked of a few pages
+  at once: the pages of a book do not wait for each other. A book of
+  pictures is read in two fifths of the time it took, and the words are
+  the same words.
+- **The stream of a page is read once.** The text of a page is taken from
+  the reading that already happened: the library assembles the lines of a
+  page as it gives the words, and the page was read a second time only to
+  get them again. A book whose letters are curves has a very big stream —
+  a hundred and twenty-eight megabytes for a hundred and ninety-four
+  pages — and it is read a third of the time faster now.
+
 **0.17.0 is not published yet.** The version is numbered and the work is
 committed; the wheel goes to PyPI when it is asked for.
 
