@@ -3,6 +3,27 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.18.0 — the stream of a page, once
+
+The words of a page and the drawings of a page share one parsing of the
+stream of the page, and the walk of the drawings does not keep every
+operation of it. A book whose letters are curves has a hundred and
+twenty-eight megabytes of stream for a hundred and ninety-four pages,
+and it was parsed twice over and walked with four million triples in
+memory. It is read in half the time now, and its words are the same
+words, to the byte.
+
+- **The stream of a page is parsed once.** The stream is lent to the page
+  while the words are read, and given back afterwards: the parser of the
+  library is the wall of a book of curves, and it took seven parts in ten
+  of the reading.
+- **The walk of the drawings keeps nothing it does not need.** The reader
+  wants the pictures, the forms and the curves. It does not want a triple
+  of the name, the operands and the matrix of every operation of the page
+  — four million of them for the book of curves.
+- **The page is given back what it had.** The reader lends and takes back;
+  the page is not ours to keep.
+
 ## 0.17.0 — the charts, the drawings, and the work that is shared
 
 Ten things that were written down as not done are done: the compression of
