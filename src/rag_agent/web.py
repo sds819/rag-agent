@@ -32,11 +32,11 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
-from rag_agent import compat, config, document, fusion, loader, memory, page, upload, words
+from rag_agent import compat, config, document, fusion, kept, loader, memory, page, upload, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, models_of
-from rag_agent.index import Asked, Indexer, Progress, read_documents
+from rag_agent.index import Asked, Documents, Indexer, Progress, read_documents
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Run, Store, StoreMismatchError
@@ -1031,6 +1031,11 @@ class Handler(BaseHTTPRequestHandler):
                 ),
             )
         text = read.text
+        kept_words = getattr(self.server, "kept", None)
+        if kept_words is not None:
+            kept_words.put(path, read)
+        """The words of the parse are kept: the user may write the document
+        into the index, and the document is not read again for that."""
         if say is not None:
             say(words.text("the_document_is_being_cut", language))
         items = []
@@ -1053,6 +1058,45 @@ class Handler(BaseHTTPRequestHandler):
             page.parsed("".join(items), said["the_parsed"], said["the_ingest_costs"], action),
             _notices_of(read, language),
         )
+
+    def _documents_of(
+        self,
+        path: Path,
+        say: Callable[[str], None] | None,
+        language: str,
+    ) -> Documents:
+        """The document for the index: the words of the parse, or a new reading.
+
+        The document was read to show the user its words, and the words are
+        kept: the document is not read a second time for the index. A file
+        that has changed since the parse is read again — its words are not
+        the words that were read.
+
+        The reading is the same in both places: no model is asked, and the
+        words of a scan are the words the OCR program read.
+        """
+        kept_words = getattr(self.server, "kept", None)
+        read = kept_words.get(path) if kept_words is not None else None
+        if read is None:
+            return read_documents([path], None, progress=_reading(say, language))
+        if say is not None:
+            say(words.text("the_words_of_the_parse_are_used", language))
+        stat = path.stat()
+        found = Documents()
+        found.items.append(
+            (
+                str(path),
+                read.text,
+                float(stat.st_mtime),
+                int(stat.st_size),
+                list(read.notices),
+                read.usage,
+            )
+        )
+        found.usage = read.usage
+        for notice in read.notices:
+            found.notices.append((str(path), notice))
+        return found
 
     def _ingest(self, source: str, say: Callable[[str], None] | None = None) -> str:
         """The document goes into the index: the embedding model is asked.
@@ -1081,7 +1125,7 @@ class Handler(BaseHTTPRequestHandler):
                     CHUNKER,
                     progress=_asked(say, language),
                 )
-                documents = read_documents([path], None, progress=_reading(say, language))
+                documents = self._documents_of(path, say, language)
                 if documents.failures:
                     """The document could not be read: the page says why."""
                     return page.note(
@@ -1271,6 +1315,15 @@ class Server(ThreadingHTTPServer):
     """The collection the page was started with. Empty means it follows the file."""
     slots: threading.BoundedSemaphore = threading.BoundedSemaphore(MAX_QUESTIONS)
     """How many questions the page answers at the same time."""
+    kept: kept.Kept
+    """The words of the documents that were read, kept for the writing into
+    the index: two requests of two threads share them too."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        """The server is started, and the words of the documents it read are
+        kept by it: every server has its own."""
+        super().__init__(*args, **kwargs)
+        self.kept = kept.Kept()
 
 
 def _port_is_taken(host: str, port: int) -> bool:

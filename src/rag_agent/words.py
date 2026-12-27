@@ -392,6 +392,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document is read: {count} pieces",
         "zh": "文档读好了：{count} 块",
     },
+    "the_words_of_the_parse_are_used": {
+        "en": "the words of the parse are used: the document is not read again",
+        "zh": "用上解析读到的词：文档不再读一遍",
+    },
     "reading_the_document": {
         "en": "reading {name}",
         "zh": "正在读 {name}",

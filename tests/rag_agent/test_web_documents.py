@@ -412,6 +412,67 @@ def test_the_page_says_the_progress_of_the_write_into_the_index(served, monkeypa
     assert "indexed" in rest
 
 
+def test_the_document_is_not_read_again_when_it_is_written_into_the_index(served, monkeypatch, tmp_path):
+    """The document is read to show its words, and then it is written into
+    the index: it is not read a second time.
+
+    A book of forty-two megabytes takes a minute to read, and reading it
+    twice for nothing is a minute the user waits for.
+    """
+    _, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+
+    _post(address, "the-token", "/documents", fields={"path": str(source)})
+
+    read: list[Path] = []
+    original = index.read_file
+
+    def counted(path, model=None, root="", progress=None):
+        """The document was read again: it should not have been."""
+        read.append(path)
+        return original(path, model, root, progress)
+
+    monkeypatch.setattr(index, "read_file", counted)
+
+    page = _post(address, "the-token", "/documents/ingest", fields={"source": str(source)})
+
+    assert not read
+    assert "the words of the parse are used" in page
+    assert "indexed" in page
+
+
+def test_a_document_that_changed_after_the_parse_is_read_again(served, monkeypatch, tmp_path):
+    """The words that were read are the words of the file that was read.
+
+    A file that has changed since the parse is read again: its words are
+    not the words that were read.
+    """
+    _, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+
+    _post(address, "the-token", "/documents", fields={"path": str(source)})
+
+    read: list[Path] = []
+    original = index.read_file
+
+    def counted(path, model=None, root="", progress=None):
+        """The document was read again: the file has changed, so it should be."""
+        read.append(path)
+        return original(path, model, root, progress)
+
+    monkeypatch.setattr(index, "read_file", counted)
+    source.write_text(DOCUMENT + "\n\nThe cat wakes up.\n", encoding="utf-8")
+
+    page = _post(address, "the-token", "/documents/ingest", fields={"source": str(source)})
+
+    assert read == [source]
+    assert "the words of the parse are used" not in page
+
+
 def test_a_document_that_cannot_be_written_into_the_index_is_said(served, monkeypatch, tmp_path):
     """The user pressed the button, and the file cannot be read.
 
