@@ -5,6 +5,15 @@ the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
 ## 0.19.0 — the dots of a page are the user's
 
+**0.19.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.19.0 came from.** The wheel and the sdist of 0.19.0 on PyPI were
+  built from the commit `778b7d2`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.19.0 has no tag of its own either.
+
+
 A page of a picture is drawn, and the dots of the drawing are the money:
 the program of the machine reads the dots and nothing else. The dots were
 always three hundred, and now the user may say another number — and is
