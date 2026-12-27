@@ -139,6 +139,32 @@ def test_the_words_of_a_scan_are_joined_the_way_the_words_of_a_page_are(tmp_path
     assert "存储的版本是几" in read.text
 
 
+def test_the_page_is_not_drawn_when_the_program_is_not_on_the_machine(tmp_path, monkeypatch):
+    """A page drawn for a program that is not there buys nothing.
+
+    The drawing of a page is the expensive part of a book of pictures, and
+    the program is looked for before the page is drawn.
+    """
+    without_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    drawn: list[int] = []
+
+    def counting(source: object, number: int) -> None:
+        """The page was drawn: it should not have been."""
+        drawn.append(number)
+        raise AssertionError("the page was drawn for a program that is not there")
+
+    monkeypatch.setattr(ocr, "_draw", counting)
+
+    with pytest.raises(ocr.OcrError) as error:
+        ocr.read(path, 1)
+
+    assert not drawn
+    assert "tesseract" in str(error.value)
+
+
 def test_a_scan_that_the_program_cannot_read_keeps_its_mark_and_says_why(tmp_path, monkeypatch):
     """Without the program the page keeps its mark, and the reason is said."""
     pytest.importorskip("pypdf")

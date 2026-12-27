@@ -185,7 +185,14 @@ def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
 
 
 def read(path: Path | str, number: int) -> list[Line]:
-    """The words of a scanned page: the page is drawn, and the program reads it."""
+    """The words of a scanned page: the page is drawn, and the program reads it.
+
+    The program is looked for before the page is drawn: a page that is drawn
+    for a program that is not there buys nothing, and the drawing of a page
+    is the expensive part of a book of pictures.
+    """
+    if not available():
+        raise OcrError(scan.NO_PROGRAM, f"the OCR program {PROGRAM} is not on the path of the machine")
     picture, scale, height = _draw(path, number)
     return lines_of(_run(picture), scale, height)
 
