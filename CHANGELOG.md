@@ -3,6 +3,30 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.24.0 — the documents of the collection, for the client
+
+**0.24.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.24.0 came from.** The wheel and the sdist of 0.24.0 on PyPI were
+  built from the commit `5cdf26c`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte. That tag was removed afterwards, so 0.24.0 has no tag of its own
+  either.
+
+The tool surface could search and could read one piece; now it can also give
+the client the documents themselves: `resources/list` names every document of
+the collection and `resources/read` gives the words of one. The name of a
+resource is `rag://collection/document`, quoted, because the name of a file may
+hold anything — a Chinese name, a slash — and the quoted name is the name
+again. A resource of another collection is not ours.
+
+**What was measured before deciding what not to build** (the numbers are in
+`DESIGN.md` §15): the recall of the golden set is **1.000 in every category**,
+so HyDE has no recall to buy; the mean reciprocal rank is **0.968**, so the
+ranking has four points left; the layer gives one vector per text, so a late
+interaction index would be ours to hold and to search — for four points.
+
 ## 0.23.1 — the tools of a collection whose model is not known
 
 **0.23.1 is published.** The version is numbered, the work is committed and
