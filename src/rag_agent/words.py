@@ -599,6 +599,14 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the price of the model is known",
         "zh": "该模型有价格",
     },
+    "the_price_is_known": {
+        "en": "the price is known",
+        "zh": "价格已知",
+    },
+    "the_price_is_unknown": {
+        "en": "the price is unknown",
+        "zh": "价格未知",
+    },
     "price_unknown": {
         "en": "the price of the model is unknown: the money of its calls is unknown",
         "zh": "该模型没有价格：它的调用花费未知",
@@ -774,10 +782,6 @@ WORDS: dict[str, dict[str, str]] = {
     "not_in_the_registry": {
         "en": "the registry has no model called '{name}': nothing was written",
         "zh": "注册表里没有叫 '{name}' 的模型：什么也没有写",
-    },
-    "the_model_behind": {
-        "en": "behind: {model}",
-        "zh": "背后：{model}",
     },
     "the_family_of_the_model": {
         "en": "family: {family}",

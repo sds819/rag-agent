@@ -6,6 +6,7 @@ is a directory of the test: nothing here touches the machine of the user.
 
 from __future__ import annotations
 
+import re
 import threading
 import urllib.error
 import urllib.parse
@@ -125,6 +126,24 @@ def test_the_page_is_glass(served):
     assert "backdrop-filter: blur" in page
     assert "radial-gradient" in page
     assert "prefers-color-scheme: dark" in page
+
+
+def test_the_models_are_saved_from_a_page_in_another_language(served):
+    """The words of the page are for the reader: the names of the roles are not.
+
+    The page in Chinese names the roles in Chinese, and the form sends the
+    names the server knows. Or the page could not save what it chose.
+    """
+    server, address = served
+    server.language = "zh"
+
+    page = _get(address)
+    names = re.findall(r'<select id="model-(\w+)" name="(\w+)"', page)
+    assert names, "the page has no roles under their own names"
+
+    _post(address, "the-token", "/settings", **{key: "CHAT_B" if key == "chat" else "" for key, _ in names})
+
+    assert _written().get("chat") == "CHAT_B"
 
 
 def test_a_model_chosen_on_the_page_is_written_down(served):

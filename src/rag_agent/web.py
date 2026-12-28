@@ -526,6 +526,7 @@ class Handler(BaseHTTPRequestHandler):
                 options.append(page.option(pinned, pinned, chosen == pinned))
             rows.append(
                 page.role_row(
+                    role,
                     words.text(f"{role}_model", self.language),
                     "".join(options),
                     self._note(role, pinned, entries, registry, source),
@@ -547,7 +548,12 @@ class Handler(BaseHTTPRequestHandler):
     def _note(
         self, role: str, pinned: str, entries: list[dict[str, Any]], registry: dict[str, Any], source: str
     ) -> str:
-        """What the page knows of the model of a role right now."""
+        """What the page knows of the model of a role right now.
+
+        The note is short: where the model came from, and whether its price
+        is known. The name of the model stands in the choice itself: saying
+        it again in the note is a repetition and not a fact.
+        """
         said = []
         said.append(
             words.text(
@@ -564,11 +570,18 @@ class Handler(BaseHTTPRequestHandler):
         elif pinned:
             model = str((registry.get(pinned) or {}).get("model_name") or "")
         if model:
-            said.append(words.text("the_model_behind", self.language).format(model=model))
-            said.append(words.text("price_known" if priced else "price_unknown", self.language))
-        if role == "embedding" and self.collection_is_given:
-            said.append(words.text("the_page_has_its_own_collection", self.language))
+            said.append(words.text("the_price_is_known" if priced else "the_price_is_unknown", self.language))
         return " · ".join(page.escape(part) for part in said)
+
+    def _models_note(self) -> str:
+        """What the page says about the models, once, under the roles.
+
+        The collection of the page is a fact of the page and not of one
+        role: it is said once, and not under the role of the embedding.
+        """
+        if not self.collection_is_given:
+            return ""
+        return page.footnote(words.text("the_page_has_its_own_collection", self.language))
 
     # -- the question ----------------------------------------------------------
 
@@ -766,12 +779,23 @@ class Handler(BaseHTTPRequestHandler):
         """The answers that were given, the newest first."""
         if not runs:
             return f'<li class="empty">{_escape(words.text("the_history_is_empty", self.language))}</li>'
-        return "".join(page.history_item(one.trace, one.question, self._meta(one), one.trace == chosen) for one in runs)
+        return "".join(
+            page.history_item(one.trace, one.question, self._when(one), self._meta(one), one.trace == chosen)
+            for one in runs
+        )
+
+    def _when(self, one: Run) -> str:
+        """The time of one answer of the history."""
+        return datetime.fromtimestamp(one.started_at).strftime("%H:%M")
 
     def _meta(self, one: Run) -> str:
-        """What one answer of the history cost, in one line."""
+        """What one answer of the history cost, in one line.
+
+        The line is not in the list: it is in the title of the item, where
+        the reader looks for the facts of one answer. The list shows the
+        questions, and the questions are what the reader looks for.
+        """
         said = [
-            datetime.fromtimestamp(one.started_at).strftime("%H:%M"),
             one.route,
             f"{one.latency_ms} ms",
             f"{one.tokens} {words.text('tokens', self.language)}",
@@ -1212,8 +1236,9 @@ class Handler(BaseHTTPRequestHandler):
         before: str = "",
         run: str = "",
     ) -> str:
-        """The page: the history on the left, the talk in the middle, the models on the right."""
+        """The page: the rail of the state on the left, the talk on the right."""
         language = self.language
+        answer = ""
         conversation = ""
         state = ""
         try:
@@ -1226,19 +1251,24 @@ class Handler(BaseHTTPRequestHandler):
                 before = before or (talk.turns[-1].question if talk.turns else "")
                 """The question before is the last turn of the talk: the page asks after itself."""
                 if chosen is not None:
-                    """The turn of the history is shown again, in the middle of the page."""
-                    turn = self._turn_of(chosen)
+                    """The turn of the history is shown again, in the talk of the page."""
+                    answer = self._turn_of(chosen)
                     cost = self._cost(chosen.priced, chosen.cost, chosen.tokens, chosen.latency_ms)
                 elif run:
                     """The name of the turn is not in the history: the page says so."""
-                    turn = self._empty(words.text("no_such_turn", language))
-                conversation = turn if run else self._conversation(talk, turn, question, store)
+                    answer = self._empty(words.text("no_such_turn", language))
+                else:
+                    answer, conversation = self._conversation(talk, turn, question, store)
+                    cost = cost or self._cost_of(talk, store)
                 state = self._state(talk)
         except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
             """The page is still a page: it says that there is nothing in it."""
             rows, collections, history, chosen = [], [], [], None
         if rows:
-            items = "".join(f"<li>{_escape(row['source'])} — {row['chunks']}</li>" for row in rows)
+            items = "".join(
+                f'<li title="{_escape(row["source"])}">{_escape(Path(str(row["source"])).name)} — {row["chunks"]}</li>'
+                for row in rows
+            )
         else:
             items = f"<li>{_escape(words.text('nothing_indexed', language))}</li>"
         catalogue = self._catalogue()
@@ -1249,9 +1279,11 @@ class Handler(BaseHTTPRequestHandler):
             language=language,
             collection=self._collection_chip(),
             session=self._session_chip(),
+            answer=answer,
             conversation=conversation,
             cost=cost,
             roles=self._roles(catalogue, collections),
+            models_note=self._models_note(),
             notice=notice,
             sources=items,
             history=self._history(history, run),
@@ -1268,8 +1300,13 @@ class Handler(BaseHTTPRequestHandler):
         )
         return page.render(view)
 
-    def _conversation(self, talk: memory.Memory, turn: str, question: str, store: Store) -> str:
-        """The talk of the session, as the page shows it: the turns, oldest first.
+    def _conversation(self, talk: memory.Memory, turn: str, question: str, store: Store) -> tuple[str, str]:
+        """The talk of the session: the newest answer, and the older ones.
+
+        The newest answer stands alone at the top of the talk: the reader
+        came for the answer of the question they just asked, and the page
+        has no script to scroll itself down to it. The older turns scroll
+        under it.
 
         The turn that was just given is the one the page knows the most about:
         its marks and its pieces are shown with it. When the page is opened
@@ -1283,14 +1320,31 @@ class Handler(BaseHTTPRequestHandler):
                 cards[-1] = turn
             else:
                 cards.append(turn)
-            return "".join(cards)
-        if cards:
+        elif cards:
             last = talk.turns[-1]
             if last.trace:
                 one = store.run_of(last.trace)
                 if one is not None:
                     cards[-1] = self._turn_of(one)
-        return "".join(cards)
+        if not cards:
+            return "", ""
+        return cards[-1], "".join(cards[:-1])
+
+    def _cost_of(self, talk: memory.Memory, store: Store) -> str:
+        """What the newest answer of the talk cost, said the way it is.
+
+        The cost belongs to the answer: it stands under it, and not in the
+        history, where it would be one more fact of a line of facts.
+        """
+        if not talk.turns:
+            return ""
+        trace = talk.turns[-1].trace
+        if not trace:
+            return ""
+        one = store.run_of(trace)
+        if one is None:
+            return ""
+        return self._cost(one.priced, one.cost, one.tokens, one.latency_ms)
 
     def _state(self, talk: memory.Memory) -> str:
         """The state of the talk: what the agent remembers of the older turns.

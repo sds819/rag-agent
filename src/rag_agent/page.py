@@ -19,6 +19,7 @@ from __future__ import annotations
 import html
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from string import Template
 from urllib.parse import quote
 
@@ -108,7 +109,7 @@ body {
 @media (max-width: 48rem) { .page { width: 96%; } }
 .layout {
   display: grid;
-  grid-template-columns: 16rem minmax(0, 1fr) 21rem;
+  grid-template-columns: 19rem minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   gap: 1.05rem;
   align-items: stretch;
@@ -146,9 +147,8 @@ body {
   .col.center { overflow: visible; }
   .col.center > .scroll { overflow: visible; flex: 0 0 auto; }
   .layout > * { flex: 0 0 auto; }
-  .col.left { order: 3; }
+  .col.left { order: 2; }
   .col.center { order: 1; }
-  .col.right { order: 2; }
 }
 .glass {
   background: var(--glass);
@@ -256,21 +256,25 @@ button:active { transform: scale(.98); }
 .chip.bad { color: var(--bad); }
 .chip.id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .roles { display: flex; flex-direction: column; gap: .95rem; }
+/* A role of the rail: the name of it, what is known of it, and the choice.
+   The name and the note are on one line, and the choice is under them: the
+   rail is narrow, and a note beside a choice is a note of four words in a
+   column of a hand's width. */
 .role {
   display: grid;
-  grid-template-columns: 7.5rem 1fr;
-  gap: .35rem .9rem;
-  align-items: center;
+  grid-template-columns: auto 1fr;
+  gap: .3rem .7rem;
+  align-items: baseline;
 }
-.role .label { font-size: .92rem; font-weight: 600; }
+.role .label { grid-column: 1; font-size: .92rem; font-weight: 600; }
 .role .note {
   grid-column: 2;
-  font-size: .78rem;
+  font-size: .74rem;
   color: var(--muted);
+  text-align: right;
 }
+.role select { grid-column: 1 / -1; }
 @media (max-width: 34rem) {
-  .role { grid-template-columns: 1fr; }
-  .role .note { grid-column: 1; }
   .ask { flex-direction: column; }
 }
 .turn { display: flex; flex-direction: column; gap: .85rem; }
@@ -290,10 +294,14 @@ button:active { transform: scale(.98); }
   display: flex;
   flex-direction: column;
   gap: .3rem;
+  max-height: 15rem;
+  overflow-y: auto;
 }
 .history a {
-  display: block;
-  padding: .5rem .65rem;
+  display: flex;
+  align-items: baseline;
+  gap: .6rem;
+  padding: .45rem .65rem;
   border-radius: 13px;
   text-decoration: none;
   color: var(--ink);
@@ -302,6 +310,8 @@ button:active { transform: scale(.98); }
 .history a:hover { background: rgba(122,122,140,.12); border-color: var(--line); }
 .history .q {
   display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   align-self: auto;
   max-width: none;
   padding: 0;
@@ -313,12 +323,11 @@ button:active { transform: scale(.98); }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.history .meta {
-  display: block;
-  font-size: .72rem;
+.history .when {
   color: var(--muted);
-  margin-top: .2rem;
+  font-size: .74rem;
   font-variant-numeric: tabular-nums;
+  flex: 0 0 auto;
 }
 .history li.on a { background: rgba(10,132,255,.15); border-color: rgba(10,132,255,.4); }
 .pieces {
@@ -368,10 +377,12 @@ button:active { transform: scale(.98); }
 }
 .progress-line { display: none; }
 .progress-line:last-child { display: block; }
+/* The cost of the newest answer stands under it: it is the bill of that
+   answer, and not a line of its own in the middle of the page. */
 .cost {
+  padding: 0 .35rem;
   font-size: .82rem;
   color: var(--muted);
-  text-align: center;
   font-variant-numeric: tabular-nums;
 }
 /* The columns of the documents are three and they are always three: the way
@@ -488,9 +499,23 @@ TEMPLATE = Template(
       </section>
 
       <section class="glass card">
+        <h2>$the_models</h2>
+        <form method="post" action="/settings">
+          <input type="hidden" name="token" value="$token">
+          <div class="roles">
+$roles
+          </div>
+          <p><button type="submit">$save</button></p>
+        </form>
+        $models_note
+      </section>
+
+      <section class="glass card">
         <h2>$documents</h2>
         <ul class="sources">$sources</ul>
       </section>
+
+      $state
     </div>
 
     <div class="col center">
@@ -501,27 +526,14 @@ TEMPLATE = Template(
           <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
           <button type="submit">$ask</button>
         </form>
-        $state
+        $notice
       </section>
 
       <div class="scroll">
-        $conversation
+        $answer
         $cost
+        $conversation
       </div>
-    </div>
-
-    <div class="col right">
-      <section class="glass card">
-        <h2>$the_models</h2>
-        <form method="post" action="/settings">
-          <input type="hidden" name="token" value="$token">
-          <div class="roles">
-$roles
-          </div>
-          <p><button type="submit">$save</button></p>
-        </form>
-        $notice
-      </section>
     </div>
   </div>
   </div>
@@ -549,21 +561,25 @@ class View:
     session: str = ""
     """The name of the talk: the user may take it to the command line."""
     conversation: str = ""
-    """The turns of the talk: the middle column of the page."""
+    """The older turns of the talk: they scroll under the newest answer."""
+    answer: str = ""
+    """The newest answer of the talk: it stands at the top of the page."""
     state: str = ""
-    """The state of the talk: what the agent remembers, under the form."""
+    """The state of the talk: what the agent remembers, in the rail."""
     cost: str = ""
     roles: str = ""
+    models_note: str = ""
+    """What the page says about the models, once, under the roles."""
     notice: str = ""
     sources: str = ""
     history: str = ""
-    """The list of the answers that were given: the left column of the page."""
+    """The list of the answers that were given: the rail of the page."""
     placeholders: dict[str, str] = field(default_factory=dict)
     """The words of the page, in the language of the page."""
 
 
 def render(view: View) -> str:
-    """The page: the glass, the three columns, and the words of the page."""
+    """The page: the glass, the rail of the state, and the talk."""
     words = view.placeholders
     return TEMPLATE.substitute(
         style=STYLE,
@@ -580,11 +596,13 @@ def render(view: View) -> str:
         the_documents_page=escape(words.get("the_documents_page", "the documents")),
         collection=view.collection,
         session=view.session,
-        cost=view.cost,
+        cost=f'<div class="cost">{view.cost}</div>' if view.cost else "",
         state=view.state,
+        answer=view.answer,
         conversation=view.conversation,
         history=view.history,
         roles=view.roles,
+        models_note=view.models_note,
         notice=view.notice,
         sources=view.sources,
     )
@@ -596,14 +614,29 @@ def option(value: str, label: str, chosen: bool = False) -> str:
     return f'<option value="{escape(value)}"{mark}>{escape(label)}</option>'
 
 
-def role_row(role: str, options: str, note: str = "") -> str:
-    """One role of the page: its name, its choices, and what is known of it."""
-    line = (
-        f'<div class="role"><label class="label">{escape(role)}</label><select name="{escape(role)}">{options}</select>'
-    )
+def role_row(name: str, label: str, options: str, note: str = "") -> str:
+    """One role of the page: its name, its choices, and what is known of it.
+
+    The name of the role is the name the server knows: the words of the
+    page are for the reader, and the names of the form are not. A page in
+    Chinese that named the roles in Chinese could not save what it chose.
+
+    The three are one under the other: the rail is narrow, and a note
+    beside a choice is a note of four words in a column of a hand's width.
+    The note says where the model came from, and what it costs. The name of
+    the model stands in the choice itself, so saying it again is a
+    repetition and not a fact.
+    """
+    line = f'<div class="role"><label class="label" for="model-{escape(name)}">{escape(label)}</label>'
     if note:
         line += f'<div class="note">{note}</div>'
+    line += f'<select id="model-{escape(name)}" name="{escape(name)}">{options}</select>'
     return line + "</div>"
+
+
+def footnote(text: str) -> str:
+    """A line of small words under a thing: what is known of it."""
+    return f'<p class="footnote">{escape(text)}</p>'
 
 
 def note(text: str, kind: str = "") -> str:
@@ -621,7 +654,7 @@ def state(lines: list[str], title: str = "") -> str:
         return ""
     head = f'<div class="head">{title}</div>' if title else ""
     body = "".join(f'<div class="entry">{line}</div>' for line in lines)
-    return f'<div class="state">{head}{body}</div>'
+    return card(f'<div class="state">{head}{body}</div>')
 
 
 def chip(text: str, kind: str = "") -> str:
@@ -637,17 +670,22 @@ def item(identifier: str, where: str, score: str = "") -> str:
     return "<li>" + " ".join(parts) + "</li>"
 
 
-def history_item(trace: str, question: str, meta: str, chosen: bool = False) -> str:
-    """One answer of the history: the question, and what the answer cost.
+def history_item(trace: str, question: str, when: str, meta: str, chosen: bool = False) -> str:
+    """One answer of the history: the question, and the time of it.
 
     The item is a link: the middle of the page shows that turn again when it
     is followed. The one that is shown now is marked.
+
+    The line is short: the question and the time of it. What the answer cost
+    and which road it took are in the title of the link — they are facts of
+    one answer, and a wall of facts is a wall the reader has to climb.
     """
     mark = ' class="on"' if chosen else ""
+    title = f"{question} · {meta}" if meta else question
     return (
-        f'<li{mark}><a href="/?run={escape(quote(trace, safe=""))}" title="{escape(question)}">'
+        f'<li{mark}><a href="/?run={escape(quote(trace, safe=""))}" title="{escape(title)}">'
         f'<span class="q">{escape(question)}</span>'
-        f'<span class="meta">{escape(meta)}</span>'
+        f'<span class="when">{escape(when)}</span>'
         "</a></li>"
     )
 
@@ -661,6 +699,10 @@ def piece(
 ) -> str:
     """One piece behind an answer: where it is, and how it scored.
 
+    The address is shown by its name: the reader knows the name of the
+    document, and the path of it is for the machine. The whole path is in the
+    title of the name, for the reader who wants to know where the file is.
+
     A score that is not there is not shown: an empty field is not a value, and
     a zero would say the piece scored nothing when nobody asked the reranker.
     """
@@ -668,7 +710,7 @@ def piece(
     if identifier:
         parts.append(f'<span class="id">{escape(identifier)}</span>')
     if address:
-        parts.append(f'<span class="addr">{escape(address)}</span>')
+        parts.append(f'<span class="addr" title="{escape(address)}">{escape(Path(address).name)}</span>')
     if title:
         parts.append(f'<span class="title">{escape(title)}</span>')
     line = " ".join(parts)

@@ -1,4 +1,4 @@
-"""The page in three columns: the history, the talk, and the models.
+"""The page in two columns: the rail of the state, and the talk.
 
 The page is served on the machine of the test. Nothing here asks a model: the
 index has a piece in it, the history has a run in it, and the page says what
@@ -7,6 +7,7 @@ it knows.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 import urllib.request
@@ -14,7 +15,7 @@ import urllib.request
 import numpy as np
 import pytest
 
-from rag_agent import web
+from rag_agent import memory, web
 from rag_agent.chunk import Chunk
 from rag_agent.store import Run, Store
 
@@ -43,10 +44,10 @@ def _index(db: str) -> None:
     """An index with one piece in it."""
     store = Store(db, "default")
     store.bind("openai/green", "token-160-800-40")
-    document = store.put_document("a.md", "hash-a")
+    document = store.put_document("docs/a.md", "hash-a")
     store.add(
         document,
-        Chunk(source="a.md", ordinal=0, text="the cat sleeps", title="", search_text="the cat sleeps"),
+        Chunk(source="docs/a.md", ordinal=0, text="the cat sleeps", title="", search_text="the cat sleeps"),
         np.zeros(8, dtype=np.float32),
     )
     store.commit()
@@ -87,16 +88,34 @@ def _run(db: str, trace: str = "t-1", rerank: float | None = None) -> None:
     store.close()
 
 
-def test_the_page_has_three_columns(served):
-    """The history on the left, the talk in the middle, the models on the right."""
+def _talk(db: str, session: str = "work") -> None:
+    """A talk of two turns: the older one, and the one that came after it."""
+    store = Store(db, "default")
+    store.write_talk(
+        session,
+        memory.as_json(
+            memory.Memory(
+                turns=[
+                    memory.Turn(question="the older question", answer="the older answer"),
+                    memory.Turn(question="the newer question", answer="the newer answer"),
+                ],
+                state=[memory.Entry(memory.GOAL, "know the schema")],
+            )
+        ),
+    )
+    store.close()
+
+
+def test_the_page_has_two_columns(served):
+    """The rail of the state on the left, the talk on the right."""
     _, address = served
 
     page = _get(address)
 
     assert 'class="col left"' in page
     assert 'class="col center"' in page
-    assert 'class="col right"' in page
-    assert page.index("col left") < page.index("col center") < page.index("col right")
+    assert 'class="col right"' not in page
+    assert page.index("col left") < page.index("col center")
 
 
 def test_the_talk_scrolls_in_its_own_column(served):
@@ -110,20 +129,65 @@ def test_the_talk_scrolls_in_its_own_column(served):
     assert "overflow-y: auto;" in page
 
 
-def test_the_models_are_in_the_right_column(served):
-    """The models of the roles are on the right of the page."""
+def test_the_models_are_sent_under_their_names_in_every_language(served):
+    """The words of the page are for the reader: the names of the form are not.
+
+    The roles are named the same way in every language, or the page in
+    Chinese could not save what it chose.
+    """
+    server, address = served
+    server.language = "zh"
+
+    page = _get(address)
+
+    assert 'name="chat"' in page
+    assert 'name="rerank"' in page
+    assert 'name="embedding"' in page
+    assert 'name="对话"' not in page
+
+
+def test_the_models_are_in_the_rail(served):
+    """The models of the roles are in the rail: they are the state of the agent."""
     _, address = served
 
     page = _get(address)
 
-    right = page.index('class="col right"')
-    assert 'name="chat"' in page[right:]
-    assert 'name="rerank"' in page[right:]
-    assert 'name="embedding"' in page[right:]
+    rail = page.index('class="col left"')
+    talk = page.index('class="col center"')
+    assert 'name="chat"' in page[rail:talk]
+    assert 'name="rerank"' in page[rail:talk]
+    assert 'name="embedding"' in page[rail:talk]
+
+
+def test_the_history_and_the_documents_are_in_the_rail(served):
+    """What was asked and what is in the index: the state, in the rail."""
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address)
+
+    rail = page.index('class="col left"')
+    talk = page.index('class="col center"')
+    assert "what is the window?" in page[rail:talk]
+    assert "a.md" in page[rail:talk]
+
+
+def test_the_state_of_the_talk_is_in_the_rail(served):
+    """What the agent remembers is a state: it stands in the rail."""
+    server, address = served
+    _index(server.db)
+    _talk(server.db)
+
+    page = _get(address, "/?session=work")
+
+    rail = page.index('class="col left"')
+    talk = page.index('class="col center"')
+    assert "goal: know the schema" in page[rail:talk]
 
 
 def test_the_history_shows_the_answers_that_were_given(served):
-    """The left column is the history: the question, the road, and the money."""
+    """The history is the questions that were asked."""
     server, address = served
     _index(server.db)
     _run(server.db)
@@ -131,12 +195,92 @@ def test_the_history_shows_the_answers_that_were_given(served):
     page = _get(address)
 
     assert "what is the window?" in page
-    assert "single" in page
-    assert "cost unknown" in page
+
+
+def _item_of_the_history(page: str) -> tuple[str, str]:
+    """One line of the history: the whole of it, and what is seen of it."""
+    start = page.index('<li><a href="/?run=')
+    end = page.index("</a></li>", start)
+    item = page[start:end]
+    opened = re.search(r"<a [^>]*>", item)
+    assert opened is not None
+    return item, item[opened.end() :]
+
+
+def test_the_line_of_the_history_is_the_question_and_the_time(served):
+    """One line per answer: the question, and the time of it.
+
+    The facts of the answer are in the title of the line: a list of five
+    facts per answer is a wall the reader has to climb.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address)
+
+    _, seen = _item_of_the_history(page)
+    assert '<span class="q">what is the window?</span>' in seen
+    assert re.search(r'<span class="when">\d\d:\d\d</span>', seen)
+    assert "single" not in seen
+    assert "cost unknown" not in seen
+
+
+def test_the_facts_of_the_answer_are_in_the_title(served):
+    """The road it took and what it cost: they are there when the reader asks."""
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address)
+
+    item, _ = _item_of_the_history(page)
+    assert "single" in item
+    assert "cost unknown" in item
+
+
+def test_the_documents_are_named_and_the_path_is_in_the_title(served):
+    """The reader knows the name of the document: the path is for the machine."""
+    server, address = served
+    _index(server.db)
+
+    page = _get(address)
+
+    assert '<li title="docs/a.md">a.md' in page
+
+
+def test_the_newest_answer_is_the_first_of_the_talk(served):
+    """The newest answer is the first thing of the talk: the reader sees it at once.
+
+    The page has no JavaScript: it cannot scroll itself down to the answer,
+    so the answer stands where the eye starts.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+    _talk(server.db)
+
+    page = _get(address, "/?session=work")
+
+    scroll = page.index('<div class="scroll">')
+    assert page.index("the newer answer") > scroll
+    assert page.index("the newer answer") < page.index("the older answer")
+
+
+def test_the_cost_is_under_the_answer_it_belongs_to(served):
+    """What the answer cost stands under the answer: it is that answer's bill."""
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    assert '<div class="cost">' in page
+    assert page.index("the room of the context") < page.index("cost unknown: the model has no price")
 
 
 def test_a_turn_of_the_history_is_read_again(served):
-    """A turn of the history is shown in the middle of the page."""
+    """A turn of the history is shown in the talk of the page."""
     server, address = served
     _index(server.db)
     _run(server.db)
@@ -169,6 +313,17 @@ def test_a_piece_shows_where_it_is_and_how_it_scored(served):
     assert "docs/DESIGN.md" in page
     assert "Design &gt; Storage" in page
     assert "confidence 0.500" in page
+
+
+def test_the_piece_is_named_and_the_path_is_in_the_title(served):
+    """The reader knows the name of the document: the path is for the machine."""
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    assert '<span class="addr" title="docs/DESIGN.md">DESIGN.md</span>' in page
 
 
 def test_a_score_that_is_not_there_is_not_shown(served):
