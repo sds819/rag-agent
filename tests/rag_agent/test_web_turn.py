@@ -187,10 +187,10 @@ def test_the_documents_are_not_listed_once_for_the_whole_page(served):
 def test_the_newest_turn_stands_against_the_question_box(served):
     """The newest turn is the one the reader came for, and it stays.
 
-    The page has no JavaScript: it cannot scroll itself down to the answer.
-    The newest turn stands outside the scroll, against the question box, so
-    it is there without the reader moving anything — and so the words of it
-    are seen as they come.
+    The talk is one scroll: the older turns and the newest turn are in the
+    same column, and the column is reversed, so that the scroll opens on the
+    newest turn — the one that is being written — and the words of it are
+    seen as they come.
     """
     server, address = served
     _index(server.db)
@@ -200,18 +200,21 @@ def test_the_newest_turn_stands_against_the_question_box(served):
     page = _get(address, "/?session=work")
 
     scroll = page.index('<div class="scroll">')
-    latest = page.index('<div class="latest">')
+    newest = page.index('<div class="newest">')
     ask = page.index('class="glass card ask-card"')
-    assert scroll < latest < ask
+    assert scroll < newest < ask
     assert 'id="latest"' in page
     assert 'action="/#latest"' in page
+    assert "flex-direction: column-reverse" in page
 
 
 def test_the_talk_of_the_page_is_written_in_the_order_it_was_spoken(served):
     """The words of the talk are in the order the talk was spoken.
 
     The oldest turn is at the top and the newest turn is at the bottom,
-    against the question box.
+    against the question box. The column that shows them is reversed, and
+    the newest turn stands first in it — but the words of the page are
+    written in the order the talk was spoken.
     """
     server, address = served
     _index(server.db)
@@ -221,7 +224,7 @@ def test_the_talk_of_the_page_is_written_in_the_order_it_was_spoken(served):
 
     talk = page[page.index('<div class="scroll">') :]
     assert talk.index("the older question") < talk.index("the newer question")
-    assert "flex-direction: column-reverse" not in page
+    assert ".newest {\n  order: -1;" in page
 
 
 def test_the_words_about_the_names_stand_once_and_the_names_follow(served):

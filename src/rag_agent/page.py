@@ -137,24 +137,25 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* The talk reads downwards: the oldest turn at the top, the newest turn at
-   the bottom, next to the question box. The words of the page are written in
-   that order, so that the page reads like the talk it shows. */
-.scroll { display: flex; flex-direction: column; gap: 1.05rem; }
+/* The talk is one scroll: the oldest turn at the top, the newest turn at
+   the bottom, right against the question box. The column is reversed, so
+   that the scroll opens on the newest turn — the one that is being written —
+   and the words of it stay where the reader looks. */
+.scroll { display: flex; flex-direction: column-reverse; gap: 1.05rem; }
 .scroll > * { flex: 0 0 auto; }
-/* The newest turn stands outside the scroll: it is the turn that is being
-   written, and the reader watches the words of it come. It is above the
-   question box, and it does not scroll away. An answer that is too long for
-   the room it has scrolls inside itself. */
-.latest {
-  flex: 0 1 auto;
-  min-height: 0;
-  overflow-y: auto;
+/* The older turns are a column of their own, so that the words of the page
+   are written in the order the talk was spoken. */
+.talk { display: flex; flex-direction: column; gap: 1.05rem; }
+.talk > * { flex: 0 0 auto; }
+/* The newest turn is written last and stands first in the column: the answer
+   grows into it, at the bottom of the scroll, where the reader looks. */
+.newest {
+  order: -1;
   display: flex;
   flex-direction: column;
   gap: .6rem;
 }
-.latest > * { flex: 0 0 auto; }
+.newest > * { flex: 0 0 auto; }
 @media (max-width: 68rem) {
   .layout {
     display: flex;
@@ -578,12 +579,13 @@ $roles
 
     <div class="col center">
       <div class="scroll">
-        $conversation
-      </div>
-
-      <div class="latest">
-        $answer
-        $cost
+        <div class="talk">
+          $conversation
+        </div>
+        <div class="newest">
+          $answer
+          $cost
+        </div>
       </div>
 
       <section class="glass card ask-card">

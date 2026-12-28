@@ -161,20 +161,22 @@ def test_the_names_of_the_answer_are_links_while_it_is_written(answered):
     assert f"[{NAME}]" in page
 
 
-def test_the_newest_turn_stands_outside_the_scroll(answered):
-    """The newest turn is not in the scroll: it does not scroll away.
+def test_the_newest_turn_stands_inside_the_scroll(answered):
+    """The newest turn is in the scroll of the talk: there is one scroll.
 
-    The answer that is being written has to be seen, and a turn that scrolls
-    with the talk goes out of sight as the answer grows.
+    The talk is one column that scrolls: the older turns and the turn that
+    is being written are in it together. A turn that scrolls away is a
+    second panel, and the reader does not want panels — they want the talk.
     """
     _, address = answered
 
     page, _ = _ask(address, "the-token", "a question")
 
     scroll = page.index('<div class="scroll">')
-    latest = page.index('<div class="latest">')
+    newest = page.index('<div class="newest">')
     answer = page.index("the piece says ")
-    assert scroll < latest < answer
+    ask = page.index('class="glass card ask-card"')
+    assert scroll < newest < answer < ask
 
 
 def test_the_page_ends_even_when_the_answer_fails(answered, monkeypatch):
