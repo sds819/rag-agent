@@ -168,6 +168,54 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the mirror is {name}",
         "zh": "镜像是 {name}",
     },
+    "mcp": {
+        "en": "mcp: the tools of the agent, spoken to another client",
+        "zh": "mcp：把代理的工具说给别的客户端",
+    },
+    "the_tool_search": {
+        "en": "the pieces of the library that may answer a question",
+        "zh": "资料库里可能回答一个问题的那些块",
+    },
+    "the_tool_lookup": {
+        "en": "the piece of a document at a number",
+        "zh": "一篇文档里第几块的那一块",
+    },
+    "the_tool_section": {
+        "en": "the pieces of a section of a document",
+        "zh": "一篇文档里一节的那些块",
+    },
+    "the_question": {
+        "en": "the question",
+        "zh": "问题",
+    },
+    "how_many_pieces": {
+        "en": "how many pieces the answer gives",
+        "zh": "回答给几块",
+    },
+    "the_document": {
+        "en": "the document",
+        "zh": "文档",
+    },
+    "the_number": {
+        "en": "the number of the piece",
+        "zh": "块的编号",
+    },
+    "the_path": {
+        "en": "the path of the headings of the section",
+        "zh": "这一节的标题路径",
+    },
+    "no_such_tool": {
+        "en": "the agent has no tool called {name}",
+        "zh": "代理没有叫 {name} 的工具",
+    },
+    "the_tool_wants_a_question": {
+        "en": "the tool needs a question",
+        "zh": "这个工具要一个问题",
+    },
+    "the_tool_wants_a_number": {
+        "en": "the tool needs the number of a piece",
+        "zh": "这个工具要一个块的编号",
+    },
     "models": {
         "en": "models: the models of the roles",
         "zh": "models：各角色的模型",

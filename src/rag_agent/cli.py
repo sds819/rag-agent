@@ -3,6 +3,7 @@
 rag-agent ingest PATH...     read documents into the index
 rag-agent sync              write the documents of one collection into another one
 rag-agent mirror NAME       write two collections together, so they do not drift apart
+rag-agent mcp               the tools of the agent, spoken to another client
 rag-agent ask QUESTION       answer a question with the documents
 rag-agent talk               ask a question after a question: the talk is remembered
 rag-agent models             the models of the roles
@@ -28,6 +29,7 @@ from rag_agent import (
     evaluate,
     fusion,
     index,
+    mcp,
     memory,
     migrate,
     ocr,
@@ -43,6 +45,7 @@ from rag_agent.evalrun import run as run_golden
 from rag_agent.models import MissingModelError, ModelFailure, Models, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Store, StoreMismatchError
+from rag_agent.tools import Toolbox
 
 DEFAULT_PORT = 8787
 DEFAULT_GOLDEN = "eval/golden.yaml"
@@ -131,6 +134,10 @@ def _parser() -> argparse.ArgumentParser:
     mirror.add_argument("name", nargs="?", default="", help=words.text("the_mirror_of_the_collection"))
     mirror.add_argument("--db", default="", help=words.text("the_file_of_the_index"))
     mirror.add_argument("--collection", default="", help=words.text("collection"))
+
+    surface = sub.add_parser("mcp", help=words.text("mcp"))
+    surface.add_argument("--db", default="", help=words.text("the_file_of_the_index"))
+    surface.add_argument("--collection", default="", help=words.text("collection"))
 
     move = sub.add_parser("migrate", help=words.text("migrate"))
     move.add_argument("--from", dest="old", required=True, help="the index of the old shape")
@@ -530,6 +537,36 @@ def _mirror(args: Any, language: str) -> int:
     store.close()
     print(words.text("the_mirror_is_set", language).format(name=name, other=other))
     return 0
+
+
+def _mcp(args: Any, language: str) -> int:
+    """The tools of the agent, spoken to a client that speaks the protocol.
+
+    The standard output belongs to the protocol: the answers of the server
+    go there and nothing else does, so the words of the agent go to the
+    error output. A client that reads the standard output must not find a
+    sentence of the agent in it.
+    """
+    name = _collection(args)
+    store = _store(args.db, name)
+    if not store.count():
+        """There is nothing to search: the client is told, on the error output."""
+        print(words.text("index_empty", language), file=sys.stderr)
+        store.close()
+        return 1
+    models = _models_of_collection(args.db, name)
+    try:
+        embedder = models.embedder()
+    except MissingModelError:
+        print(words.text("no_model", language).format(role="embedding"), file=sys.stderr)
+        store.close()
+        return 2
+    retriever = Retriever(store, embedder, models.reranker(), **_tuning(args))
+    server = mcp.Server(Toolbox(retriever, store), language)
+    try:
+        return mcp.serve(server)
+    finally:
+        store.close()
 
 
 def _searcher(args: Any, name: str, language: str) -> tuple[Store, Retriever | None, Models | None, int]:
@@ -1359,6 +1396,8 @@ def main(argv: list[str] | None = None) -> int:
         return _sync(args, language)
     if args.command == "mirror":
         return _mirror(args, language)
+    if args.command == "mcp":
+        return _mcp(args, language)
     if args.command == "ask":
         return _ask(args, language)
     if args.command == "talk":

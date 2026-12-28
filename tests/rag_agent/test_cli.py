@@ -656,6 +656,27 @@ def test_a_document_that_changes_goes_into_the_mirror_too(tmp_path, monkeypatch,
     green.close()
 
 
+def test_the_tools_of_the_agent_are_served_to_another_client(tmp_path, monkeypatch, capsys):
+    """The client speaks the protocol: the answers are on the standard output."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    assert cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"]) == 0
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+    monkeypatch.setattr("sys.stdin", io.StringIO(request + "\n"))
+
+    code = cli.main(["mcp", "--db", str(db), "--collection", "blue"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    answer = json.loads(out.strip().split("\n")[-1])
+    assert answer["id"] == 1
+    assert [tool["name"] for tool in answer["result"]["tools"]] == ["search", "lookup", "section"]
+
+
 def test_the_mirror_is_taken_away(tmp_path, monkeypatch, capsys):
     """Without a mirror the two collections are written apart."""
     db = tmp_path / "index.db"
