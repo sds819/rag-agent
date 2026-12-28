@@ -3,6 +3,23 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.23.1 — the tools of a collection whose model is not known
+
+**0.23.1 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.23.1 came from.** The wheel and the sdist of 0.23.1 on PyPI were
+  built from the commit `b054081`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte. That tag was removed afterwards, so 0.23.1 has no tag of its own
+  either.
+
+The server of the tool surface asked in the space of the model of the
+collection, whatever the registry said: a collection whose model the registry
+does not know any more would have answered with the wrong pieces. Now the
+server says the model is not known and serves nothing — the same rule the
+question of the command line follows.
+
 ## 0.23.0 — the mirror of a collection, the tool surface, and the old object
 
 **0.23.0 is published.** The version is numbered, the work is committed and
