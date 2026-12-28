@@ -894,6 +894,25 @@ def test_the_fonts_of_a_document_are_read_once(tmp_path, monkeypatch):
     assert _font.Font.__dict__["from_font_resource"] is house, "the house of pypdf was left patched"
 
 
+def test_the_text_of_a_document_is_not_a_title_when_an_appendix_is_smaller(tmp_path):
+    """The body of a document is the text that takes the most room.
+
+    An appendix written in a small font has more lines than the text of the
+    document, and more words, but it takes less room on the page, and it must
+    not take the body away from the text: the text of the document is a
+    paragraph, not a pile of titles.
+    """
+    text = [(70, 700 - 14 * n, 12, "The text of the document stands here.") for n in range(5)]
+    appendix = [(70, 700 - 9 * n, 8, "The appendix stands here.") for n in range(9)]
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([text, appendix]))
+
+    read = loader.read(path).text
+
+    assert "The text of the document stands here." in read, "the text of the document was lost"
+    assert "# The text of the document stands here." not in read, "the text of the document is a title"
+
+
 def test_the_page_is_given_back_the_stream_it_had(tmp_path):
     """The reader lends the page the stream it parsed, and takes it back.
 

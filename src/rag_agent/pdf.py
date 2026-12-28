@@ -1909,7 +1909,7 @@ def _normalize(pages: list[_Page], body: float) -> None:
     for page in pages:
         if page.kind != scan.READ:
             continue
-        own = _body_size([page])
+        own = _most_lines([page])
         if not own or not body:
             continue
         factor = body / own
@@ -1922,23 +1922,66 @@ def _normalize(pages: list[_Page], body: float) -> None:
 
 
 def _body_size(pages: list[_Page]) -> float:
-    """The size of the body of the document: the size most of the lines are.
+    """The size of the body of the document: the text that takes the most room.
 
-    The lines of the body are the lines there are most of; a title is the
-    exception, and an exception does not decide what the body is. The lines
-    are counted, not the words: a title is often longer than the line of the
-    body under it, and it is still a title.
+    The room of a line is the area of its letters: the size of the line
+    squared, times the length of the line. An appendix written in a small
+    font has more lines than the text of the document, and more words, but it
+    takes less room on the page, and it is not the body.
+
+    The text of a page is the size most of the lines of the page are: the
+    title of a page is bigger, and a title takes no room. So the room of a
+    size is counted only on the pages where that size is the text of the page.
 
     The words that stand inside a drawing are not counted: they are the
     words of the drawing, and the labels of a chart are small. A page of
     labels is not a page of small words.
+    """
+    roomed: dict[float, float] = {}
+    for page in pages:
+        lines = [line for line in page.lines if not line.mark and not line.inside]
+        if not lines:
+            continue
+        size = _text_of(lines)
+        for line in lines:
+            if round(line.size, 1) != size:
+                continue
+            roomed[size] = roomed.get(size, 0.0) + size * size * len(line.text)
+    if not roomed:
+        """No page has a text: the size most of the lines are."""
+        return _most_lines(pages)
+    return max(roomed, key=lambda size: (roomed[size], -size))
+
+
+def _text_of(lines: list[_Line]) -> float:
+    """The size of the text of a page: the size most of the lines are.
+
+    The lines are counted, not the words: a title is often longer than the
+    line of the body under it, and it is still a title. When two sizes have
+    the same number of lines, the smaller one is the text: the title of a page
+    stands on as many lines as the text under it, and it is not the text.
+    """
+    counted: dict[float, int] = {}
+    for line in lines:
+        size = round(line.size, 1)
+        counted[size] = counted.get(size, 0) + 1
+    most = max(counted.values())
+    return min(size for size, lines in counted.items() if lines == most)
+
+
+def _most_lines(pages: list[_Page]) -> float:
+    """The size most of the lines of the document are.
+
+    This is the rule for the pages the OCR program read: the sizes of a scan
+    are a guess, and a guess is counted by its lines.
     """
     counted: dict[float, int] = {}
     for page in pages:
         for line in page.lines:
             if line.mark or line.inside:
                 continue
-            counted[round(line.size, 1)] = counted.get(round(line.size, 1), 0) + 1
+            size = round(line.size, 1)
+            counted[size] = counted.get(size, 0) + 1
     if not counted:
         return 0.0
     most = max(counted.values())
@@ -2334,7 +2377,7 @@ def read(
             if page.kind == scan.PICTURE:
                 """Nobody was asked: the page says who would read it."""
                 page.reason = scan.NO_MODEL
-    body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _body_size(pages)
+    body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _most_lines(pages)
     _normalize(pages, body)
     text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
     notices = _notices_of(pages)
