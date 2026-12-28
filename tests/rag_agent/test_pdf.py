@@ -864,6 +864,36 @@ def test_the_words_of_a_page_do_not_move_when_our_tokenizer_reads_the_stream(tmp
     assert loader.read(path).text == ours
 
 
+def test_the_fonts_of_a_document_are_read_once(tmp_path, monkeypatch):
+    """The fonts of a document are read once, and not once a page.
+
+    pypdf reads the fonts of a page again for every page: a book of four
+    fonts has its four fonts read four hundred times, and that is a third
+    of the reading of the book. The reader lends pypdf the fonts it has
+    read.
+    """
+    from pypdf.generic import _font
+
+    original = _font.Font.from_font_resource
+    built: list[int] = []
+
+    def counting(cls, font_resource):
+        built.append(1)
+        return original(font_resource)
+
+    monkeypatch.setattr(_font.Font, "from_font_resource", classmethod(counting))
+    house = _font.Font.__dict__["from_font_resource"]
+    """The house of pypdf as it is now: the reader must leave it as it was."""
+
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[(70, 100, 20, "The words of the page.")], [(70, 100, 20, "The words of page two.")]]))
+
+    loader.read(path)
+
+    assert len(built) == 1, "the font of the document was read once a page"
+    assert _font.Font.__dict__["from_font_resource"] is house, "the house of pypdf was left patched"
+
+
 def test_the_page_is_given_back_the_stream_it_had(tmp_path):
     """The reader lends the page the stream it parsed, and takes it back.
 

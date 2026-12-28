@@ -63,8 +63,9 @@ from __future__ import annotations
 import math
 import re
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from io import BytesIO
 from pathlib import Path
@@ -415,6 +416,18 @@ class _Font:
 
 
 @dataclass
+class _Lent:
+    """A font of the document, lent to pypdf: the font, and the face of it."""
+
+    resource: Any
+    """The font itself: it is kept so that its name stays good while it lives."""
+
+    face: Any
+    """The face pypdf made of the font: how wide its letters are, and what
+    its codes say."""
+
+
+@dataclass
 class _Fonts:
     """The fonts of a document: how wide their letters are, and what they can say."""
 
@@ -424,8 +437,59 @@ class _Fonts:
     A number that names an object is only good while the object lives.
     """
 
+    lent: dict[int, _Lent] = field(default_factory=dict)
+    """The faces of the fonts lent to pypdf, by the name of the font while
+    the object lives.
+
+    The font itself is kept in the lent one, so that the number stays good
+    while the object lives.
+    """
+
     unreadable: int = 0
     """The pieces of text whose font did not say what its codes mean."""
+
+
+@contextmanager
+def _lent_to_pypdf(fonts: _Fonts) -> Iterator[None]:
+    """The fonts of the document, lent to pypdf while it reads the pages.
+
+    pypdf reads the fonts of a page again for every page: a book of four
+    fonts has its four fonts read four hundred times, and that is a third
+    of the reading of the book. The reader keeps the face of a font and
+    lends it to pypdf, so that the fonts of a document are read once.
+
+    The face of a font is a book of its letters: how wide each letter is,
+    and what its codes say. The same book for the same font — the pages of a
+    document do not change the letters of a font.
+
+    The patch is put back where it was: the reader is a library, and a
+    library does not leave a mark on the house of another.
+    """
+    try:
+        from pypdf.generic._font import Font
+    except ImportError:
+        yield
+        return
+    original = Font.__dict__["from_font_resource"]
+
+    def cached(cls: Any, font_resource: Any) -> Any:
+        key = id(font_resource)
+        lent = fonts.lent.get(key)
+        if lent is not None:
+            return lent.face
+        face = original.__func__(cls, font_resource)
+        fonts.lent[key] = _Lent(font_resource, face)
+        return face
+
+    house: Any = Font
+    """The class of the fonts, held as any: the reader patches it and puts it
+    back, and the type of the house is not the reader's business."""
+
+    house.from_font_resource = classmethod(cached)
+    try:
+        yield
+    finally:
+        house.from_font_resource = original
 
 
 def _font_of(font: Any) -> _Font:
@@ -1490,18 +1554,20 @@ def _pages_of(
     """
     pages = []
     total = len(reader.pages)
-    with ThreadPoolExecutor(max_workers=SCANS) as pool:
-        reading: list[Any] = []
-        for number, page in enumerate(reader.pages, start=1):
-            found = _lines_of(page, number, reader, fonts)
-            pages.append(found)
-            reading.append(pool.submit(_scan_of, found, path, dots))
-        for found, waiting in zip(pages, reading, strict=True):
-            waiting.result()
-            """The page is read: its words are there, and the program that
-            read them is done."""
-            if progress is not None:
-                progress(found.number, total)
+    with _lent_to_pypdf(fonts):
+        """The fonts of the document are read once, and lent to pypdf."""
+        with ThreadPoolExecutor(max_workers=SCANS) as pool:
+            reading: list[Any] = []
+            for number, page in enumerate(reader.pages, start=1):
+                found = _lines_of(page, number, reader, fonts)
+                pages.append(found)
+                reading.append(pool.submit(_scan_of, found, path, dots))
+            for found, waiting in zip(pages, reading, strict=True):
+                waiting.result()
+                """The page is read: its words are there, and the program that
+                read them is done."""
+                if progress is not None:
+                    progress(found.number, total)
     return pages
 
 
