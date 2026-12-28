@@ -101,11 +101,12 @@ def _run(db: str, trace: str = "t-1", question: str = "what is the window?") -> 
                 ]
             },
             citations=[
+                {"id": "docone", "valid": True},
                 {"id": "doc-1", "valid": True},
                 {"id": "doc-2", "valid": True},
                 {"id": "doc-3", "valid": True},
             ],
-            answer="the room of the context",
+            answer="the room of the context [docone]",
         )
     )
     store.close()
@@ -129,11 +130,10 @@ def _talk(db: str, session: str = "work") -> None:
 
 
 def test_the_question_stands_on_the_left_and_the_answer_on_the_right(served):
-    """The question is on the left of the turn, the answer is on the right.
+    """The question is a bubble on the left, the answer is a bubble on the right.
 
-    A turn is a talk: the question was asked on one side, the answer came
-    on the other. The two stand side by side, and on a narrow screen they
-    stand one above the other.
+    The talk reads the way a chat reads: the two sides of a turn stand one
+    under the other, and every bubble is as wide as its words.
     """
     server, address = served
     _index(server.db)
@@ -143,10 +143,10 @@ def test_the_question_stands_on_the_left_and_the_answer_on_the_right(served):
 
     turn = page[page.index('<div class="turn">') : page.index("</section>", page.index('<div class="turn">'))]
     assert turn.index('class="said"') < turn.index('class="told"')
-    assert ".said { flex: 0 1 auto; max-width: 42%;" in page
-    assert ".told { flex: 1 1 auto;" in page
-    assert "@media (max-width: 52rem)" in page
-    assert ".turn { flex-direction: column;" in page
+    assert ".said { align-self: flex-start; max-width: 64%;" in page
+    assert ".told {" in page
+    assert "align-self: flex-end;" in page
+    assert ".turn { display: flex; flex-direction: column;" in page
 
 
 def test_the_documents_of_a_turn_stand_at_the_end_of_it(served):
@@ -237,8 +237,8 @@ def test_the_words_about_the_names_stand_once_and_the_names_follow(served):
     said = '<span class="chip id">'
     assert said in page
     names = page[page.index(said) : page.index("</span>", page.index(said))]
-    assert names.count("<a") == 3
-    assert "doc-1" in names and "doc-2" in names and "doc-3" in names
+    assert names.count("<a") == 4
+    assert "[doc-1]" in names and "[doc-2]" in names and "[doc-3]" in names
 
 
 def test_a_document_of_a_turn_is_one_line_with_the_pieces_of_it(served):
@@ -261,3 +261,19 @@ def test_a_document_of_a_turn_is_one_line_with_the_pieces_of_it(served):
     assert "doc-1</a>, <a" in lines
     assert "doc-2</a>" in lines
     assert "other.md</a></span>: " in lines
+
+
+def test_the_names_of_the_citations_keep_their_brackets(served):
+    """The names of the citations are said between brackets.
+
+    The reader sees where one name ends and the next begins, and the names
+    that point at nothing are said the same way as the ones that point at
+    something.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    assert '<a class="cite" href="/piece/docone">[docone]</a>' in page

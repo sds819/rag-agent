@@ -287,26 +287,31 @@ button:active { transform: scale(.98); }
 @media (max-width: 34rem) {
   .ask { flex-direction: column; }
 }
-/* One turn of the talk: the question stands on the left, the answer on the
-   right. The two are side by side, and they are not in two straight
-   columns: the question bubble is as wide as the question is, so the answer
-   begins where the question ends — the turns are staggered, and the eye
-   follows them. */
-.turn { display: flex; gap: 1rem; align-items: flex-start; }
-.said { flex: 0 1 auto; max-width: 42%; min-width: 0; }
-.told { flex: 1 1 auto; min-width: 0; }
+/* One turn of the talk, the way a chat reads: the question is a bubble on
+   the left, the answer is a bubble on the right, and the two stand one
+   under the other. The bubbles are as wide as their words, so the eye
+   goes down the page and finds the two sides of every turn. */
+.turn { display: flex; flex-direction: column; gap: .5rem; align-items: stretch; }
+.said { align-self: flex-start; max-width: 64%; min-width: 0; }
+.told {
+  align-self: flex-end;
+  max-width: 84%;
+  min-width: 0;
+  padding: .7rem .95rem;
+  border-radius: 16px 4px 16px 16px;
+  background: rgba(122,122,140,.10);
+  border: 1px solid var(--line);
+}
 .q {
   padding: .55rem .9rem;
-  border-radius: 16px 4px 16px 16px;
+  border-radius: 4px 16px 16px 16px;
   background: rgba(10,132,255,.16);
   border: 1px solid rgba(10,132,255,.32);
   font-size: .92rem;
   overflow-wrap: anywhere;
 }
 @media (max-width: 52rem) {
-  .turn { flex-direction: column; gap: .6rem; }
-  .said { flex: 1 1 auto; width: 100%; max-width: none; }
-  .q { max-width: 88%; }
+  .said, .told { max-width: 92%; }
 }
 /* The documents of a turn stand at its end: one line for each document,
    the name of it and after a colon the names of the pieces of it. */
@@ -622,13 +627,17 @@ def cited(text: str, names: Sequence[str] = ()) -> str:
     words of the user are never a link, and a name that is not a piece of the
     index stays the words it was — a name the model made up points at
     nothing.
+
+    The brackets of a name stay: the reader sees where one name ends and
+    the next begins, and the names that point at nothing are said the same
+    way as the ones that point at something.
     """
     out = escape(text)
     known = {str(name) for name in names}
     if not known:
         return out
     return CITE.sub(
-        lambda match: piece_link(match.group(1)) if match.group(1) in known else match.group(0),
+        lambda match: piece_link(match.group(1), f"[{match.group(1)}]") if match.group(1) in known else match.group(0),
         out,
     )
 

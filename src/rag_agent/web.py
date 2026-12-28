@@ -789,10 +789,10 @@ class Handler(BaseHTTPRequestHandler):
         marks = []
         if good:
             marks.append(page.chip(page.escape(words.text("citation_ok", self.language))))
-            marks.append(page.chip(", ".join(page.piece_link(name) for name in good), "id"))
+            marks.append(page.chip(", ".join(page.piece_link(name, f"[{name}]") for name in good), "id"))
         if bad:
             marks.append(page.chip(page.escape(words.text("citation_bad", self.language))))
-            marks.append(page.chip(", ".join(page.escape(name) for name in bad), "bad"))
+            marks.append(page.chip(", ".join(page.escape(f"[{name}]") for name in bad), "bad"))
         return "".join(marks), names
 
     def _documents(self, selected: list[dict[str, Any]]) -> str:

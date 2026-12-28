@@ -95,7 +95,7 @@ def test_a_citation_of_the_answer_is_a_link(served, a_piece):
 
     page = _get(address, "/?run=t-1")
 
-    assert f'<a class="cite" href="/piece/{a_piece}">{a_piece}</a>' in page
+    assert f'<a class="cite" href="/piece/{a_piece}">[{a_piece}]</a>' in page
 
 
 def test_a_name_that_is_not_a_piece_is_not_a_link(served):
