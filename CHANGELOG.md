@@ -3,6 +3,34 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.26.0 — the page is two columns: the rail and the talk
+
+**0.26.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.26.0 came from.** The wheel and the sdist of 0.26.0 on PyPI were
+  built from the commit `56f82ab`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte (49 files each). That tag was removed afterwards, so 0.26.0 has no tag
+  of its own either.
+
+The page was three columns, and the user said it felt like a mess. It was:
+the same fact was said over and over — the name of the model in the choice and
+again in the note, "the price is unknown" once for every role, and five facts
+in every line of the history; and the answer that had just been given was at
+the bottom of the scroll, below the fold. The page is now **two columns**: the
+**rail** of the state on the left (the history, the models, the documents, the
+state) and the **talk** on the right. The history is one line per answer — the
+question and the time, with the facts in the title; the documents and the
+pieces behind an answer are named, not pathed; and the answer that was just
+given is the first thing of the talk.
+
+Two holes came out of it. **A page in Chinese could not save the models it
+chose**: the roles were named in the language of the page, and the form sent
+the words to the server, which knows only `chat`, `rerank` and `embedding`.
+And **the line of the cost of an answer was never an element of its own** — it
+was a piece of bare text, and the style of it had never come to it.
+
 ## 0.25.0 — the OCR program is found where the machine keeps it
 
 **0.25.0 is published.** The version is numbered, the work is committed and
