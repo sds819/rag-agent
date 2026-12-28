@@ -159,18 +159,23 @@ def test_the_models_are_in_the_rail(served):
     assert 'name="embedding"' in page[rail:talk]
 
 
-def test_the_history_and_the_documents_are_in_the_rail(served):
-    """What was asked and what is in the index: the state, in the rail."""
+def test_the_history_is_in_the_rail_and_the_documents_are_not(served):
+    """What was asked stands in the rail; the documents do not.
+
+    A document belongs to the answer that needed it, so it stands at the end
+    of that turn and not once for the whole page.
+    """
     server, address = served
     _index(server.db)
     _run(server.db)
 
-    page = _get(address)
+    page = _get(address, "/?run=t-1")
 
     rail = page.index('class="col left"')
     talk = page.index('class="col center"')
     assert "what is the window?" in page[rail:talk]
-    assert "a.md" in page[rail:talk]
+    assert "DESIGN.md" not in page[rail:talk]
+    assert "DESIGN.md" in page[talk:]
 
 
 def test_the_state_of_the_talk_is_in_the_rail(served):
@@ -239,22 +244,23 @@ def test_the_facts_of_the_answer_are_in_the_title(served):
     assert "cost unknown" in item
 
 
-def test_the_documents_are_named_and_the_path_is_in_the_title(served):
+def test_the_documents_of_a_turn_are_named_and_the_path_is_in_the_title(served):
     """The reader knows the name of the document: the path is for the machine."""
     server, address = served
     _index(server.db)
+    _run(server.db)
 
-    page = _get(address)
+    page = _get(address, "/?run=t-1")
 
-    assert '<li title="docs/a.md">a.md' in page
+    assert '<a href="/documents?document=docs%2FDESIGN.md" title="docs/DESIGN.md">DESIGN.md</a>' in page
 
 
 def test_the_newest_answer_is_the_last_of_the_talk(served):
     """The newest answer stands at the end of the talk, next to the question box.
 
     The page has no JavaScript: it cannot scroll itself down to the answer.
-    The column of the talk is reversed instead, so that the newest answer
-    stands at the bottom of it — and the talk opens on it.
+    The words of the talk are written in the order they were spoken, and the
+    newest turn is named, so that the page jumps to it.
     """
     server, address = served
     _index(server.db)
@@ -264,16 +270,16 @@ def test_the_newest_answer_is_the_last_of_the_talk(served):
     page = _get(address, "/?session=work")
 
     scroll = page.index('<div class="scroll">')
-    assert page.index("the newer answer") > scroll
-    assert page.index("the newer answer") < page.index("the older answer")
-    assert "flex-direction: column-reverse;" in page
+    assert page.index("the older answer") > scroll
+    assert page.index("the older answer") < page.index("the newer answer")
+    assert 'id="latest"' in page
 
 
 def test_the_cost_is_under_the_answer_it_belongs_to(served):
     """What the answer cost stands under the answer: it is that answer's bill.
 
-    The column of the talk is reversed, so what stands under the answer in
-    the page stands before it in the words of the page.
+    The talk is written in the order it was spoken, so what stands under the
+    answer in the page stands after it in the words of the page.
     """
     server, address = served
     _index(server.db)
@@ -282,8 +288,7 @@ def test_the_cost_is_under_the_answer_it_belongs_to(served):
     page = _get(address, "/?run=t-1")
 
     assert '<div class="cost">' in page
-    assert "flex-direction: column-reverse;" in page
-    assert page.index("cost unknown: the model has no price") < page.index("the room of the context")
+    assert page.index("the room of the context") < page.index("cost unknown: the model has no price")
 
 
 def test_a_turn_of_the_history_is_read_again(served):

@@ -764,12 +764,16 @@ class Handler(BaseHTTPRequestHandler):
         for note in answer.degraded:
             marks.append(page.chip(page.escape(words.text(note, self.language))))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {answer.route}")))
+        selected = self._selected(answer)
         turn = page.turn(
             answer.question,
             answer.text,
             "".join(marks),
-            self._pieces(self._selected(answer)),
+            self._pieces(selected),
             names,
+            self._sources_of(selected),
+            words.text("the_documents_of_the_turn", self.language),
+            anchor="latest",
         )
         return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
 
@@ -799,6 +803,19 @@ class Handler(BaseHTTPRequestHandler):
             words.text("the_pieces_of_the_turn", self.language),
             words.text("the_scores_are_not_probabilities", self.language),
         )
+
+    def _sources_of(self, selected: list[dict[str, Any]]) -> list[str]:
+        """The documents a turn needed, without a repeat.
+
+        The documents are not listed once for the whole page: they stand at
+        the end of the turn that needed them.
+        """
+        sources: list[str] = []
+        for entry in selected:
+            name = str(entry.get("source") or "")
+            if name and name not in sources:
+                sources.append(name)
+        return sources
 
     def _scores(self, fused: Any, rerank: Any, tokens: Any) -> list[tuple[str, str]]:
         """The scores of a piece, with the words of them.
@@ -850,8 +867,13 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- the history -----------------------------------------------------------
 
-    def _turn_of(self, one: Run) -> str:
-        """A turn of the history, read again: the question, the answer, the pieces."""
+    def _turn_of(self, one: Run, anchor: str = "") -> str:
+        """A turn of the history, read again: the question, the answer, the pieces.
+
+        The anchor is the name of the newest turn of the talk: the page has
+        no script, and the anchor is what brings the reader to the answer
+        that was just given.
+        """
         marks = []
         if not one.citations:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
@@ -870,7 +892,16 @@ class Handler(BaseHTTPRequestHandler):
                 marks.append(page.chip(f"{page.escape(name)} · {page.escape(mark)}", "id"))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {one.route}")))
         selected = list(one.manifest.get("selected") or []) if isinstance(one.manifest, dict) else []
-        return page.turn(one.question, one.answer, "".join(marks), self._pieces(selected), names)
+        return page.turn(
+            one.question,
+            one.answer,
+            "".join(marks),
+            self._pieces(selected),
+            names,
+            self._sources_of(selected),
+            words.text("the_documents_of_the_turn", self.language),
+            anchor=anchor,
+        )
 
     def _history(self, series: list[Series], chosen: str) -> str:
         """The conversations of the collection, the newest first.
@@ -1480,7 +1511,6 @@ class Handler(BaseHTTPRequestHandler):
         series = self._wanted_series()
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
-                rows = store.recent_documents(DOCUMENTS)
                 collections = store.collections()
                 history = store.series(HISTORY)
                 chosen = store.run_of(run) if run else None
@@ -1489,7 +1519,7 @@ class Handler(BaseHTTPRequestHandler):
                 """The question before is the last turn of the talk: the page asks after itself."""
                 if series:
                     """A conversation of the history is shown again, in the talk of the page."""
-                    answer, conversation, last, bill = self._series_of(series, store)
+                    conversation, answer, last, bill = self._series_of(series, store)
                     before = last or before
                     cost = bill
                 elif chosen is not None:
@@ -1500,19 +1530,12 @@ class Handler(BaseHTTPRequestHandler):
                     """The name of the turn is not in the history: the page says so."""
                     answer = self._empty(words.text("no_such_turn", language))
                 else:
-                    answer, conversation = self._conversation(talk, turn, question, store)
+                    conversation, answer = self._conversation(talk, turn, question, store)
                     cost = cost or self._cost_of(talk, store)
                 state = self._state(talk)
         except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
             """The page is still a page: it says that there is nothing in it."""
-            rows, collections, history, chosen = [], [], [], None
-        if rows:
-            items = "".join(
-                f'<li title="{_escape(row["source"])}">{_escape(Path(str(row["source"])).name)} — {row["chunks"]}</li>'
-                for row in rows
-            )
-        else:
-            items = f"<li>{_escape(words.text('nothing_indexed', language))}</li>"
+            collections, history, chosen = [], [], None
         catalogue = self._catalogue()
         view = page.View(
             token=self.token,
@@ -1527,7 +1550,6 @@ class Handler(BaseHTTPRequestHandler):
             roles=self._roles(catalogue, collections),
             models_note=self._models_note(),
             notice=notice,
-            sources=items,
             history=self._history(history, series),
             state=state,
             placeholders={
@@ -1536,18 +1558,19 @@ class Handler(BaseHTTPRequestHandler):
                 "save": words.text("save", language),
                 "the_models_of_the_page": words.text("the_models_of_the_page", language),
                 "the_history": words.text("the_history", language),
-                "documents": words.text("documents", language),
                 "the_documents_page": words.text("the_documents_page", language),
             },
         )
         return page.render(view)
 
     def _conversation(self, talk: memory.Memory, turn: str, question: str, store: Store) -> tuple[str, str]:
-        """The talk of the session: the newest answer, and the older ones.
+        """The talk of the session: the older turns, and the newest one.
 
-        The newest answer stands closest to the question box: the reader
-        asked, and the answer is what they came for. The older turns are
-        above it, and the reader scrolls up to go back in time.
+        The talk reads downwards: the oldest turn at the top, the newest turn
+        at the bottom, right against the question box. The reader asked, and
+        the answer is what they came for — so the newest turn is the one the
+        page knows the most about: its marks and its pieces are shown with
+        it, and the anchor of it is the name the page jumps to.
 
         The turn that was just given is the one the page knows the most about:
         its marks and its pieces are shown with it. When the page is opened
@@ -1555,30 +1578,30 @@ class Handler(BaseHTTPRequestHandler):
         the answers, and the turn knows the name of its run. A turn that was
         not given at all — the model did not answer — stands alone.
         """
-        cards = [page.turn(one.question, one.answer, names=self._names_of(one, store)) for one in talk.turns]
+        cards = [page.turn(one.question, one.answer, names=self._names_of(one, store)) for one in talk.turns[:-1]]
+        newest = ""
         if turn:
-            if cards and question and talk.turns[-1].question == question:
-                cards[-1] = turn
-            else:
-                cards.append(turn)
-        elif cards:
+            newest = turn
+        elif talk.turns:
             last = talk.turns[-1]
+            newest = page.turn(last.question, last.answer, names=self._names_of(last, store), anchor="latest")
             if last.trace:
                 one = store.run_of(last.trace)
                 if one is not None:
-                    cards[-1] = self._turn_of(one)
-        if not cards:
+                    newest = self._turn_of(one, anchor="latest")
+        if not newest and not cards:
             return "", ""
-        return cards[-1], "".join(reversed(cards[:-1]))
+        return "".join(cards), newest
 
     def _series_of(self, trace: str, store: Store) -> tuple[str, str, str, str]:
         """A conversation of the history, read again: the turns of it.
 
         The series is found by the name of its first answer — that is the
         name the history links it by — and its turns are read back from the
-        account of the answers, the newest first. The last question of it is
-        the question the page asks after itself: the reader who asks a new
-        question goes on with the conversation they are reading.
+        account of the answers, in the order they were asked: the oldest
+        first, the newest last. The last question of it is the question the
+        page asks after itself: the reader who asks a new question goes on
+        with the conversation they are reading.
         """
         for one in store.series(HISTORY):
             if one.trace != trace:
@@ -1595,7 +1618,10 @@ class Handler(BaseHTTPRequestHandler):
             bill = (
                 self._cost(newest.priced, newest.cost, newest.tokens, newest.latency_ms) if newest is not None else ""
             )
-            return cards[-1], "".join(reversed(cards[:-1])), last, bill
+            if newest is not None:
+                """The newest turn of a conversation is the one the page jumps to."""
+                cards[-1] = self._turn_of(newest, anchor="latest")
+            return "".join(cards[:-1]), cards[-1], last, bill
         return self._empty(words.text("no_such_turn", self.language)), "", "", ""
 
     def _names_of(self, one: memory.Turn, store: Store) -> list[str]:

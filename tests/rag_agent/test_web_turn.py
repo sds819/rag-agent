@@ -1,0 +1,194 @@
+"""The shape of a turn: the question on the left, the answer on the right.
+
+The talk of the page reads downwards, the newest turn is the one that is
+named, and the documents a turn needed stand at the end of it.
+"""
+
+from __future__ import annotations
+
+import threading
+import urllib.request
+
+import numpy as np
+import pytest
+
+from rag_agent import memory, web
+from rag_agent.chunk import Chunk
+from rag_agent.store import Run, Store
+
+
+@pytest.fixture
+def served(tmp_path):
+    """The page, served on a port of the machine, and the token of it."""
+    server = web.Server(("127.0.0.1", 0), web.Handler)
+    server.token = "the-token"
+    server.db = str(tmp_path / "index.db")
+    server.language = "en"
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    yield server, f"http://127.0.0.1:{server.server_address[1]}"
+    server.shutdown()
+    server.server_close()
+
+
+def _get(address: str, path: str = "/") -> str:
+    """The page comes up, and the page is read."""
+    with urllib.request.urlopen(address + path, timeout=10) as response:
+        return response.read().decode("utf-8")
+
+
+def _index(db: str) -> None:
+    """An index with one piece in it."""
+    store = Store(db, "default")
+    store.bind("openai/green", "token-160-800-40")
+    document = store.put_document("docs/a.md", "hash-a")
+    store.add(
+        document,
+        Chunk(source="docs/a.md", ordinal=0, text="the cat sleeps", title="", search_text="the cat sleeps"),
+        np.zeros(8, dtype=np.float32),
+    )
+    store.commit()
+    store.close()
+
+
+def _run(db: str, trace: str = "t-1", question: str = "what is the window?") -> None:
+    """A run in the history: a question, an answer, and the piece behind it."""
+    store = Store(db, "default")
+    store.write_run(
+        Run(
+            trace=trace,
+            question=question,
+            started_at=1700000000.0,
+            latency_ms=42,
+            tokens=7,
+            cost=None,
+            priced=False,
+            route="single",
+            stages={},
+            manifest={
+                "selected": [
+                    {
+                        "id": "doc-1",
+                        "source": "docs/DESIGN.md",
+                        "title": "Design > Storage",
+                        "score_fused": 0.0164,
+                        "score_rerank": None,
+                        "tokens": 128,
+                        "flagged": False,
+                    }
+                ]
+            },
+            citations=[{"id": "doc-1", "valid": True}],
+            answer="the room of the context",
+        )
+    )
+    store.close()
+
+
+def _talk(db: str, session: str = "work") -> None:
+    """A talk of two turns: the older one, and the one that came after it."""
+    store = Store(db, "default")
+    store.write_talk(
+        session,
+        memory.as_json(
+            memory.Memory(
+                turns=[
+                    memory.Turn(question="the older question", answer="the older answer"),
+                    memory.Turn(question="the newer question", answer="the newer answer"),
+                ]
+            )
+        ),
+    )
+    store.close()
+
+
+def test_the_question_stands_on_the_left_and_the_answer_on_the_right(served):
+    """The question is on the left of the turn, the answer is on the right.
+
+    A turn is a talk: the question was asked on one side, the answer came
+    on the other. The two stand side by side, and on a narrow screen they
+    stand one above the other.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    turn = page[page.index('<div class="turn">') : page.index("</section>", page.index('<div class="turn">'))]
+    assert turn.index('class="said"') < turn.index('class="told"')
+    assert ".said { flex: 0 0 32%;" in page
+    assert ".told { flex: 1 1 auto;" in page
+    assert "@media (max-width: 52rem)" in page
+    assert ".turn { flex-direction: column;" in page
+
+
+def test_the_documents_of_a_turn_stand_at_the_end_of_it(served):
+    """The documents a turn needed stand at the end of that turn.
+
+    A document belongs to the answer that needed it, and not to the page:
+    the page does not list the documents of the index apart.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    said = '<div class="documents"><span class="label">the documents of this turn:</span>'
+    assert said in page
+    assert '<a href="/documents?document=docs%2FDESIGN.md" title="docs/DESIGN.md">DESIGN.md</a>' in page
+    assert page.index(said) > page.index("the room of the context")
+
+
+def test_the_documents_are_not_listed_once_for_the_whole_page(served):
+    """The page does not carry a list of the documents of the index.
+
+    The list of every document is on its own page; the page of the talk
+    names the documents of the turn that needed them.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    rail = page[page.index('class="col left"') : page.index('class="col center"')]
+    assert "a.md" not in rail
+    assert 'class="sources"' not in page
+
+
+def test_the_newest_turn_is_named_and_the_page_jumps_to_it(served):
+    """The newest turn is the one the page jumps to.
+
+    The page has no JavaScript: it cannot scroll itself down to the answer.
+    The newest turn is named, and the page says where it is, so the reader
+    comes to the answer that was just given.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+    _talk(server.db)
+
+    page = _get(address, "/?session=work")
+
+    assert 'id="latest"' in page
+    assert '<meta http-equiv="refresh" content="0;url=#latest">' in page
+    assert 'action="/#latest"' in page
+
+
+def test_the_talk_of_the_page_is_written_in_the_order_it_was_spoken(served):
+    """The words of the talk are in the order the talk was spoken.
+
+    The oldest turn is at the top and the newest turn is at the bottom,
+    against the question box.
+    """
+    server, address = served
+    _index(server.db)
+    _talk(server.db)
+
+    page = _get(address, "/?session=work")
+
+    talk = page[page.index('<div class="scroll">') :]
+    assert talk.index("the older question") < talk.index("the newer question")
+    assert "flex-direction: column-reverse" not in page

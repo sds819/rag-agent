@@ -847,6 +847,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the pieces behind it",
         "zh": "这一轮背后的资料块",
     },
+    "the_documents_of_the_turn": {
+        "en": "the documents of this turn:",
+        "zh": "这一轮用到的文档：",
+    },
     "the_piece_spoke_for_itself": {
         "en": "this piece spoke for itself",
         "zh": "这块自己开口了",

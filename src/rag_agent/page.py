@@ -137,12 +137,10 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
 }
-/* The talk reads from the oldest turn down to the newest, and the newest
-   stands closest to the question box. The column is reversed so that the
-   newest turn is at the bottom of the talk and the talk opens on it: the
-   reader came for the last answer, and the page has no script to scroll
-   itself down to it. */
-.scroll { display: flex; flex-direction: column-reverse; gap: 1.05rem; }
+/* The talk reads downwards: the oldest turn at the top, the newest turn at
+   the bottom, next to the question box. The words of the page are written in
+   that order, so that the page reads like the talk it shows. */
+.scroll { display: flex; flex-direction: column; gap: 1.05rem; }
 .scroll > * { flex: 0 0 auto; }
 @media (max-width: 68rem) {
   .layout {
@@ -289,16 +287,40 @@ button:active { transform: scale(.98); }
 @media (max-width: 34rem) {
   .ask { flex-direction: column; }
 }
-.turn { display: flex; flex-direction: column; gap: .85rem; }
+/* One turn of the talk: the question stands on the left, the answer on the
+   right. The two are side by side, the way a talk is read: the question is
+   what was asked, the answer is what came of it. */
+.turn { display: flex; gap: 1rem; align-items: flex-start; }
+.said { flex: 0 0 32%; min-width: 0; }
+.told { flex: 1 1 auto; min-width: 0; }
 .q {
-  align-self: flex-end;
-  max-width: 88%;
   padding: .55rem .9rem;
-  border-radius: 16px 16px 4px 16px;
+  border-radius: 16px 4px 16px 16px;
   background: rgba(10,132,255,.16);
   border: 1px solid rgba(10,132,255,.32);
   font-size: .92rem;
+  overflow-wrap: anywhere;
 }
+@media (max-width: 52rem) {
+  .turn { flex-direction: column; gap: .6rem; }
+  .said { flex: 1 1 auto; width: 100%; }
+  .q { max-width: 88%; }
+}
+/* The documents of a turn stand at its end: they are the documents the
+   answer needed, and they are not a list of the whole index. */
+.documents {
+  margin-top: .85rem;
+  padding-top: .55rem;
+  border-top: 1px solid var(--line);
+  font-size: .82rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem .7rem;
+  align-items: baseline;
+}
+.documents .label { color: var(--muted); }
+.documents a { color: var(--ink); text-decoration: none; }
+.documents a:hover { text-decoration: underline; }
 .history {
   list-style: none;
   margin: 0;
@@ -366,8 +388,6 @@ button:active { transform: scale(.98); }
 .pieces .score { color: var(--muted); font-variant-numeric: tabular-nums; }
 .pieces .note { color: var(--muted); font-size: .78rem; }
 .footnote { margin: .65rem 0 0; font-size: .76rem; color: var(--muted); }
-.sources { list-style: none; margin: 0; padding: 0; font-size: .89rem; }
-.sources li { padding: .18rem 0; color: var(--muted); }
 .notice {
   margin-top: .9rem;
   padding: .68rem .9rem;
@@ -521,6 +541,7 @@ TEMPLATE = Template(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+<meta http-equiv="refresh" content="0;url=#latest">
 <title>rag-agent</title>
 <style>$style</style>
 </head>
@@ -554,24 +575,19 @@ $roles
         $models_note
       </section>
 
-      <section class="glass card">
-        <h2>$documents</h2>
-        <ul class="sources">$sources</ul>
-      </section>
-
       $state
     </div>
 
     <div class="col center">
       <div class="scroll">
-        $cost
-        $answer
         $conversation
+        $answer
+        $cost
       </div>
 
       <section class="glass card ask-card">
         $notice
-        <form class="ask" method="post" action="/">
+        <form class="ask" method="post" action="/#latest">
           <input type="hidden" name="token" value="$token">
           <input type="hidden" name="before" value="$before">
           <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
@@ -656,7 +672,6 @@ class View:
     models_note: str = ""
     """What the page says about the models, once, under the roles."""
     notice: str = ""
-    sources: str = ""
     history: str = ""
     """The list of the answers that were given: the rail of the page."""
     placeholders: dict[str, str] = field(default_factory=dict)
@@ -689,7 +704,6 @@ def render(view: View) -> str:
         roles=view.roles,
         models_note=view.models_note,
         notice=view.notice,
-        sources=view.sources,
     )
 
 
@@ -827,22 +841,60 @@ def card(body: str) -> str:
     return f'<section class="glass card">{body}</section>'
 
 
-def turn(question: str, answer: str, notes: str = "", pieces: str = "", names: Sequence[str] = ()) -> str:
-    """One turn of the talk: the question, the answer, and what is behind it.
+def documents_of(sources: Sequence[str], label: str = "") -> str:
+    """The documents a turn needed, as a line at the end of the turn.
+
+    A document is not a thing of the page but of the answer that needed it:
+    the documents of the index are not listed once for the whole page, they
+    stand at the end of the turn they belong to. The name of a document is
+    a link to its page, and the whole path is in the title of it.
+    """
+    seen: list[str] = []
+    for source in sources:
+        name = str(source)
+        if name and name not in seen:
+            seen.append(name)
+    if not seen:
+        return ""
+    links = " ".join(document_link(name, Path(name).name) for name in seen)
+    said = f'<span class="label">{escape(label)}</span> ' if label else ""
+    return f'<div class="documents">{said}{links}</div>'
+
+
+def turn(
+    question: str,
+    answer: str,
+    notes: str = "",
+    pieces: str = "",
+    names: Sequence[str] = (),
+    sources: Sequence[str] = (),
+    label: str = "",
+    anchor: str = "",
+) -> str:
+    """One turn of the talk: the question on the left, the answer on the right.
 
     The names are the pieces of the index the answer points at: they are
     turned into links, so that the reader can go and see the words behind a
     claim. A name that is not a piece stays the words it was.
+
+    The documents of the turn stand at its end: the answer needed them, and
+    they belong to it and not to the page.
     """
-    line = '<div class="turn">'
+    mark = f' id="{escape(anchor)}"' if anchor else ""
+    line = f'<div class="turn"{mark}>'
     if question:
-        line += f'<div class="q">{escape(question)}</div>'
+        line += f'<div class="said"><div class="q">{escape(question)}</div></div>'
+    told = ""
     if answer:
-        line += f'<div class="answer">{cited(answer, names)}</div>'
+        told += f'<div class="answer">{cited(answer, names)}</div>'
     if notes:
-        line += f'<div class="notes">{notes}</div>'
+        told += f'<div class="notes">{notes}</div>'
     if pieces:
-        line += pieces
+        told += pieces
+    if sources:
+        told += documents_of(sources, label)
+    if told:
+        line += f'<div class="told">{told}</div>'
     return card(line + "</div>")
 
 

@@ -531,8 +531,12 @@ def test_a_document_that_was_brought_can_be_opened_again(served):
     assert "The cat sleeps in the room of the context." in opened
 
 
-def test_the_page_keeps_the_five_documents_that_came_in_last(served):
-    """The page names the newest documents, and not all of them."""
+def test_the_page_does_not_list_the_documents_of_the_index(served):
+    """The documents are not listed once for the whole page.
+
+    A document belongs to the answer that needed it: the page names it at
+    the end of that turn. The list of every document is on its own page.
+    """
     server, address = served
     store = Store(server.db, "default")
     try:
@@ -542,9 +546,8 @@ def test_the_page_keeps_the_five_documents_that_came_in_last(served):
     finally:
         store.close()
     page = _get(address)
-    assert "doc6.md" in page
-    assert "doc2.md" in page
-    assert "doc1.md" not in page
+    assert "doc6.md" not in page
+    assert "doc0.md" not in page
 
 
 def test_the_page_has_a_fixed_size_and_does_not_scroll_itself(served):

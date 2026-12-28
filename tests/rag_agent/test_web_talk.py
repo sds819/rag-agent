@@ -262,9 +262,9 @@ def test_the_question_box_stands_at_the_bottom_of_the_talk(answered):
 def test_the_talk_reads_from_the_oldest_to_the_newest(answered):
     """The talk reads downwards: the oldest turn first, the newest turn last.
 
-    The words of the page are the other way about: the newest turn is written
-    first, and the column is reversed, so that the page shows the oldest turn
-    at the top and the newest one at the bottom, next to the question box.
+    The words of the page are written in the order the talk was spoken, so
+    that the page shows the oldest turn at the top and the newest one at the
+    bottom, next to the question box.
     """
     _, address = answered
 
@@ -272,8 +272,8 @@ def test_the_talk_reads_from_the_oldest_to_the_newest(answered):
     page, _ = _ask(address, "the-token", "the second question", given.split(";", 1)[0])
 
     talk = page[page.index('<div class="scroll">') :]
-    assert talk.index("the second question") < talk.index("the first question")
-    assert "flex-direction: column-reverse;" in page
+    assert talk.index("the first question") < talk.index("the second question")
+    assert "flex-direction: column;" in page
 
 
 def test_the_history_is_one_line_for_a_conversation(answered):
