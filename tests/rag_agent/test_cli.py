@@ -100,6 +100,19 @@ def test_the_config_is_written_as_json(monkeypatch, tmp_path):
     assert data["roles"]["chat"]["name"] == "A_CHAT"
 
 
+def test_the_path_of_the_ocr_program_is_pinned_by_the_user(monkeypatch, capsys, tmp_path):
+    """The program of the machine is a program of the machine: the user may name it."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)
+
+    code = cli.main(["--lang", "en", "config", "set", "ocr_program", "/opt/bin/tesseract"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "/opt/bin/tesseract" in out
+    assert config.programs()["ocr_program"] == "/opt/bin/tesseract"
+
+
 def test_a_role_is_pinned_to_a_model_of_the_registry(monkeypatch, tmp_path):
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
     monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY)

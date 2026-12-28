@@ -1834,8 +1834,17 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 
 `extra` 也要跟着装：没有 `scan` 就画不了页（扫描书读不了），没有 `office`
 就读不了 word / sheet / slide。**OCR 程序（tesseract）不是 python 的包**——
-它在 conda 环境的 `bin` 里，环境不激活就找不到它，而 agent 只会说
-"the OCR program is not on the path of the machine"。
+它在 conda 环境的 `bin` 里，环境不激活就找不到它。
+
+**所以代理不只看 PATH**（M77 ✓✓）：**程序在三个地方找** ✓✓——
+**用户钉的路径** ✓✓（`config set ocr_program` ✓✓，**用户赢了** ✓✓）、
+**进程的 PATH** ✓、**环境的 bin** ✓✓（**代理跑的那个环境** ✓，
+**和它是从哪个环境做出来的** ✓✓——仓库的 `.venv` 是从 conda 环境做的 ✓✓）。
+**程序按找到的路径去叫** ✓✓（按名字叫就又回到 PATH 上 ✗✗），
+**通知说它找过哪里** ✓✓，并告诉用户怎么钉 ✓✓。
+
+**没有通知说"装 extra"就能装上程序** ✗✗——**extra 带的是栅格化器** ✓，
+**程序是机器上的一个程序** ✓✓（跟 LibreOffice 一样 ✓✓）。
 
 ### 17.6 锁文件是提交的一部分
 

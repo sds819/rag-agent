@@ -942,6 +942,13 @@ def _config_set(args: Any, language: str) -> int:
         print(words.text("compress_set", language).format(name=name or words.text("none", language)))
         print(f"  {written}")
         return 0
+    if args.role in config.PROGRAMS:
+        """The path of a program of the machine: the user names it."""
+        value = str(args.name or "").strip()
+        written = config.write_knob(args.role, value)
+        print(words.text("program_set", language).format(name=args.role, value=value or words.text("none", language)))
+        print(f"  {written}")
+        return 0
     if args.role in config.KNOBS:
         """A number of the search: the user pins it, and the commands read it."""
         value = str(args.name or "").strip()

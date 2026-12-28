@@ -66,6 +66,16 @@ page of a picture is drawn — the dots an inch of it is worth — and the
 program of the machine reads the dots.
 """
 
+PROGRAMS = ("ocr_program",)
+"""The programs of the machine the user may name.
+
+The OCR program is a program of the machine (like the office that reads the
+old files), and the machine keeps its programs in the bin of its
+environments. The agent looks in those bins. The user may still name the
+program: the path is written in the file of the user, and that path is asked
+for first. The user wins, as with the roles and the numbers.
+"""
+
 FILE_NAME = "settings.yaml"
 """The name of the file of the user in the home of the agent."""
 
@@ -282,8 +292,27 @@ def numbers() -> dict[str, Any]:
 
 
 def write_knob(name: str, value: Any) -> Path:
-    """A number of the search is written down. An empty value unpins it."""
+    """A number of the search, or the path of a program, is written down.
+
+    An empty value unpins it.
+    """
     return _write({name: value})
+
+
+def programs() -> dict[str, str]:
+    """The paths of the programs the user pinned.
+
+    A path that is not written is not pinned: the machine is asked the way
+    it was asked before. The file of the user does not get to break the
+    reading of a scan.
+    """
+    written = _written()
+    out: dict[str, str] = {}
+    for name in PROGRAMS:
+        raw = str(written.get(name) or "").strip()
+        if raw:
+            out[name] = raw
+    return out
 
 
 def index_path() -> Path:
@@ -336,6 +365,7 @@ def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | 
     config_judge = judge()
     pinned_compress = compress()
     pinned_numbers = numbers()
+    pinned_programs = programs()
     base = dict(defaults or {})
     return {
         "home": str(home()),
@@ -356,5 +386,9 @@ def describe(registry: dict[str, Any] | None = None, defaults: dict[str, Any] | 
                 "source": USER if name in pinned_numbers else DEFAULT,
             }
             for name in KNOBS
+        },
+        "programs": {
+            name: {"value": pinned_programs.get(name, ""), "source": USER if name in pinned_programs else NONE}
+            for name in PROGRAMS
         },
     }

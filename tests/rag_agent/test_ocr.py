@@ -98,6 +98,37 @@ def test_a_program_that_does_not_answer_says_so(tmp_path, monkeypatch):
     assert "tesseract" in str(error.value)
 
 
+def test_the_program_of_the_environment_is_found(tmp_path, monkeypatch):
+    """The machine keeps its programs in the bin of its environments.
+
+    The path of the process may hold nothing — the page may be started from
+    a room of its own — but the environments of the machine keep the program
+    of the machine, and they are looked in.
+    """
+    without_the_path(monkeypatch, tmp_path)
+    bin_of_the_environment = tmp_path / "bin"
+    bin_of_the_environment.mkdir()
+    program(bin_of_the_environment, table([(70, 600, 20, "the words of the scan")]))
+    monkeypatch.setattr(ocr, "directories", lambda: [bin_of_the_environment])
+
+    assert ocr.available()
+    assert ocr.program() == str(bin_of_the_environment / "tesseract")
+
+
+def test_the_program_the_user_pinned_is_the_program_that_is_used(tmp_path, monkeypatch):
+    """The user may name the program: the path of the user is asked first."""
+    without_the_path(monkeypatch, tmp_path)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("RAG_AGENT_HOME", str(home))
+    pinned = tmp_path / "elsewhere"
+    pinned.mkdir()
+    program(pinned, table([(70, 600, 20, "the words of the scan")]))
+    (home / "settings.yaml").write_text(f"ocr_program: {pinned / 'tesseract'}\n", encoding="utf-8")
+
+    assert ocr.program() == str(pinned / "tesseract")
+
+
 def test_without_the_program_the_page_says_what_is_missing(tmp_path, monkeypatch):
     """The program is a program of the machine: without it, the page says so."""
     without_the_path(monkeypatch, tmp_path)
@@ -177,8 +208,12 @@ def test_a_scan_that_the_program_cannot_read_keeps_its_mark_and_says_why(tmp_pat
     assert read.text == "[scan (page 1)]"
     assert read.notices[0].kind == scan.SCAN
     assert read.notices[0].reason == scan.NO_PROGRAM
-    assert "the OCR program is not on the path of the machine" in document.notice_words(read.notices[0])
-    assert "机器上没有 OCR 程序" in document.notice_words(read.notices[0], "zh")
+    said = document.notice_words(read.notices[0])
+    assert "the OCR program tesseract is not on this machine" in said
+    assert "rag-agent config set ocr_program" in said
+    said_zh = document.notice_words(read.notices[0], "zh")
+    assert "OCR 程序 tesseract 不在这台机器上" in said_zh
+    assert "rag-agent config set ocr_program" in said_zh
 
 
 def test_the_dpi_of_the_user_is_the_dpi_of_the_page(tmp_path, monkeypatch):

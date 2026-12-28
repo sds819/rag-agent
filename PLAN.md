@@ -94,6 +94,7 @@ uv run mypy src          # M6 起加入
 | **M74** | 工具面：说给别的客户端 | §15.2 | M73 | ✅ 三个工具用 MCP 说出去：JSON-RPC，一行一个对象，标准库够用 |
 | **M75** | 旧的嵌入对象：复合文件 | §7.2 | M74 | ✅ 复合文件自己读：头、FAT、目录、小扇区的表；名字的后缀说它是什么 |
 | **M76** | 工具面的资源：集合里的文档 | §15.2 | M75 | ✅ 客户端能看整篇文档：uri 是引过的，别的集合的资源不是我们的 |
+| **M77** | OCR 程序：机器上有，代理却没找到 | §17.5 | M76 | ✅ 程序在用户钉的路径、PATH、环境的 bin 里找；通知说它找过哪里 |
 
 **顺序上的硬约束**：
 
@@ -3313,6 +3314,46 @@ MCP 的传输就是**一行一个 JSON** ✓✓，标准库够用 ✓✓。
 
 **核对** ✓：新测试在修之前是**红的** ✓✓（资源还没有 ✗），之后全绿 ✓✓；
 门（pytest / ruff / format / mypy）都过 ✓✓。
+
+## M77 · OCR 程序：机器上有，代理却没找到（**已落地**，2026-12-28）
+
+**为什么**：用户贴了这条通知 ✗✗——
+
+> scan pages: 1, 189. the words of them are inside a picture, and reading them
+> needs the OCR program tesseract and the extra pip install 'rag-agent-lite[scan]'
+> the reason: the OCR program is not on the path of the machine
+
+**189 页扫描件的字，一个都没读出来** ✗✗。而**这台机器上是有 tesseract 的**
+✓✓（两个 conda 环境的 `bin` 里都有 ✓✓）——**代理只是没在那里找** ✗✗。
+
+**量到的** ✓✓：
+
+- 代理只找 **进程的 PATH** ✗（`shutil.which` ✓）——而**页面常常是从一个
+  没有 conda 环境的房间里起来的** ✗（仓库的 `.venv` ✓）；
+- 通知说"要装 extra" ✗✗——**extra 装不了程序** ✗✗（extra 带的是
+  `pymupdf` ✓，**栅格化器** ✓✗），**程序是机器上的一个程序** ✓✓；
+- 通知**没说它找过哪里** ✗✗——而 LibreOffice 是这么说的 ✗✓
+  （`convert.binary()` ✓✓：**"it was looked for in ..."** ✓✓）。
+
+**做什么** ✓✓：
+
+- **程序在三个地方找** ✓✓：
+  1. **用户钉的路径** ✓✓（`rag-agent config set ocr_program PATH` ✓✓——
+     **用户赢了** ✓✓，跟角色和数字一个规矩 ✓）；
+  2. **进程的 PATH** ✓（跟以前一样 ✓）；
+  3. **环境的 bin** ✓✓——**代理跑的那个环境** ✓，**和它是从哪个环境做出来的**
+     ✓✓（仓库的 `.venv` 是从 conda 环境做的 ✓✓，**所以那个环境里的程序
+     找得到** ✓✓✗）。
+- **程序是按找到的路径去叫的** ✓✓（不是按名字 ✗✗——按名字就又回到 PATH 上 ✗✗）。
+- **通知说它找过哪里** ✓✓，**并告诉用户怎么钉** ✓✓
+  （`rag-agent config set ocr_program /path/to/tesseract` ✓✓）。
+
+**核对** ✓✓：新的测试在修之前是**红的** ✓✓（程序不在 PATH 上 ✗✗）；
+修完：连**只有 `/usr/bin:/bin` 的 PATH** ✗✗ 都能读到扫描页的字 ✓✓
+（`env -i` 跑过 ✓✓）；门（pytest / ruff / format / mypy）都过 ✓✓。
+
+**没做的**（写下来 ✓）：**LibreOffice 也改一遍** ✗——**它本来就在好几个地方找**
+✓✓（`convert.IN_THE_PLACES` ✓✓），**没有这个洞** ✓✓。
 
 ## 明确不做的事（写下来，免得反复讨论）
 

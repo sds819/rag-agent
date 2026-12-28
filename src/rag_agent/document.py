@@ -129,5 +129,8 @@ def notice_words(notice: Notice, language: str = "en") -> str:
         """The reason is a code of the house: it has words in both languages."""
         key = f"reason_{notice.reason}"
         if key in words.WORDS:
-            text = f"{text} {words.text(key, language)}"
+            reason = words.text(key, language)
+            if "{program}" in reason:
+                reason = reason.format(program=scan.PROGRAM)
+            text = f"{text} {reason}"
     return text

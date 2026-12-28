@@ -69,5 +69,12 @@ def on_the_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 
 def without_the_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The machine has no program at all: the path is empty."""
+    """The machine has no program at all: the path is empty, and the bins
+    of the environments are bins with nothing in them.
+
+    The program of the machine is looked for in the path and in the bins of
+    the environments, so a machine that has no program is a machine whose
+    path is empty and whose bins are empty.
+    """
     monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(ocr, "directories", lambda: [])

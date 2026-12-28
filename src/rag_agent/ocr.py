@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,12 @@ PROGRAM = scan.PROGRAM
 
 EXTRA = scan.EXTRA
 """The words that say how to get the rasterizer of a page."""
+
+NOT_THERE = (
+    "the OCR program {program} is not on this machine: it was looked for in the path of the "
+    "process and in the bin of the environment"
+)
+"""What is said when the program of the machine is not there."""
 
 DPI = 300
 """How many dots an inch of the page is drawn with.
@@ -118,8 +125,41 @@ class Line:
 
 
 def available() -> bool:
-    """Whether the program is on the path of the machine."""
-    return shutil.which(PROGRAM) is not None
+    """Whether the program is on the machine."""
+    return bool(program())
+
+
+def program() -> str:
+    """Where the OCR program is: the path the user pinned, the path of the
+    machine, or the bin of the environment the agent runs in.
+
+    The program is a program of the machine, and the machine keeps its
+    programs in the bin of its environments. The environment the agent runs
+    in may be a small room of its own — a virtual environment made in
+    another one — so the room it was made in is looked in too. The path of
+    the user is asked first: the user wins, as with the roles.
+    """
+    pinned = config.programs().get("ocr_program", "")
+    if pinned and Path(pinned).exists():
+        return pinned
+    found = shutil.which(PROGRAM)
+    if found:
+        return found
+    for directory in directories():
+        candidate = directory / PROGRAM
+        if candidate.exists():
+            return str(candidate)
+    return ""
+
+
+def directories() -> list[Path]:
+    """The bins of the machine the program of the machine may stand in.
+
+    The environment the agent runs in, and the environment that environment
+    was made in: the second one keeps the programs of the machine when the
+    agent lives in a room of its own.
+    """
+    return [Path(sys.prefix) / "bin", Path(sys.base_prefix) / "bin"]
 
 
 def dpi() -> int:
@@ -210,10 +250,11 @@ def read(path: Path | str, number: int, dpi: int | None = None) -> list[Line]:
     The dots of the drawing are the user's, when the user said: the reader of
     a pdf asks once for the whole book, and every page is drawn the same way.
     """
-    if not available():
-        raise OcrError(scan.NO_PROGRAM, f"the OCR program {PROGRAM} is not on the path of the machine")
+    found = program()
+    if not found:
+        raise OcrError(scan.NO_PROGRAM, NOT_THERE.format(program=PROGRAM))
     picture, scale, height = _draw(path, number, DPI if dpi is None else dpi)
-    return lines_of(_run(picture), scale, height)
+    return lines_of(_run(picture, found), scale, height)
 
 
 def drawn(path: Path | str, number: int) -> bytes:
@@ -266,14 +307,15 @@ def _draw(path: Path | str, number: int, dpi: int = DPI) -> tuple[bytes, float, 
         book.close()
 
 
-def _run(picture: bytes) -> list[Word]:
+def _run(picture: bytes, found: str = "") -> list[Word]:
     """The words of the program: the picture goes in, the words come out."""
-    if not available():
-        raise OcrError(scan.NO_PROGRAM, f"the OCR program {PROGRAM} is not on the path of the machine")
+    program_path = found or program()
+    if not program_path:
+        raise OcrError(scan.NO_PROGRAM, NOT_THERE.format(program=PROGRAM))
 
     reason = ""
     for language in LANGUAGES:
-        command = [PROGRAM, "stdin", "stdout", "-l", language, "--psm", str(PAGE), "tsv"]
+        command = [program_path, "stdin", "stdout", "-l", language, "--psm", str(PAGE), "tsv"]
         try:
             done = subprocess.run(command, input=picture, capture_output=True, timeout=TIMEOUT, check=False)
         except (OSError, subprocess.SubprocessError) as error:

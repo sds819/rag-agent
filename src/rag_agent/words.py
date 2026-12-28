@@ -541,8 +541,15 @@ WORDS: dict[str, dict[str, str]] = {
         "zh": "由看图的模型读出：第 {pages} 页。它们的字来自图片，图片是靠猜读的，所以可能认错了",
     },
     "reason_no_program": {
-        "en": "the reason: the OCR program is not on the path of the machine",
-        "zh": "原因：机器上没有 OCR 程序",
+        "en": (
+            "the reason: the OCR program {program} is not on this machine: it was looked for in the path "
+            "of the process and in the bin of the environment. the user may pin it: "
+            "rag-agent config set ocr_program /path/to/{program}"
+        ),
+        "zh": (
+            "原因：OCR 程序 {program} 不在这台机器上：它在进程的路径里找过，也在环境的 bin 里找过。"
+            "用户可以钉住它：rag-agent config set ocr_program /path/to/{program}"
+        ),
     },
     "reason_no_extra": {
         "en": "the reason: the rasterizer of a page is not installed",
@@ -623,6 +630,10 @@ WORDS: dict[str, dict[str, str]] = {
     "the_knobs": {
         "en": "the numbers of the search",
         "zh": "检索的数字",
+    },
+    "program_set": {
+        "en": "the path of the program {name} is now {value}",
+        "zh": "程序 {name} 的路径现在是 {value}",
     },
     "knob_set": {
         "en": "the number {name} is now {value}",
