@@ -3,6 +3,36 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.22.0 — the body of a document is the text that takes the most room
+
+**0.22.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.22.0 came from.** The wheel and the sdist of 0.22.0 on PyPI were
+  built from the commit `cfacc53`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte. That tag was removed afterwards, so 0.22.0 has no tag of its own
+  either.
+
+The body of a document was the size most of its lines were. An appendix
+written in a small font has more lines than the text of the document, and
+more words, and it took the body away from the text: the text of the ReAct
+paper was read as seventy eight headings, one for every line of it.
+
+- **A line takes the room of its letters.** The room of a line is the area of
+  its letters: the size of the line squared, times the length of the line.
+  The text of the paper takes four million, the appendix two million, and
+  the text is the body.
+- **A title takes no room.** The text of a page is the size most of the
+  lines of the page are, so the room of a size is counted only on the pages
+  where that size is the text of the page. On a page with one line of text
+  and a big title, the title is not the text of the page, so it is not
+  counted, and the body is the text: a title of a chapter stays a title.
+- **The words do not move, except the paper's.** The sha256 of the other four
+  books of the corpus are the same as they were. The paper's moves on
+  purpose, and its headings go from seventy eight to fourteen: the authors
+  and their addresses are not titles any more.
+
 ## 0.21.0 — the fonts of a document are read once
 
 **0.21.0 is published.** The version is numbered, the work is committed and
