@@ -554,6 +554,13 @@ def _mcp(args: Any, language: str) -> int:
         print(words.text("index_empty", language), file=sys.stderr)
         store.close()
         return 1
+    model = _embedding_model_of_collection(args.db, name)
+    if model and not compat.entry_of_model(model, compat.registry()):
+        """The model of the collection is not in the registry: the question
+        would be asked in a space the vectors are not in."""
+        print(words.text("no_such_embedding", language).format(name=name, model=model), file=sys.stderr)
+        store.close()
+        return 2
     models = _models_of_collection(args.db, name)
     try:
         embedder = models.embedder()

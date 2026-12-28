@@ -665,6 +665,7 @@ def test_the_tools_of_the_agent_are_served_to_another_client(tmp_path, monkeypat
     document = tmp_path / "a.md"
     document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
     assert cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"]) == 0
+    monkeypatch.setattr(cli, "_embedding_model_of_collection", lambda db, name: "")
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
     monkeypatch.setattr("sys.stdin", io.StringIO(request + "\n"))
 
@@ -675,6 +676,28 @@ def test_the_tools_of_the_agent_are_served_to_another_client(tmp_path, monkeypat
     answer = json.loads(out.strip().split("\n")[-1])
     assert answer["id"] == 1
     assert [tool["name"] for tool in answer["result"]["tools"]] == ["search", "lookup", "section"]
+
+
+def test_the_tools_of_a_collection_of_an_unknown_model_are_not_served(tmp_path, monkeypatch, capsys):
+    """The vectors of a collection are in the space of its model.
+
+    A client that asks in another space gets the wrong pieces, so the server
+    says the model is not known and serves nothing.
+    """
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    monkeypatch.setattr(cli.compat, "registry", lambda: REGISTRY, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    assert cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"]) == 0
+    monkeypatch.setattr("sys.stdin", io.StringIO(""))
+    monkeypatch.setattr(cli, "_embedding_model_of_collection", lambda db, name: "B_EMBED")
+
+    code = cli.main(["mcp", "--db", str(db), "--collection", "blue"])
+
+    assert code == 2
+    assert "B_EMBED" in capsys.readouterr().err
 
 
 def test_the_mirror_is_taken_away(tmp_path, monkeypatch, capsys):
