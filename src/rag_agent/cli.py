@@ -731,6 +731,7 @@ def _talk(args: Any, language: str) -> int:
                 for entry in agent.memory.state:
                     print(f"  - {entry.kind}: {entry.words}")
             print()
+            _name_the_run(store, session, answer)
             _write_talk(store, session, agent)
     finally:
         _write_talk(store, session, agent)
@@ -751,6 +752,25 @@ def _write_talk(store: Store, session: str, agent: Any) -> None:
         return
     with contextlib.suppress(Exception):
         store.write_talk(session, memory.as_json(agent.memory))
+
+
+def _name_the_run(store: Store, session: str, answer: Any) -> None:
+    """The answer is put into the conversation it was asked in.
+
+    The agent writes the answer before it knows which conversation it belongs
+    to: the name of the talk is the name of the conversation, and it is
+    written here, after the fact, so that the history of the page gathers
+    the turns of one conversation instead of one line per answer.
+    """
+    if not session:
+        """A question without a name is a question of a sitting: the history
+        gathers the ones that were asked close to each other."""
+        return
+    trace = str(getattr(answer, "trace", "") or "")
+    if not trace:
+        return
+    with contextlib.suppress(Exception):
+        store.name_the_run(trace, session)
 
 
 def _collections(args: Any, language: str) -> int:

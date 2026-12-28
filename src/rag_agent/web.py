@@ -42,7 +42,7 @@ from rag_agent.index import Asked, Documents, Indexer, Progress, read_documents
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
 from rag_agent.protocols import Usage
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
-from rag_agent.store import DEFAULT_COLLECTION, Run, Store, StoreMismatchError
+from rag_agent.store import DEFAULT_COLLECTION, Run, Series, Store, StoreMismatchError
 
 MAX_BODY = 1 << 20
 """How many bytes a request may bring. A question is not a file."""
@@ -421,6 +421,16 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("piece", [""])[0]).strip()
 
+    def _wanted_series(self) -> str:
+        """The conversation the page is asked to show.
+
+        The history holds conversations, not answers: a line of it is a
+        series of questions, and the name of the first answer of it is in
+        the address of the page.
+        """
+        query = parse_qs(urlsplit(self.path).query)
+        return str(query.get("series", [""])[0]).strip()
+
     def _wanted_session(self) -> str:
         """The name of the session the page is asked for, when it is a name.
 
@@ -691,7 +701,22 @@ class Handler(BaseHTTPRequestHandler):
                 self._write_talk(store, agent)
                 return self._empty(words.text("model_failed", self.language).format(what=str(error))), ""
             self._write_talk(store, agent)
+            self._name_the_run(store, answer)
         return self._body(answer)
+
+    def _name_the_run(self, store: Store, answer: Any) -> None:
+        """The answer is put into the conversation it was asked in.
+
+        The agent writes the answer before it knows which conversation it
+        belongs to: the session is the name of the talk of this browser, and
+        it is written here, after the fact, so that the history can gather
+        the turns of one conversation instead of one line per answer.
+        """
+        trace = str(getattr(answer, "trace", "") or "")
+        if not trace:
+            return
+        with suppress(Exception):
+            store.name_the_run(trace, self.session())
 
     def _write_talk(self, store: Store, agent: Any) -> None:
         """The talk of the session is written down.
@@ -847,35 +872,49 @@ class Handler(BaseHTTPRequestHandler):
         selected = list(one.manifest.get("selected") or []) if isinstance(one.manifest, dict) else []
         return page.turn(one.question, one.answer, "".join(marks), self._pieces(selected), names)
 
-    def _history(self, runs: list[Run], chosen: str) -> str:
-        """The answers that were given, the newest first."""
-        if not runs:
+    def _history(self, series: list[Series], chosen: str) -> str:
+        """The conversations of the collection, the newest first.
+
+        A line of the history is a conversation and not an answer: the
+        questions of one sitting are gathered, and the line is named by the
+        first of them — the name the reader knows the conversation by.
+        """
+        if not series:
             return f'<li class="empty">{_escape(words.text("the_history_is_empty", self.language))}</li>'
         return "".join(
-            page.history_item(one.trace, one.question, self._when(one), self._meta(one), one.trace == chosen)
-            for one in runs
+            page.history_item(one.trace, one.name, self._when_of(one), self._meta_of(one), one.trace == chosen)
+            for one in series
         )
 
-    def _when(self, one: Run) -> str:
-        """The time of one answer of the history."""
-        return datetime.fromtimestamp(one.started_at).strftime("%H:%M")
+    def _when_of(self, one: Series) -> str:
+        """The time of a conversation: when its last question was asked."""
+        return datetime.fromtimestamp(one.updated_at).strftime("%H:%M")
 
-    def _meta(self, one: Run) -> str:
-        """What one answer of the history cost, in one line.
+    def _meta_of(self, one: Series) -> str:
+        """What a conversation of the history was, in one line.
 
         The line is not in the list: it is in the title of the item, where
-        the reader looks for the facts of one answer. The list shows the
-        questions, and the questions are what the reader looks for.
+        the reader looks for the facts of one conversation. The list shows
+        the questions, and the questions are what the reader looks for.
         """
         said = [
-            one.route,
-            f"{one.latency_ms} ms",
-            f"{one.tokens} {words.text('tokens', self.language)}",
+            f"{one.count} "
+            + words.text(
+                "the_turns_of_the_conversation" if one.count != 1 else "the_turn_of_the_conversation",
+                self.language,
+            )
         ]
+        if one.routes:
+            said.append(", ".join(one.routes))
+        said.append(f"{one.latency_ms} ms")
+        said.append(f"{one.tokens} {words.text('tokens', self.language)}")
         said.append(f"{one.cost or 0.0:.6f}" if one.priced else words.text("the_cost_is_unknown", self.language))
-        invalid = sum(1 for citation in one.citations if not citation.get("valid"))
-        if invalid:
-            said.append(f"{words.text('invalid', self.language)} {invalid}")
+        if one.session:
+            said.append(words.text("the_conversation_is_named", self.language).format(name=one.session))
+        else:
+            said.append(words.text("the_questions_of_a_sitting", self.language))
+        began = datetime.fromtimestamp(one.started_at).strftime("%Y-%m-%d %H:%M")
+        said.append(began)
         return " · ".join(said)
 
     def _cost(self, priced: bool, cost: float | None, tokens: int, latency_ms: int) -> str:
@@ -1438,16 +1477,22 @@ class Handler(BaseHTTPRequestHandler):
         answer = ""
         conversation = ""
         state = ""
+        series = self._wanted_series()
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
                 rows = store.recent_documents(DOCUMENTS)
                 collections = store.collections()
-                history = store.runs(HISTORY)
+                history = store.series(HISTORY)
                 chosen = store.run_of(run) if run else None
                 talk = memory.from_json(store.talk(self.session()))
                 before = before or (talk.turns[-1].question if talk.turns else "")
                 """The question before is the last turn of the talk: the page asks after itself."""
-                if chosen is not None:
+                if series:
+                    """A conversation of the history is shown again, in the talk of the page."""
+                    answer, conversation, last, bill = self._series_of(series, store)
+                    before = last or before
+                    cost = bill
+                elif chosen is not None:
                     """The turn of the history is shown again, in the talk of the page."""
                     answer = self._turn_of(chosen)
                     cost = self._cost(chosen.priced, chosen.cost, chosen.tokens, chosen.latency_ms)
@@ -1483,7 +1528,7 @@ class Handler(BaseHTTPRequestHandler):
             models_note=self._models_note(),
             notice=notice,
             sources=items,
-            history=self._history(history, run),
+            history=self._history(history, series),
             state=state,
             placeholders={
                 "question": words.text("question", language),
@@ -1524,7 +1569,34 @@ class Handler(BaseHTTPRequestHandler):
                     cards[-1] = self._turn_of(one)
         if not cards:
             return "", ""
-        return cards[-1], "".join(cards[:-1])
+        return cards[-1], "".join(reversed(cards[:-1]))
+
+    def _series_of(self, trace: str, store: Store) -> tuple[str, str, str, str]:
+        """A conversation of the history, read again: the turns of it.
+
+        The series is found by the name of its first answer — that is the
+        name the history links it by — and its turns are read back from the
+        account of the answers, the newest first. The last question of it is
+        the question the page asks after itself: the reader who asks a new
+        question goes on with the conversation they are reading.
+        """
+        for one in store.series(HISTORY):
+            if one.trace != trace:
+                continue
+            cards = []
+            for name in one.traces:
+                run = store.run_of(name)
+                if run is not None:
+                    cards.append(self._turn_of(run))
+            if not cards:
+                break
+            newest = store.run_of(one.traces[-1])
+            last = newest.question if newest is not None else ""
+            bill = (
+                self._cost(newest.priced, newest.cost, newest.tokens, newest.latency_ms) if newest is not None else ""
+            )
+            return cards[-1], "".join(reversed(cards[:-1])), last, bill
+        return self._empty(words.text("no_such_turn", self.language)), "", "", ""
 
     def _names_of(self, one: memory.Turn, store: Store) -> list[str]:
         """The names of the pieces a turn of the talk points at.

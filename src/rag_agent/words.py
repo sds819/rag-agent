@@ -795,6 +795,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "nothing has been asked yet",
         "zh": "还没有问过",
     },
+    "the_turns_of_the_conversation": {
+        "en": "turns",
+        "zh": "轮",
+    },
+    "the_turn_of_the_conversation": {
+        "en": "turn",
+        "zh": "轮",
+    },
+    "the_conversation_is_named": {
+        "en": "the conversation is named {name}",
+        "zh": "这场对话的名字是 {name}",
+    },
+    "the_questions_of_a_sitting": {
+        "en": "the questions of one sitting",
+        "zh": "一次坐下里问的问题",
+    },
     "the_conversation": {
         "en": "the conversation",
         "zh": "对话",

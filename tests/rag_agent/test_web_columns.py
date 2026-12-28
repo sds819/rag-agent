@@ -199,7 +199,7 @@ def test_the_history_shows_the_answers_that_were_given(served):
 
 def _item_of_the_history(page: str) -> tuple[str, str]:
     """One line of the history: the whole of it, and what is seen of it."""
-    start = page.index('<li><a href="/?run=')
+    start = page.index('<li><a href="/?series=')
     end = page.index("</a></li>", start)
     item = page[start:end]
     opened = re.search(r"<a [^>]*>", item)
@@ -208,10 +208,10 @@ def _item_of_the_history(page: str) -> tuple[str, str]:
 
 
 def test_the_line_of_the_history_is_the_question_and_the_time(served):
-    """One line per answer: the question, and the time of it.
+    """One line per conversation: the question it began with, and the time.
 
-    The facts of the answer are in the title of the line: a list of five
-    facts per answer is a wall the reader has to climb.
+    The facts of the conversation are in the title of the line: a list of
+    five facts per answer is a wall the reader has to climb.
     """
     server, address = served
     _index(server.db)
@@ -249,11 +249,12 @@ def test_the_documents_are_named_and_the_path_is_in_the_title(served):
     assert '<li title="docs/a.md">a.md' in page
 
 
-def test_the_newest_answer_is_the_first_of_the_talk(served):
-    """The newest answer is the first thing of the talk: the reader sees it at once.
+def test_the_newest_answer_is_the_last_of_the_talk(served):
+    """The newest answer stands at the end of the talk, next to the question box.
 
-    The page has no JavaScript: it cannot scroll itself down to the answer,
-    so the answer stands where the eye starts.
+    The page has no JavaScript: it cannot scroll itself down to the answer.
+    The column of the talk is reversed instead, so that the newest answer
+    stands at the bottom of it — and the talk opens on it.
     """
     server, address = served
     _index(server.db)
@@ -265,10 +266,15 @@ def test_the_newest_answer_is_the_first_of_the_talk(served):
     scroll = page.index('<div class="scroll">')
     assert page.index("the newer answer") > scroll
     assert page.index("the newer answer") < page.index("the older answer")
+    assert "flex-direction: column-reverse;" in page
 
 
 def test_the_cost_is_under_the_answer_it_belongs_to(served):
-    """What the answer cost stands under the answer: it is that answer's bill."""
+    """What the answer cost stands under the answer: it is that answer's bill.
+
+    The column of the talk is reversed, so what stands under the answer in
+    the page stands before it in the words of the page.
+    """
     server, address = served
     _index(server.db)
     _run(server.db)
@@ -276,7 +282,8 @@ def test_the_cost_is_under_the_answer_it_belongs_to(served):
     page = _get(address, "/?run=t-1")
 
     assert '<div class="cost">' in page
-    assert page.index("the room of the context") < page.index("cost unknown: the model has no price")
+    assert "flex-direction: column-reverse;" in page
+    assert page.index("cost unknown: the model has no price") < page.index("the room of the context")
 
 
 def test_a_turn_of_the_history_is_read_again(served):

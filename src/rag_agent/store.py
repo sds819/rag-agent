@@ -33,6 +33,15 @@ SCHEMA_VERSION = 3
 DEFAULT_COLLECTION = "default"
 """The collection of the index when the user does not name one."""
 
+SERIES_GAP = 600.0
+"""How long two questions of the terminal may be apart and still be one sitting.
+
+A question that was asked at the terminal belongs to a conversation when it
+has no name — and the questions of a sitting are the ones that were asked
+close to each other. Ten minutes is the gap: long enough to gather a burst of
+questions, short enough to tell one sitting from the next.
+"""
+
 SCHEMA = """
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
@@ -119,7 +128,8 @@ CREATE TABLE IF NOT EXISTS run (
     stages     TEXT NOT NULL DEFAULT '{}',
     manifest   TEXT NOT NULL DEFAULT '{}',
     citations  TEXT NOT NULL DEFAULT '[]',
-    answer     TEXT NOT NULL DEFAULT ''
+    answer     TEXT NOT NULL DEFAULT '',
+    session    TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS chunk_flag (
@@ -228,6 +238,50 @@ class Run:
     questions and bills is a ledger, and a talk needs the words of it.
     """
     """The names the answer gave, and what is behind each of them."""
+    session: str = ""
+    """The conversation the answer belongs to.
+
+    The page has one talk for its browser, and the command line has one for
+    its name. The session says which conversation an answer is a turn of:
+    without it, the history is a list of questions and not a list of
+    conversations.
+    """
+
+
+@dataclass
+class Series:
+    """A series of questions that belong together: one row of the history.
+
+    The name of a series is its first question — that is what the reader
+    remembers the conversation by — and the traces are the answers it holds.
+    The facts of it are the sum of the facts of its answers: the road it
+    took, what it cost, and how long it took.
+    """
+
+    name: str
+    """The first question of the series."""
+    count: int = 1
+    """How many questions the series holds."""
+    started_at: float = 0.0
+    """When the series began."""
+    updated_at: float = 0.0
+    """When the last question of it was asked."""
+    session: str = ""
+    """The conversation it belongs to: empty when it is a burst of questions."""
+    trace: str = ""
+    """The name of the first answer of it: the name of the series itself."""
+    traces: list[str] = field(default_factory=list)
+    """The answers of it, the oldest first."""
+    routes: list[str] = field(default_factory=list)
+    """The roads its answers took, without a repeat."""
+    tokens: int = 0
+    """The tokens of all of them together."""
+    latency_ms: int = 0
+    """How long all of them took together."""
+    cost: float | None = None
+    """What all of them cost together: None when one of them has no price."""
+    priced: bool = True
+    """Whether every answer of it has a price."""
 
 
 def unit(vector: Any) -> np.ndarray:
@@ -266,6 +320,28 @@ def _plain(value: Any, empty: Any) -> Any:
     return out if isinstance(out, type(empty)) else empty
 
 
+def _with_the_facts_of(series: Series, row: Any) -> Series:
+    """The facts of one answer are added to the series that holds it.
+
+    The money of a series is the sum of the money of its answers, and it is
+    unknown when one of them has no price: a part that is unknown cannot be
+    added to a part that is known, and a sum of money that is half unknown
+    is unknown.
+    """
+    route = str(row["route"] or "")
+    if route and route not in series.routes:
+        series.routes.append(route)
+    series.latency_ms += int(row["latency_ms"] or 0)
+    series.tokens += int(row["tokens"] or 0)
+    if not bool(row["priced"]) or row["cost"] is None:
+        series.priced = False
+        series.cost = None
+        return series
+    if series.cost is not None:
+        series.cost += float(row["cost"])
+    return series
+
+
 class Store:
     """The index: the documents, their pieces, and the vectors of the pieces."""
 
@@ -285,10 +361,16 @@ class Store:
         column: an index made before the answers were kept would not open with
         the answer in it. The table is looked at once, and the column that is
         missing is added.
+
+        The session of an answer is one of them: an index made before the
+        answers knew which conversation they belonged to has an empty
+        session, and the answers of one conversation cannot be gathered.
         """
         columns = {str(row["name"]) for row in self.conn.execute("PRAGMA table_info(run)")}
         if "answer" not in columns:
             self.conn.execute("ALTER TABLE run ADD COLUMN answer TEXT NOT NULL DEFAULT ''")
+        if "session" not in columns:
+            self.conn.execute("ALTER TABLE run ADD COLUMN session TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         """The file is closed. The index is on the disk either way."""
@@ -917,8 +999,8 @@ class Store:
         """
         cursor = self.conn.execute(
             "INSERT INTO run (trace, collection, question, started_at, latency_ms, tokens,"
-            " cost, priced, route, stages, manifest, citations, answer)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " cost, priced, route, stages, manifest, citations, answer, session)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 run.trace,
                 self.collection,
@@ -933,16 +1015,35 @@ class Store:
                 json.dumps(run.manifest, ensure_ascii=False),
                 json.dumps(run.citations, ensure_ascii=False),
                 run.answer,
+                run.session,
             ),
         )
         self.conn.commit()
         return int(cursor.lastrowid or 0)
 
+    def name_the_run(self, trace: str, session: str) -> None:
+        """The conversation an answer belongs to is written down.
+
+        The agent writes the answer before it knows which conversation it
+        was asked in: the session belongs to the one who asked — the page
+        with its cookie, the command line with its name — and it is written
+        here, after the fact.
+        """
+        self.conn.execute(
+            "UPDATE run SET session = ? WHERE trace = ? AND collection = ?",
+            (
+                str(session),
+                str(trace),
+                self.collection,
+            ),
+        )
+        self.conn.commit()
+
     def runs(self, limit: int = 20) -> list[Run]:
         """The last answers of the agent, the newest first."""
         rows = self.conn.execute(
             "SELECT trace, question, started_at, latency_ms, tokens, cost, priced, route,"
-            " stages, manifest, citations, answer FROM run WHERE collection = ?"
+            " stages, manifest, citations, answer, session FROM run WHERE collection = ?"
             " ORDER BY id DESC LIMIT ?",
             (self.collection, int(limit)),
         ).fetchall()
@@ -956,7 +1057,7 @@ class Store:
         """
         row = self.conn.execute(
             "SELECT trace, question, started_at, latency_ms, tokens, cost, priced, route,"
-            " stages, manifest, citations, answer FROM run WHERE trace = ? AND collection = ?"
+            " stages, manifest, citations, answer, session FROM run WHERE trace = ? AND collection = ?"
             " ORDER BY id DESC LIMIT 1",
             (str(trace), self.collection),
         ).fetchone()
@@ -977,7 +1078,56 @@ class Store:
             manifest=_plain(row[9], {}),
             citations=_plain(row[10], []),
             answer=str(row[11] or ""),
+            session=str(row[12] or "") if len(row) > 12 else "",
         )
+
+    def series(self, limit: int = 20, gap: float = SERIES_GAP) -> list[Series]:
+        """The conversations of the collection: one row per series of questions.
+
+        A series is a conversation when the question came with one — the talk
+        of the page, the talk of the command line — and a burst of questions
+        when it did not: the questions that were asked close to each other at
+        the terminal belong to the same sitting.
+
+        The name of a series is its first question: that is what the reader
+        remembers a conversation by, and it is what the history shows.
+        """
+        rows = self.conn.execute(
+            "SELECT trace, session, question, started_at, latency_ms, tokens, cost, priced, route"
+            " FROM run WHERE collection = ? ORDER BY started_at, id",
+            (self.collection,),
+        ).fetchall()
+        pools: dict[str, list[Any]] = {}
+        for row in rows:
+            pools.setdefault(str(row["session"] or ""), []).append(row)
+        groups: list[Series] = []
+        for session, pool in pools.items():
+            current: Series | None = None
+            for row in pool:
+                when = float(row["started_at"])
+                trace = str(row["trace"])
+                if current is None or (not session and when - current.updated_at > gap):
+                    """A new series: the questions of the terminal that were
+                    asked far apart from each other are two sittings."""
+                    current = Series(
+                        name=str(row["question"]),
+                        count=1,
+                        started_at=when,
+                        updated_at=when,
+                        session=session,
+                        trace=trace,
+                        traces=[trace],
+                        cost=0.0,
+                    )
+                    groups.append(current)
+                    current = _with_the_facts_of(current, row)
+                    continue
+                current.traces.append(trace)
+                current.count = len(current.traces)
+                current.updated_at = when
+                _with_the_facts_of(current, row)
+        groups.sort(key=lambda one: one.updated_at, reverse=True)
+        return groups[: int(limit)]
 
     # ---- the talk ----
 

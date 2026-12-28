@@ -149,3 +149,96 @@ def test_the_command_shows_the_history(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "single" in out
     assert "42" in out
+
+
+def _answer(store: Store, trace: str, question: str, when: float, session: str = "", priced: bool = True) -> None:
+    """One answer of the history, at a time of the wall, in a conversation."""
+    store.write_run(
+        Run(
+            trace=trace,
+            question=question,
+            started_at=when,
+            latency_ms=10,
+            tokens=5,
+            cost=0.5 if priced else None,
+            priced=priced,
+        )
+    )
+    if session:
+        store.name_the_run(trace, session)
+
+
+def test_the_questions_of_one_conversation_are_one_row(tmp_path):
+    """A conversation is one row of the history, and not one row per answer."""
+    store = _store(tmp_path)
+
+    _answer(store, "a1", "the first question", 1000.0, "work")
+    _answer(store, "a2", "the second question", 2000.0, "work")
+
+    series = store.series()
+    assert len(series) == 1
+    assert series[0].count == 2
+    assert series[0].name == "the first question"
+    assert series[0].traces == ["a1", "a2"]
+
+
+def test_the_questions_of_a_sitting_are_one_row(tmp_path):
+    """The questions of the terminal that were asked close to each other are one sitting."""
+    store = _store(tmp_path)
+
+    _answer(store, "a1", "the first question", 1000.0)
+    _answer(store, "a2", "the second question", 1100.0)
+
+    series = store.series()
+    assert len(series) == 1
+    assert series[0].count == 2
+
+
+def test_the_questions_far_apart_are_two_sittings(tmp_path):
+    """A question that was asked long after the one before is another sitting."""
+    store = _store(tmp_path)
+
+    _answer(store, "a1", "the first question", 1000.0)
+    _answer(store, "a2", "the second question", 1000.0 + 3600.0)
+
+    series = store.series()
+    assert len(series) == 2
+    assert [one.name for one in series] == ["the second question", "the first question"]
+
+
+def test_a_conversation_keeps_its_own_questions(tmp_path):
+    """Two conversations do not become one, even when they are of the same minute."""
+    store = _store(tmp_path)
+
+    _answer(store, "a1", "the question of the first", 1000.0, "one")
+    _answer(store, "a2", "the question of the second", 1010.0, "two")
+
+    series = store.series()
+    assert len(series) == 2
+    assert {one.session for one in series} == {"one", "two"}
+
+
+def test_the_money_of_a_conversation_is_the_sum_of_its_answers(tmp_path):
+    """What a conversation cost is what its answers cost together."""
+    store = _store(tmp_path)
+
+    _answer(store, "a1", "the first question", 1000.0, "work")
+    _answer(store, "a2", "the second question", 1100.0, "work")
+
+    series = store.series()
+    assert series[0].cost == 1.0
+    assert series[0].priced is True
+    assert series[0].tokens == 10
+
+
+def test_the_money_of_a_conversation_is_unknown_when_one_answer_has_none(tmp_path):
+    """A part that is unknown cannot be added to a part that is known."""
+    store = _store(tmp_path)
+
+    _answer(store, "a1", "the first question", 1000.0, "work")
+    _answer(store, "a2", "the second question", 1100.0, "work", priced=False)
+
+    series = store.series()
+    assert len(series) == 1
+    assert series[0].priced is False
+    assert series[0].cost is None

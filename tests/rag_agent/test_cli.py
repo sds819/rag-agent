@@ -1138,6 +1138,26 @@ def test_the_next_talk_of_a_session_goes_on(tmp_path, monkeypatch, capsys):
     assert "第一个问题？" in models.talker.messages[-1]["content"]
 
 
+def test_the_answers_of_a_talk_know_the_conversation_they_are_in(tmp_path, monkeypatch, capsys):
+    """A talk with a session is a conversation: its answers say so.
+
+    The history of the page gathers the answers of one conversation into one
+    line, and the line is named by the first question of it.
+    """
+    db, _ = _talk_index(tmp_path, monkeypatch)
+    monkeypatch.setattr("sys.stdin", io.StringIO("第一个问题？\n"))
+    assert cli.main(["--lang", "zh", "talk", "--db", str(db), "--session", "mine"]) == 0
+
+    store = Store(db)
+    try:
+        series = store.series()
+    finally:
+        store.close()
+    assert len(series) == 1
+    assert series[0].name == "第一个问题？"
+    assert series[0].session == "mine"
+
+
 def test_a_talk_without_a_session_is_not_written_down(tmp_path, monkeypatch, capsys):
     """A talk without a session is a talk of this process and nothing else."""
     db, _ = _talk_index(tmp_path, monkeypatch)

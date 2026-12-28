@@ -137,7 +137,12 @@ body {
   overflow-y: auto;
   overflow-x: hidden;
 }
-.scroll { display: flex; flex-direction: column; gap: 1.05rem; }
+/* The talk reads from the oldest turn down to the newest, and the newest
+   stands closest to the question box. The column is reversed so that the
+   newest turn is at the bottom of the talk and the talk opens on it: the
+   reader came for the last answer, and the page has no script to scroll
+   itself down to it. */
+.scroll { display: flex; flex-direction: column-reverse; gap: 1.05rem; }
 .scroll > * { flex: 0 0 auto; }
 @media (max-width: 68rem) {
   .layout {
@@ -153,6 +158,9 @@ body {
   .layout > * { flex: 0 0 auto; }
   .col.left { order: 2; }
   .col.center { order: 1; }
+  /* The whole page scrolls on a narrow screen: the question box follows the
+     reader down, so that the answer is always asked from the bottom. */
+  .col.center > .ask-card { position: sticky; bottom: 0; z-index: 2; }
 }
 .glass {
   background: var(--glass);
@@ -555,21 +563,21 @@ $roles
     </div>
 
     <div class="col center">
-      <section class="glass card">
+      <div class="scroll">
+        $cost
+        $answer
+        $conversation
+      </div>
+
+      <section class="glass card ask-card">
+        $notice
         <form class="ask" method="post" action="/">
           <input type="hidden" name="token" value="$token">
           <input type="hidden" name="before" value="$before">
           <input type="text" name="question" value="$question" placeholder="$placeholder" autofocus>
           <button type="submit">$ask</button>
         </form>
-        $notice
       </section>
-
-      <div class="scroll">
-        $answer
-        $cost
-        $conversation
-      </div>
     </div>
   </div>
   </div>
@@ -748,19 +756,20 @@ def item(identifier: str, where: str, score: str = "") -> str:
 
 
 def history_item(trace: str, question: str, when: str, meta: str, chosen: bool = False) -> str:
-    """One answer of the history: the question, and the time of it.
+    """One conversation of the history: the question it began with, and the time.
 
-    The item is a link: the middle of the page shows that turn again when it
-    is followed. The one that is shown now is marked.
+    The item is a link: the middle of the page shows that conversation again
+    when it is followed. The one that is shown now is marked.
 
-    The line is short: the question and the time of it. What the answer cost
-    and which road it took are in the title of the link — they are facts of
-    one answer, and a wall of facts is a wall the reader has to climb.
+    The line is short: the question and the time of it. How many questions
+    it holds and which conversation it is are in the title of the link — they
+    are facts of one conversation, and a wall of facts is a wall the reader
+    has to climb.
     """
     mark = ' class="on"' if chosen else ""
     title = f"{question} · {meta}" if meta else question
     return (
-        f'<li{mark}><a href="/?run={escape(quote(trace, safe=""))}" title="{escape(title)}">'
+        f'<li{mark}><a href="/?series={escape(quote(trace, safe=""))}" title="{escape(title)}">'
         f'<span class="q">{escape(question)}</span>'
         f'<span class="when">{escape(when)}</span>'
         "</a></li>"

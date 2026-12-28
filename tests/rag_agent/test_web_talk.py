@@ -149,6 +149,12 @@ def _session(cookie: str) -> str:
     return cookie.split("=", 1)[1].split(";", 1)[0]
 
 
+def _page(address: str, path: str) -> str:
+    """The page at an address comes up, and the page is read."""
+    with urllib.request.urlopen(address + path, timeout=10) as response:
+        return response.read().decode("utf-8")
+
+
 def test_the_page_gives_the_browser_a_talk_of_its_own(answered):
     _, address = answered
 
@@ -235,3 +241,90 @@ def test_the_state_of_the_talk_is_shown_above_it(answered, monkeypatch):
 
     assert "goal: know the schema" in page
     assert "the state of the talk" in page
+
+
+def test_the_question_box_stands_at_the_bottom_of_the_talk(answered):
+    """The question box is under the talk: the answer is asked from the bottom.
+
+    The box is the last thing of the column, and the talk scrolls above it:
+    the reader asks, and the answer comes right above the box they asked from.
+    """
+    _, address = answered
+
+    page, _ = _get(address)
+
+    scroll = page.index('<div class="scroll">')
+    card = page.index('class="glass card ask-card"')
+    ask = page.index('<form class="ask"')
+    assert scroll < card < ask
+
+
+def test_the_talk_reads_from_the_oldest_to_the_newest(answered):
+    """The talk reads downwards: the oldest turn first, the newest turn last.
+
+    The words of the page are the other way about: the newest turn is written
+    first, and the column is reversed, so that the page shows the oldest turn
+    at the top and the newest one at the bottom, next to the question box.
+    """
+    _, address = answered
+
+    _, given = _ask(address, "the-token", "the first question")
+    page, _ = _ask(address, "the-token", "the second question", given.split(";", 1)[0])
+
+    talk = page[page.index('<div class="scroll">') :]
+    assert talk.index("the second question") < talk.index("the first question")
+    assert "flex-direction: column-reverse;" in page
+
+
+def test_the_history_is_one_line_for_a_conversation(answered):
+    """A conversation of two questions is one line of the history.
+
+    The history is not a list of answers: it is a list of conversations, and
+    the questions of one conversation are gathered into one line.
+    """
+    _, address = answered
+
+    _, given = _ask(address, "the-token", "the first question")
+    page, _ = _ask(address, "the-token", "the second question", given.split(";", 1)[0])
+
+    assert page.count('<li><a href="/?series=') == 1
+
+
+def test_the_line_of_a_conversation_is_named_by_its_first_question(answered):
+    """The name of a conversation is the question it began with."""
+    _, address = answered
+
+    _, given = _ask(address, "the-token", "the first question")
+    page, _ = _ask(address, "the-token", "the second question", given.split(";", 1)[0])
+
+    assert '<span class="q">the first question</span>' in page
+
+
+def test_the_answers_of_a_browser_are_named_after_its_talk(answered):
+    """The answer knows the conversation it was asked in."""
+    server, address = answered
+
+    _, given = _ask(address, "the-token", "a question")
+
+    with closing(Store(server.db, "default")) as store:
+        run = store.run_of("the-trace-1")
+    assert run is not None
+    assert run.session == _session(given)
+
+
+def test_a_conversation_of_the_history_is_read_again(answered):
+    """A conversation of the history is shown again, in the talk of the page."""
+    server, address = answered
+
+    _, given = _ask(address, "the-token", "the first question")
+    _ask(address, "the-token", "the second question", given.split(";", 1)[0])
+    page, _ = _get(address, given.split(";", 1)[0])
+
+    start = page.index('<li><a href="/?series=')
+    end = page.index("</a></li>", start)
+    series = page[start:end].split('href="', 1)[1].split('"', 1)[0]
+
+    page = _page(address, f"/{series}")
+
+    assert "the first question" in page
+    assert "the second question" in page
