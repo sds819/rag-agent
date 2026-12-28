@@ -999,3 +999,136 @@ def word_with_content_control(words: str) -> bytes:
     room = io.BytesIO()
     document.save(room)
     return room.getvalue()
+
+
+OLE_SIGNATURE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+"""The mark of a compound file at the head of it."""
+
+OLE_END = 0xFFFFFFFE
+"""The end of a chain of sectors."""
+
+OLE_FREE = 0xFFFFFFFF
+"""A sector that is not used."""
+
+OLE_FAT = 0xFFFFFFFD
+"""A sector that holds the table of the chains."""
+
+
+def _ole_entry(name: str, kind: int, start: int, size: int, child: int) -> bytes:
+    """One entry of the directory of a compound file: a name and where it is."""
+    entry = bytearray(128)
+    encoded = name.encode("utf-16-le") + b"\x00\x00"
+    entry[0 : len(encoded)] = encoded
+    entry[0x40:0x42] = len(encoded).to_bytes(2, "little")
+    entry[0x42] = kind
+    entry[0x43] = 1
+    entry[0x44:0x48] = OLE_FREE.to_bytes(4, "little")
+    entry[0x48:0x4C] = OLE_FREE.to_bytes(4, "little")
+    entry[0x4C:0x50] = child.to_bytes(4, "little")
+    entry[0x74:0x78] = start.to_bytes(4, "little")
+    entry[0x78:0x80] = size.to_bytes(8, "little")
+    return bytes(entry)
+
+
+def compound_file(streams: dict[str, bytes]) -> bytes:
+    """A compound file: the small file system that holds streams.
+
+    The shape is the shape of the real thing: a header that says where the
+    tables are, the table of the chains of the sectors, a directory that
+    names the streams, and the streams themselves. The small streams live in
+    the stream of the root, and the table of their chains is the table of the
+    small sectors.
+    """
+    sector_size = 512
+    mini_size = 64
+    cutoff = 4096
+    sectors: list[bytes] = []
+    fat: list[int] = []
+
+    def allocate(data: bytes) -> int:
+        """Put the data in sectors of its own, chained, and give the first."""
+        if not data:
+            return OLE_END
+        first = len(sectors)
+        count = -(-len(data) // sector_size)
+        padded = data.ljust(count * sector_size, b"\x00")
+        for number in range(count):
+            sectors.append(padded[number * sector_size : (number + 1) * sector_size])
+            fat.append(len(sectors) if number < count - 1 else OLE_END)
+        return first
+
+    mini_data = bytearray()
+    mini_fat: list[int] = []
+    starts: dict[str, tuple[int, int]] = {}
+    for name, blob in streams.items():
+        if len(blob) >= cutoff:
+            starts[name] = (allocate(blob), len(blob))
+            continue
+        first = len(mini_data) // mini_size
+        count = max(1, -(-len(blob) // mini_size))
+        mini_data += blob.ljust(count * mini_size, b"\x00")
+        for number in range(count):
+            mini_fat.append(first + number + 1 if number < count - 1 else OLE_END)
+        starts[name] = (first, len(blob))
+
+    mini_start = allocate(bytes(mini_data))
+    mini_fat_start = allocate(b"".join(number.to_bytes(4, "little") for number in mini_fat))
+    mini_fat_sectors = 1 if mini_fat else 0
+
+    entries = [_ole_entry("Root Entry", 5, mini_start, len(mini_data), 1 if streams else OLE_FREE)]
+    for name in streams:
+        start, size = starts[name]
+        entries.append(_ole_entry(name, 2, start, size, OLE_FREE))
+    directory_start = allocate(b"".join(entries))
+
+    fat_sector = len(sectors)
+    entries_of_fat = fat + [OLE_FAT]
+    while len(entries_of_fat) * 4 % sector_size:
+        entries_of_fat.append(OLE_FREE)
+    sectors.append(b"".join(number.to_bytes(4, "little") for number in entries_of_fat))
+
+    header = bytearray(512)
+    header[0:8] = OLE_SIGNATURE
+    header[0x18:0x1A] = (0x3E).to_bytes(2, "little")
+    header[0x1A:0x1C] = (3).to_bytes(2, "little")
+    header[0x1C:0x1E] = (0xFFFE).to_bytes(2, "little")
+    header[0x1E:0x20] = (9).to_bytes(2, "little")
+    header[0x20:0x22] = (6).to_bytes(2, "little")
+    header[0x2C:0x30] = (1).to_bytes(4, "little")
+    header[0x30:0x34] = directory_start.to_bytes(4, "little")
+    header[0x38:0x3C] = cutoff.to_bytes(4, "little")
+    header[0x3C:0x40] = mini_fat_start.to_bytes(4, "little")
+    header[0x40:0x44] = mini_fat_sectors.to_bytes(4, "little")
+    header[0x44:0x48] = OLE_END.to_bytes(4, "little")
+    header[0x48:0x4C] = (0).to_bytes(4, "little")
+    header[0x4C:0x50] = fat_sector.to_bytes(4, "little")
+    return bytes(header) + b"".join(sectors)
+
+
+def ole_native(label: str, blob: bytes, name: str = "") -> bytes:
+    """The stream that holds an object that a document embeds the old way.
+
+    The stream is a little header, the name of the object, and the object
+    itself.
+    """
+    data = label.encode("latin-1") + b"\x00" + (name or label).encode("latin-1") + b"\x00"
+    body = (2).to_bytes(2, "little") + data
+    body += (3).to_bytes(2, "little") + (0).to_bytes(4, "little")
+    body += (0).to_bytes(4, "little") + len(blob).to_bytes(4, "little") + blob
+    return (4 + len(body)).to_bytes(4, "little") + body
+
+
+def word_with_embedded_ole(blob: bytes, label: str = "object.txt") -> bytes:
+    """A word document with an object embedded in it the old way.
+
+    The object is a compound file (`word/embeddings/oleObject1.bin`), and the
+    stream that holds it says the name of the object.
+    """
+    return _embedded_in(
+        word_bytes("The title", "The words of the document."),
+        "word/embeddings/oleObject1.bin",
+        compound_file({"\x01Ole10Native": ole_native(label, blob)}),
+        "application/vnd.openxmlformats-officedocument.oleObject",
+        "word/_rels/document.xml.rels",
+        "embeddings/oleObject1.bin",
+    )

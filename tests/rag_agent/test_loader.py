@@ -25,6 +25,7 @@ from .documents import (
     word_with_chart,
     word_with_comments,
     word_with_content_control,
+    word_with_embedded_ole,
     word_with_embedded_pdf,
     word_with_formula,
     word_with_merged_table,
@@ -1078,6 +1079,33 @@ def test_the_words_of_a_pdf_embedded_in_a_word_document_are_read(tmp_path):
     """A word document may carry a pdf of its own: its words are read too."""
     path = tmp_path / "a.docx"
     path.write_bytes(word_with_embedded_pdf("The words of the embedded pdf."))
+
+    text = loader.read(path).text
+
+    assert "The words of the embedded pdf." in text
+
+
+@office_readers
+def test_the_words_of_an_object_embedded_the_old_way_are_read(tmp_path):
+    """An object embedded the old way is a compound file, and it is read.
+
+    The object is a small file system in a file, and the stream that holds
+    it says the name of the object: the reader of that name reads it.
+    """
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_embedded_ole(b"The words of the embedded object."))
+
+    text = loader.read(path).text
+
+    assert "The words of the embedded object." in text
+
+
+@office_readers
+@pdf_reader
+def test_the_name_of_the_object_says_what_it_is(tmp_path):
+    """The name of an embedded object says what it is: a pdf is read as a pdf."""
+    path = tmp_path / "a.docx"
+    path.write_bytes(word_with_embedded_ole(pdf_bytes(["The words of the embedded pdf."]), "object.pdf"))
 
     text = loader.read(path).text
 

@@ -33,11 +33,12 @@ import re
 import tempfile
 import zipfile
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from typing import Any
 from xml.etree import ElementTree
 
-from rag_agent import chart, convert, document, pdf, scan, table, vision
+from rag_agent import chart, convert, document, ole, pdf, scan, table, vision
 from rag_agent.protocols import Usage
 
 OFFICE_EXTRA = "pip install 'rag-agent-lite[office]'"
@@ -1255,12 +1256,67 @@ def _reader_of(kind: str) -> tuple[str, Any] | None:
     if kind == "application/vnd.ms-excel":
         return ".xls", _xls
     if kind == "application/vnd.ms-word":
-        return ".doc", _legacy
+        return ".doc", partial(_legacy, suffix=".doc")
     if kind == "application/vnd.ms-powerpoint":
-        return ".ppt", _legacy
+        return ".ppt", partial(_legacy, suffix=".ppt")
     if kind == "application/pdf":
         return ".pdf", _pdf
+    if kind == "application/vnd.openxmlformats-officedocument.oleObject":
+        return ".bin", _ole
     return None
+
+
+def _ole(path: Path, figures: _Figures, depth: int = 0) -> str:
+    """The words of an object that a document embeds the old way.
+
+    The object is a compound file: a small file system in a file. The stream
+    that holds the object is found, the name of the object says what it is,
+    and the reader of that kind reads it.
+    """
+    try:
+        compound = ole.read(path.read_bytes())
+    except ole.OleError as error:
+        raise OfficeError(str(error)) from error
+    stream = compound.stream(ole.NATIVE)
+    if stream is None:
+        raise OfficeError("the object holds nothing that the agent can read")
+    found = ole.native(stream)
+    if found is None:
+        raise OfficeError("the object is not the shape it says it is")
+    label, data = found
+    reader = _reader_by_label(label)
+    if reader is None:
+        raise OfficeError(f"the object is a {label}, which the agent cannot read")
+    suffix, name = reader
+    with tempfile.TemporaryDirectory() as room:
+        inner = Path(room) / f"object{suffix}"
+        inner.write_bytes(data)
+        return str(name(inner, figures, depth + 1))
+
+
+def _reader_by_label(label: str) -> tuple[str, Any] | None:
+    """The reader of an embedded object, by the name the object carries.
+
+    The name of an object is a file name, and its suffix says what the object
+    is: the words of an embedded sheet are the words of a sheet.
+    """
+    suffix = Path(label).suffix.lower()
+    if suffix == ".doc":
+        return ".doc", partial(_legacy, suffix=".doc")
+    if suffix == ".xls":
+        return ".xls", _xls
+    if suffix == ".ppt":
+        return ".ppt", partial(_legacy, suffix=".ppt")
+    if suffix == ".pdf":
+        return ".pdf", _pdf
+    if suffix in (".txt", ".csv", ".md"):
+        return ".txt", _plain_object
+    return None
+
+
+def _plain_object(path: Path, figures: _Figures, depth: int = 0) -> str:
+    """The words of an object that is plain text."""
+    return path.read_bytes().decode("utf-8", "replace").strip()
 
 
 def _pdf(path: Path, figures: _Figures, depth: int = 0) -> str:
@@ -1350,7 +1406,11 @@ def _embeddings_of(path: Path) -> list[tuple[bytes, str]]:
                     if "/embeddings/" not in f"/{target}" or target not in names or target in seen:
                         continue
                     seen.add(target)
-                    found.append((room.read(target), kinds.of(target)))
+                    kind = kinds.of(target)
+                    if not kind and target.endswith(".bin"):
+                        """The file does not say what the part is: a .bin is an object of the old office."""
+                        kind = "application/vnd.openxmlformats-officedocument.oleObject"
+                    found.append((room.read(target), kind))
     except Exception:
         return found
     return found
