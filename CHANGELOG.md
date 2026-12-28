@@ -3,6 +3,37 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.21.0 — the fonts of a document are read once
+
+**0.21.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.21.0 came from.** The wheel and the sdist of 0.21.0 on PyPI were
+  built from the commit `352067d`, by the workflow, on its tag — every file of
+  the sdist is the copy of the file in that commit, byte for byte. That tag
+  was removed afterwards, so 0.21.0 has no tag of its own either.
+
+pypdf rebuilds the fonts of a page when it reads the page. A book of four
+fonts had its four fonts built four hundred and twenty three times, and
+that was two seconds and a half of the seven seconds and a half the book
+takes to read. Now the reader lends pypdf the faces it has already read,
+while it reads the pages, and it puts pypdf's house back as it was when it
+is done.
+
+- **The book of curves is read in less time still.** The book of 《段永平传》
+  is read in 7.7 seconds and is now read in 5.3. The book of 《投资的本质》
+  is read in 4.7 seconds and is now read in 2.9.
+- **The words do not move.** The five sha256 of the corpus are the same as
+  they were: the face of a font is a book of its letters, and the same font
+  always has the same book.
+- **The house of pypdf is put back.** The patch is in place only while the
+  pages are read. The test watches the house: it must be as it was when the
+  reader is done.
+- **The walls that are left.** The scanned books are now the wall, and they
+  are all OCR: the 79 pages of the comic take 125 seconds of wall time and
+  494 seconds of program time in the OCR, and the 119 pages of 《醒与悟》
+  take 57 seconds of wall time and 227 seconds of program time in it.
+
 ## 0.20.0 — the stream of a page, read by the agent
 
 **0.20.0 is published.** The version is numbered, the work is committed and
