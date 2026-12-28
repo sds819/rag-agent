@@ -552,6 +552,142 @@ def test_the_documents_go_into_two_collections_at_once(tmp_path, monkeypatch, ca
     green.close()
 
 
+def _mirrored(tmp_path, monkeypatch, db, name="blue", other="green"):
+    """The two collections of a test: they are mirrors of each other."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+        "C_EMBED": {"model_name": "C_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    for collection, model in ((name, "B_EMBED-model"), (other, "C_EMBED-model")):
+        store = Store(db, collection)
+        store.bind(model, "token-160-800-40")
+        store.close()
+    assert cli.main(["mirror", other, "--db", str(db), "--collection", name]) == 0
+
+
+def test_two_collections_are_mirrors_of_each_other(tmp_path, monkeypatch, capsys):
+    """A mirror is written together with the collection it mirrors."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    db = tmp_path / "index.db"
+    store = Store(db, "blue")
+    store.bind("B_EMBED-model", "token-160-800-40")
+    store.close()
+
+    code = cli.main(["mirror", "green", "--db", str(db), "--collection", "blue"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "green" in out
+    blue = Store(db, "blue")
+    green = Store(db, "green")
+    assert blue.mirror_of() == "green"
+    assert green.mirror_of() == "blue"
+    blue.close()
+    green.close()
+
+
+def test_the_documents_go_into_the_mirror_too(tmp_path, monkeypatch, capsys):
+    """The documents that come later go into both collections."""
+    db = tmp_path / "index.db"
+    _mirrored(tmp_path, monkeypatch, db)
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+
+    code = cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"])
+
+    assert code == 0
+    blue = Store(db, "blue")
+    green = Store(db, "green")
+    assert blue.count() > 0
+    assert green.count() > 0
+    """Each collection keeps the model of its own: the vectors are not comparable."""
+    assert str(blue.collection_row()["embedding_model"]) == "B_EMBED-model"
+    assert str(green.collection_row()["embedding_model"]) == "C_EMBED-model"
+    blue.close()
+    green.close()
+
+
+def test_the_document_is_read_once_for_the_two_collections(tmp_path, monkeypatch, capsys):
+    """A book of pictures takes a minute to read: it is not read twice."""
+    db = tmp_path / "index.db"
+    _mirrored(tmp_path, monkeypatch, db)
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    read: list[Path] = []
+    original = index.read_file
+
+    def counted(path, model=None, root="", progress=None):
+        read.append(path)
+        return original(path, model, root, progress)
+
+    monkeypatch.setattr(index, "read_file", counted)
+
+    assert cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"]) == 0
+
+    assert read == [document]
+    blue = Store(db, "blue")
+    green = Store(db, "green")
+    assert blue.count() > 0
+    assert green.count() > 0
+    blue.close()
+    green.close()
+
+
+def test_a_document_that_changes_goes_into_the_mirror_too(tmp_path, monkeypatch, capsys):
+    """The document is read once and cut once: both collections get the same words."""
+    db = tmp_path / "index.db"
+    _mirrored(tmp_path, monkeypatch, db)
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    assert cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"]) == 0
+
+    document.write_text("# 标题\n\n换过的文字。\n", encoding="utf-8")
+
+    assert cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"]) == 0
+    blue = Store(db, "blue")
+    green = Store(db, "green")
+    assert "换过的文字" in " ".join(piece["text"] for piece in blue.pieces_of(str(document)))
+    assert "换过的文字" in " ".join(piece["text"] for piece in green.pieces_of(str(document)))
+    blue.close()
+    green.close()
+
+
+def test_the_mirror_is_taken_away(tmp_path, monkeypatch, capsys):
+    """Without a mirror the two collections are written apart."""
+    db = tmp_path / "index.db"
+    _mirrored(tmp_path, monkeypatch, db)
+
+    code = cli.main(["mirror", "--db", str(db), "--collection", "blue"])
+
+    assert code == 0
+    blue = Store(db, "blue")
+    green = Store(db, "green")
+    assert blue.mirror_of() == ""
+    assert green.mirror_of() == ""
+    blue.close()
+    green.close()
+
+
+def test_a_collection_is_not_its_own_mirror(tmp_path, monkeypatch, capsys):
+    """A collection that mirrors itself is a collection that is written twice."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    db = tmp_path / "index.db"
+    store = Store(db, "blue")
+    store.bind("B_EMBED-model", "token-160-800-40")
+    store.close()
+
+    code = cli.main(["mirror", "blue", "--db", str(db), "--collection", "blue"])
+
+    assert code == 1
+    blue = Store(db, "blue")
+    assert blue.mirror_of() == ""
+    blue.close()
+
+
 def test_the_documents_whose_file_is_gone_are_taken_out_of_the_index(tmp_path, monkeypatch, capsys):
     """The directory is ingested again: the file that is gone goes with it."""
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))

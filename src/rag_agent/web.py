@@ -35,9 +35,10 @@ from urllib.parse import parse_qs, quote, urlsplit
 from rag_agent import compat, config, document, fusion, kept, loader, memory, page, upload, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
-from rag_agent.collection import embedding_model, entry_of_embedding, models_of
+from rag_agent.collection import embedding_model, entry_of_embedding, mirror_of, models_of
 from rag_agent.index import Asked, Documents, Indexer, Progress, read_documents
 from rag_agent.models import MissingModelError, ModelFailure, ModelTimeout
+from rag_agent.protocols import Usage
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
 from rag_agent.store import DEFAULT_COLLECTION, Run, Store, StoreMismatchError
 
@@ -1105,6 +1106,11 @@ class Handler(BaseHTTPRequestHandler):
         asking of the model: a book of pictures takes a minute to read, and
         the pieces of it are asked of the model one batch after another.
 
+        The mirror of the collection gets the document too: the two are
+        written together, so the collections do not drift apart. The
+        document is read once and cut once; each collection embeds it in
+        its own space.
+
         The money of it is said the way it is: a model that has no price has
         an unknown cost, and the page says unknown and not a zero.
         """
@@ -1116,23 +1122,34 @@ class Handler(BaseHTTPRequestHandler):
                 "bad",
             )
         try:
-            with closing(Store(self.db or config.index_path(), self.collection)) as store:
-                models = models_of(self.db, self.collection)
-                indexer = Indexer(
-                    store,
-                    models.embedder(),
-                    models.spec("embedding").model,
-                    CHUNKER,
-                    progress=_asked(say, language),
+            documents = self._documents_of(path, say, language)
+            if documents.failures:
+                """The document could not be read: the page says why."""
+                return page.note(
+                    _escape(words.text("cannot_read", language).format(what=documents.failures[0][1])),
+                    "bad",
                 )
-                documents = self._documents_of(path, say, language)
-                if documents.failures:
-                    """The document could not be read: the page says why."""
-                    return page.note(
-                        _escape(words.text("cannot_read", language).format(what=documents.failures[0][1])),
-                        "bad",
+            lines: list[str] = []
+            money = Usage()
+            for name in self._written_with(self.collection):
+                with closing(Store(self.db or config.index_path(), name)) as store:
+                    models = models_of(self.db, name)
+                    indexer = Indexer(
+                        store,
+                        models.embedder(),
+                        models.spec("embedding").model,
+                        CHUNKER,
+                        progress=_asked(say, language),
                     )
-                pieces = indexer.add_documents(documents)
+                    pieces = indexer.add_documents(documents)
+                    money = money + indexer.usage
+                    lines.append(words.text("indexed", language).format(pieces=pieces, documents=1))
+                    lines.append(
+                        words.text("embedded", language).format(
+                            embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
+                        )
+                    )
+                    lines.append(f"{words.text('collection', language)}: {name}")
         except MissingModelError:
             return page.note(_escape(words.text("no_model", language).format(role="embedding")), "bad")
         except StoreMismatchError as error:
@@ -1144,14 +1161,17 @@ class Handler(BaseHTTPRequestHandler):
                 _escape(words.text("cannot_read", language).format(what=str(error) or type(error).__name__)),
                 "bad",
             )
-        lines = [
-            words.text("indexed", language).format(pieces=pieces, documents=1),
-            words.text("embedded", language).format(
-                embedded=indexer.embedded, reused=indexer.reused, skipped=indexer.skipped
-            ),
-            self._money(indexer.usage),
-        ]
+        lines.append(self._money(money))
         return page.note("<br>".join(_escape(line) for line in lines), "good")
+
+    def _written_with(self, name: str) -> list[str]:
+        """The collections a document is written into: the one, and its mirror.
+
+        A mirror is another collection that gets the same documents. The
+        mirror of a collection that is its own mirror is not written twice.
+        """
+        mirror = mirror_of(self.db, name)
+        return [name] if not mirror or mirror == name else [name, mirror]
 
     def _uploads(self) -> str:
         """The documents the user brought, the newest first."""

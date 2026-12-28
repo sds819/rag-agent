@@ -144,6 +144,30 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the two collections are the same: a collection is not synced with itself",
         "zh": "两个集合是同一个：集合不跟自己同步",
     },
+    "mirror": {
+        "en": "mirror: write two collections together, so they do not drift apart",
+        "zh": "mirror：让两个集合一起写，从此不再走散",
+    },
+    "the_mirror_of_the_collection": {
+        "en": "the collection that is written together with this one; no name takes the mirror away",
+        "zh": "与这个集合一起写的集合；不给名字就是取消镜像",
+    },
+    "the_mirror_is_set": {
+        "en": "the collection {name} and the collection {other} are mirrors of each other: the documents that come later go into both",
+        "zh": "集合 {name} 与集合 {other} 互为镜像：后来的文档同时进入两边",
+    },
+    "the_mirror_is_gone": {
+        "en": "the collection {name} and the collection {other} are written apart from now on",
+        "zh": "集合 {name} 与集合 {other} 从此各写各的",
+    },
+    "there_is_no_mirror": {
+        "en": "the collection {name} has no mirror",
+        "zh": "集合 {name} 没有镜像",
+    },
+    "mirror_of": {
+        "en": "the mirror is {name}",
+        "zh": "镜像是 {name}",
+    },
     "models": {
         "en": "models: the models of the roles",
         "zh": "models：各角色的模型",

@@ -32,6 +32,22 @@ def embedding_model(db: str, name: str) -> str:
     return ""
 
 
+def mirror_of(db: str, name: str) -> str:
+    """The collection that is the mirror of this one, or nothing.
+
+    A mirror is another collection that gets the same documents: they are
+    written together, and each of them keeps the model of its own. A
+    collection that cannot be read has no mirror.
+    """
+    with contextlib.suppress(Exception):
+        """A collection that cannot be read is a collection of no mirror."""
+        store = Store(db or config.index_path(), name)
+        other = store.mirror_of()
+        store.close()
+        return other
+    return ""
+
+
 def entry_of_embedding(db: str, name: str) -> str:
     """The entry of the registry that embeds for a collection.
 

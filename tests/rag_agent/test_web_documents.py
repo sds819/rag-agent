@@ -490,6 +490,28 @@ def test_a_document_that_cannot_be_written_into_the_index_is_said(served, monkey
     assert "is not known" in page
 
 
+def test_the_mirror_of_the_collection_gets_the_document_too(served, monkeypatch, tmp_path):
+    """The page writes into the mirror too: the two do not drift apart."""
+    server, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    store = Store(server.db, "default")
+    store.bind("fake/embed", "token-160-800-40")
+    store.set_mirror("green")
+    store.close()
+
+    page = _post(address, "the-token", "/documents/ingest", fields={"source": str(source)})
+
+    assert "indexed" in page
+    default = Store(server.db, "default")
+    green = Store(server.db, "green")
+    assert default.count() > 0
+    assert green.count() > 0
+    default.close()
+    green.close()
+
+
 def test_the_write_into_the_index_needs_the_token(served, monkeypatch):
     """A request that does not come from the page is refused."""
     server, address = served

@@ -135,11 +135,21 @@ CREATE TABLE IF NOT EXISTS talk (
     updated_at REAL NOT NULL,
     PRIMARY KEY (collection, session)
 );
+
+CREATE TABLE IF NOT EXISTS mirror (
+    collection TEXT PRIMARY KEY,
+    mirror     TEXT NOT NULL,
+    created_at REAL NOT NULL
+);
 """
 """The pieces that try to speak for themselves, and the rule that gave them away.
 
 The table is an addition, not a change: an index of the old shape has no flags,
 and a piece with no flag is a piece that is taken at its word.
+
+The mirror says which collections are written together: a collection and the
+one it mirrors get the same documents, and each of them keeps the model of
+its own.
 
 The talk is the conversation of a session: the turns of it and the state they
 leave. The run table is the account of the answers; the talk is the memory of
@@ -483,13 +493,16 @@ class Store:
         A collection is bound to a model and to a cut of the chunker: the
         vectors of two collections are not comparable, so they never meet.
         The listing says which model made which, because that is the first
-        question when two collections give different answers.
+        question when two collections give different answers. It says the
+        mirror of each one too: the collections that are written together are
+        written together forever.
         """
         rows = self.conn.execute(
             "SELECT c.name, c.embedding_model, c.chunker, c.dims, c.schema_version, c.created_at,"
             " (SELECT COUNT(*) FROM document d WHERE d.collection = c.name),"
             " (SELECT COUNT(*) FROM chunk ch JOIN document d ON d.id = ch.document_id"
-            "  WHERE d.collection = c.name AND ch.ordinal >= 0)"
+            "  WHERE d.collection = c.name AND ch.ordinal >= 0),"
+            " (SELECT m.mirror FROM mirror m WHERE m.collection = c.name)"
             " FROM collection c ORDER BY c.created_at, c.name"
         ).fetchall()
         return [
@@ -502,9 +515,49 @@ class Store:
                 "created_at": float(row[5]),
                 "documents": int(row[6]),
                 "chunks": int(row[7]),
+                "mirror": str(row[8] or ""),
             }
             for row in rows
         ]
+
+    # ---- the mirror ----
+
+    def mirror_of(self) -> str:
+        """The name of the collection that is the mirror of this one.
+
+        A mirror is another collection that gets the same documents: the two
+        are written together, each with the model of its own. The mirror of a
+        mirror is the one it came from.
+        """
+        row = self.conn.execute("SELECT mirror FROM mirror WHERE collection = ?", (self.collection,)).fetchone()
+        return str(row[0]) if row else ""
+
+    def set_mirror(self, other: str) -> None:
+        """This collection and the other one are mirrors of each other.
+
+        The two are written together from now on: the documents that come
+        later go into both, and a document that changes goes into both. Each
+        of them keeps the model of its own — the vectors of two models are
+        not comparable.
+        """
+        now = time.time()
+        self.conn.execute(
+            "INSERT OR REPLACE INTO mirror (collection, mirror, created_at) VALUES (?, ?, ?)",
+            (self.collection, other, now),
+        )
+        self.conn.execute(
+            "INSERT OR REPLACE INTO mirror (collection, mirror, created_at) VALUES (?, ?, ?)",
+            (other, self.collection, now),
+        )
+        self.conn.commit()
+
+    def clear_mirror(self) -> None:
+        """The mirror of this collection is gone: the two are written apart."""
+        other = self.mirror_of()
+        self.conn.execute("DELETE FROM mirror WHERE collection = ?", (self.collection,))
+        if other:
+            self.conn.execute("DELETE FROM mirror WHERE collection = ?", (other,))
+        self.conn.commit()
 
     def count(self) -> int:
         """How many pieces the index holds.

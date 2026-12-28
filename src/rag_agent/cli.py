@@ -2,6 +2,7 @@
 
 rag-agent ingest PATH...     read documents into the index
 rag-agent sync              write the documents of one collection into another one
+rag-agent mirror NAME       write two collections together, so they do not drift apart
 rag-agent ask QUESTION       answer a question with the documents
 rag-agent talk               ask a question after a question: the talk is remembered
 rag-agent models             the models of the roles
@@ -37,7 +38,7 @@ from rag_agent import (
 )
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER
-from rag_agent.collection import embedding_model, entry_of_embedding
+from rag_agent.collection import embedding_model, entry_of_embedding, mirror_of
 from rag_agent.evalrun import run as run_golden
 from rag_agent.models import MissingModelError, ModelFailure, Models, ModelTimeout
 from rag_agent.retrieve import TOP_K, TOP_N, Retriever
@@ -125,6 +126,11 @@ def _parser() -> argparse.ArgumentParser:
     sync.add_argument("--from", dest="old", required=True, help="the collection the documents come from")
     sync.add_argument("--db", default="", help=words.text("the_file_of_the_index"))
     sync.add_argument("--collection", default="", help=words.text("collection"))
+
+    mirror = sub.add_parser("mirror", help=words.text("mirror"))
+    mirror.add_argument("name", nargs="?", default="", help=words.text("the_mirror_of_the_collection"))
+    mirror.add_argument("--db", default="", help=words.text("the_file_of_the_index"))
+    mirror.add_argument("--collection", default="", help=words.text("collection"))
 
     move = sub.add_parser("migrate", help=words.text("migrate"))
     move.add_argument("--from", dest="old", required=True, help="the index of the old shape")
@@ -303,6 +309,12 @@ def _ingest(args: Any, language: str) -> int:
     other = str(getattr(args, "also", "") or "").strip()
     if other:
         targets.append((other, _models_of_collection(args.db, other, args.embedding)))
+    """The mirror of the collection gets the documents too: the two are
+    written together, so the documents that come later do not leave one of
+    them behind."""
+    mirror = mirror_of(args.db, primary)
+    if mirror and mirror != primary and all(mirror != name for name, _ in targets):
+        targets.append((mirror, _models_of_collection(args.db, mirror, args.embedding)))
     """The documents are read once: every collection embeds them in its own space."""
     documents = index.read_documents(files, models.vision_model(), owners, progress=_progress(language))
     cutter = index.Cutter()
@@ -481,6 +493,42 @@ def _sync(args: Any, language: str) -> int:
         print(words.text("cannot_read", language).format(what=f"{unread}: {reason}"))
     if documents.failures and not documents.items:
         return 4
+    return 0
+
+
+def _mirror(args: Any, language: str) -> int:
+    """The collection and another one are mirrors of each other.
+
+    A mirror is another collection that gets the same documents: the two are
+    written together, and each of them keeps the model of its own. The
+    documents that come later go into both, and a document that changes goes
+    into both — so the two collections do not drift apart, and the `sync`
+    that brings them together is not needed any more.
+
+    A mirror without a name is taken away: the two are written apart from
+    now on, and the `sync` is the way to bring them together again.
+    """
+    name = _collection(args)
+    other = str(getattr(args, "name", "") or "").strip()
+    store = _store(args.db, name)
+    if not other:
+        """The mirror is taken away."""
+        had = store.mirror_of()
+        store.clear_mirror()
+        store.close()
+        if had:
+            print(words.text("the_mirror_is_gone", language).format(name=name, other=had))
+        else:
+            print(words.text("there_is_no_mirror", language).format(name=name))
+        return 0
+    if other == name:
+        """A collection is not its own mirror."""
+        store.close()
+        print(words.text("the_same_collection", language))
+        return 1
+    store.set_mirror(other)
+    store.close()
+    print(words.text("the_mirror_is_set", language).format(name=name, other=other))
     return 0
 
 
@@ -666,7 +714,8 @@ def _collections(args: Any, language: str) -> int:
 
     A collection is bound to the model that made its vectors: two models are
     two collections, and the listing says which is which. The one the user
-    pinned is the one in use.
+    pinned is the one in use. The mirror of a collection is said too: the
+    collections that are written together are written together forever.
     """
     store = _store(args.db)
     rows = store.collections()
@@ -680,10 +729,13 @@ def _collections(args: Any, language: str) -> int:
         return 0
     for row in rows:
         mark = "*" if row["name"] == current else " "
-        print(
+        line = (
             f" {mark} {row['name']:<20} {row['embedding_model'] or '-':<28} {row['chunker'] or '-':<22}"
             f" {row['documents']:>5} docs  {row['chunks']:>6} pieces  {row['dims']:>5} dims"
         )
+        if row["mirror"]:
+            line += f"  {words.text('mirror_of', language).format(name=row['mirror'])}"
+        print(line)
     return 0
 
 
@@ -1305,6 +1357,8 @@ def main(argv: list[str] | None = None) -> int:
         return _ingest(args, language)
     if args.command == "sync":
         return _sync(args, language)
+    if args.command == "mirror":
+        return _mirror(args, language)
     if args.command == "ask":
         return _ask(args, language)
     if args.command == "talk":
