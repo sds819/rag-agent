@@ -9,6 +9,7 @@ the money of such a call is unknown, not zero.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -47,6 +48,25 @@ class Ranked:
 
     index: int
     score: float
+
+
+class Stream:
+    """The answer of a model as it arrives, and what it cost.
+
+    The pieces come one by one, and the reader takes them as they come. The
+    cost is known when the last piece has come: before that it is unknown,
+    and it is said so.
+    """
+
+    def __init__(self, pieces: Iterator[str]) -> None:
+        self.pieces = pieces
+        """The pieces of the answer, one at a time."""
+        self.usage: Usage | None = None
+        """What the call cost. None until the last piece has come."""
+
+    def __iter__(self) -> Iterator[str]:
+        """The pieces of the answer, one at a time."""
+        return iter(self.pieces)
 
 
 @runtime_checkable

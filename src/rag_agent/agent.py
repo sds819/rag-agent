@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any
@@ -47,6 +47,98 @@ The claim is not the sentence: a model writes the name of the piece after
 the full stop, and a sentence that is cut at the full stop would leave the
 name on its own — a name without the claim it belongs to.
 """
+
+
+def _whole_of(text: str) -> tuple[str, str]:
+    """The words of the text that are whole, and the name that is not.
+
+    A name is written in brackets, and a piece of the model may end in the
+    middle of one. So the last bracket that is not closed is held back, and
+    the words before it are whole.
+    """
+    open_at = text.rfind("[")
+    if open_at < 0 or "]" in text[open_at:]:
+        return text, ""
+    return text[:open_at], text[open_at:]
+
+
+class _Voice:
+    """The words of the model, as they come, and the ones that stand behind.
+
+    Two things are done to the words as they come: the title of a piece is
+    turned back into the name of the piece, and — when the answer is checked
+    — a claim that names nothing in the library is not said at all.
+
+    The words are held back until they are whole. A name is written in
+    brackets, and a piece of the model may end in the middle of one; and a
+    claim is the words before a name and the name itself, so the words of a
+    claim are only known to stand behind when the name has come.
+    """
+
+    def __init__(self, aliases: Mapping[str, str], valid: set[str] | None = None) -> None:
+        self.aliases = aliases
+        """The title of a piece, and the name of the piece behind it."""
+        self.valid = valid
+        """The names that stand behind a claim. None when nothing is checked."""
+        self.raw = ""
+        """The words of the model that are not whole yet."""
+        self.pending = ""
+        """The words that are whole, but not said yet."""
+        self.text = ""
+        """The whole of the answer, the words that were said and the words that were not."""
+        self.spoken = False
+        """True when a claim has been said: the next one comes after a space."""
+
+    def feed(self, piece: str) -> str:
+        """The words of a piece that may be said now."""
+        self.raw += str(piece or "")
+        whole, hold = _whole_of(self.raw)
+        self.raw = hold
+        text = cite.normalize(whole, self.aliases)
+        self.text += text
+        if self.valid is None:
+            return text
+        self.pending += text
+        return self._claims()
+
+    def flush(self) -> str:
+        """The words that are left when the model stops."""
+        if self.raw:
+            text = cite.normalize(self.raw, self.aliases)
+            self.raw = ""
+            self.text += text
+            if self.valid is None:
+                said, self.pending = self.pending, ""
+                return said
+            self.pending += text
+        if self.valid is None:
+            said, self.pending = self.pending, ""
+            return said
+        return self._claims(final=True)
+
+    def _claims(self, final: bool = False) -> str:
+        """The claims that stand behind, said one after the other."""
+        said = ""
+        while True:
+            found = CLAIM.search(self.pending)
+            if found is None:
+                break
+            claim = self.pending[: found.end()].strip()
+            self.pending = self.pending[found.end() :]
+            names = cite.parse(found.group(0))
+            if names and all(name in (self.valid or set()) for name in names):
+                said += self._say(claim)
+        if final:
+            """The words after the last name stand behind nothing: they are not said."""
+            self.pending = ""
+        return said
+
+    def _say(self, claim: str) -> str:
+        """A claim, said after the one before it."""
+        if self.spoken:
+            return " " + claim
+        self.spoken = True
+        return claim
 
 
 @dataclass
@@ -308,7 +400,13 @@ class RagAgent:
         self._prefix = SYSTEM
         return hit
 
-    def ask(self, question: str, route: str = "", before: str = "") -> Answer:
+    def ask(
+        self,
+        question: str,
+        route: str = "",
+        before: str = "",
+        on_text: Callable[[str], None] | None = None,
+    ) -> Answer:
         """The answer of the question, with the pieces it was made of.
 
         The question is put on a road before any money is spent: a simple
@@ -324,6 +422,12 @@ class RagAgent:
         The talk that came before comes too: its state stands before the
         pieces, its turns stand after them, and it takes its room of the
         window of the model — the room of the pieces is smaller for it.
+
+        The answer may be told as it is written: `on_text` is called with
+        the words of the answer as the model writes them, and the reader of
+        the page does not wait for the whole of it. What is told is what
+        stands behind the library: a claim that names nothing is not said,
+        and the answer that is written down is the one that was told.
 
         The run is measured and written down: how long each stage took, what
         it cost, and what the answer was made of.
@@ -354,9 +458,9 @@ class RagAgent:
         if road.name == routing.ABSTAIN:
             answer = self._nothing(asked, road)
         elif road.name == routing.LOOP:
-            answer = self._walk(asked, road)
+            answer = self._walk(asked, road, on_text)
         else:
-            answer = self._once(asked, road)
+            answer = self._once(asked, road, on_text)
         answer.question = question
         """The answer is about the question that was asked, not about the talk before it."""
         answer.trace = trace
@@ -479,7 +583,7 @@ class RagAgent:
         except Exception:  # noqa: BLE001 - a history that cannot be written is not a reason to fail
             observe.log("run.unwritten", trace=answer.trace)
 
-    def _once(self, question: str, road: routing.Route) -> Answer:
+    def _once(self, question: str, road: routing.Route, on_text: Callable[[str], None] | None = None) -> Answer:
         """The answer of a question that one search answers."""
         passages = self.retriever.retrieve(question)
         if not passages:
@@ -489,14 +593,19 @@ class RagAgent:
         built.manifest.cache["prefix_hit"] = self._prefix_hit()
         built.manifest.history = self._history()
         pieces = [replace(piece.passage, text=piece.text) for piece in built.pieces]
-        text, usage = self._talk(question, pieces)
+        text, usage = self._talk(question, pieces, on_text)
         text, cut = refusal.refusal_only(text, _marked(pieces))
         """A refusal that goes on to quote another piece answers with the wrong piece."""
         return self._answer(
             question, road, pieces, built.manifest, text, usage, None, ["refusal_cleaned"] if cut else []
         )
 
-    def _walk(self, question: str, road: routing.Route) -> Answer:
+    def _walk(
+        self,
+        question: str,
+        road: routing.Route,
+        on_text: Callable[[str], None] | None = None,
+    ) -> Answer:
         """The answer of a question that needs more than one hop.
 
         The loop takes the tools, and then the answer is written once and
@@ -513,7 +622,7 @@ class RagAgent:
         built.manifest.cache["prefix_hit"] = self._prefix_hit()
         built.manifest.history = self._history()
         pieces = [replace(piece.passage, text=piece.text) for piece in built.pieces]
-        text, usage = self._talk(question, pieces)
+        text, usage = self._talk(question, pieces, on_text, checked=True)
         citations = cite.check(text, retrieved={p.identifier for p in pieces}, known=self._known())
         kept, dropped = _self_check(text, citations)
         notes: list[str] = []
@@ -531,8 +640,23 @@ class RagAgent:
             return answer
         return self._answer(question, road, pieces, built.manifest, kept, usage, found.steps, notes)
 
-    def _talk(self, question: str, pieces: list[Passage]) -> tuple[str, Usage]:
-        """The answer of the model, and what it cost."""
+    def _talk(
+        self,
+        question: str,
+        pieces: list[Passage],
+        on_text: Callable[[str], None] | None = None,
+        checked: bool = False,
+    ) -> tuple[str, Usage]:
+        """The answer of the model, and what it cost.
+
+        The answer may be told as it is written: `on_text` is called with the
+        words of the answer as the model writes them. A model that cannot
+        write in pieces gives its answer at once, and the reader waits.
+
+        When the answer is checked, the words that are told are the words
+        that stand behind the library: a claim that names nothing is not
+        said, and the answer that is written down is the one that was told.
+        """
         messages = [
             {"role": "system", "content": SYSTEM},
             {
@@ -540,9 +664,51 @@ class RagAgent:
                 "content": prompt(question, pieces, self.memory.state_text(), self.memory.turns_text()),
             },
         ]
-        text, usage = self.chatter.complete(messages)
-        """A title in a bracket is turned back into the name of the piece."""
-        return cite.normalize(str(text or ""), _aliases(pieces)), usage
+        aliases = _aliases(pieces)
+        if on_text is None:
+            text, usage = self.chatter.complete(messages)
+            """A title in a bracket is turned back into the name of the piece."""
+            return cite.normalize(str(text or ""), aliases), usage
+        return self._say(messages, pieces, aliases, on_text, checked)
+
+    def _say(
+        self,
+        messages: list[dict[str, Any]],
+        pieces: list[Passage],
+        aliases: Mapping[str, str],
+        on_text: Callable[[str], None],
+        checked: bool,
+    ) -> tuple[str, Usage]:
+        """The answer of the model, told as it is written.
+
+        The cost of the call is known when the last piece has come, and the
+        answer that is written down is the answer that was told.
+        """
+        stream = getattr(self.chatter, "stream", None)
+        if not callable(stream):
+            """The model cannot write its answer in pieces: it writes it at once."""
+            text, usage = self.chatter.complete(messages)
+            on_text(str(text or ""))
+            return cite.normalize(str(text or ""), aliases), usage
+        valid: set[str] | None = None
+        if checked:
+            """The names that stand behind a claim: the ones the index holds."""
+            known = self._known()
+            valid = known if known is not None else {piece.identifier for piece in pieces}
+        voice = _Voice(aliases, valid)
+        answering = stream(messages)
+        for piece in answering:
+            words = voice.feed(piece)
+            if words:
+                on_text(words)
+        words = voice.flush()
+        if words:
+            on_text(words)
+        usage = getattr(answering, "usage", None)
+        if usage is None:
+            """The cost of a stream that was not read to the end is unknown."""
+            usage = Usage(cost=None, priced=False)
+        return voice.text, usage
 
     def _history(self) -> dict[str, Any]:
         """The talk that came before, as the manifest says it.

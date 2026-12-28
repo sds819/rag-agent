@@ -26,7 +26,7 @@ import threading
 import urllib.error
 import urllib.request
 from collections.abc import Callable
-from contextlib import closing, suppress
+from contextlib import closing, nullcontext, suppress
 from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -490,8 +490,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         question = form.get("question", [""])[0].strip()
         before = form.get("before", [""])[0].strip()
-        turn, cost = self._answer(question, before)
-        self._send(self._render(question=question, turn=turn, cost=cost, before=before))
+        self._answer_on_the_page(question, before)
 
     # -- the models of the page ------------------------------------------------
 
@@ -660,36 +659,124 @@ class Handler(BaseHTTPRequestHandler):
             if slots is not None:
                 slots.release()
 
+    def _answer_on_the_page(self, question: str, before: str = "") -> None:
+        """The answer of the question, written while the model writes it.
+
+        The page is written in pieces: the head of it at once, the words of
+        the answer as the model writes them, and the cost of it at the end.
+        The reader watches the answer come, and does not wait for the whole
+        of it — which is the whole point of the page being written in pieces.
+        """
+        if not question:
+            self._send(self._render(question=question, before=before))
+            return
+        slots = getattr(self.server, "slots", None)
+        if slots is not None and not slots.acquire(blocking=False):
+            """The page is already answering as many questions as it may."""
+            self._send(self._render(question=question, turn=self._empty(words.text("too_busy", self.language))))
+            return
+        try:
+            self._stream_the_answer(question, before)
+        finally:
+            if slots is not None:
+                slots.release()
+
+    def _stream_the_answer(self, question: str, before: str) -> None:
+        """The page of the answer, written while the answer is made.
+
+        The head of the page goes out first, and the browser paints it at
+        once. The words of the answer follow as the model writes them, and
+        the marks of the turn — the names behind the answer and the
+        documents it needed — come last, when the answer is whole.
+        """
+        with closing(Store(self.db or config.index_path(), self.collection)) as store:
+            agent, before, problem = self._prepare(store, before)
+            if agent is None:
+                """The question cannot be asked: the page says why, and waits."""
+                self._send(self._render(question=question, turn=problem, before=before))
+                return
+            view = self._view(question=question, before=before, store=store)
+            """The page without the answer: the answer is written into it."""
+            known = store.identifiers()
+            """The names of the pieces of the index: a name among them is a link."""
+            self._send_the_head_of_a_page()
+            self._say(page.head(view))
+            self._say(page.turn_open(question))
+            try:
+                answer = agent.ask(question, before=before, on_text=self._teller(known))
+            except ModelTimeout:
+                """The model did not answer in time: the page says so, and does not wait."""
+                self._write_talk(store, agent)
+                self._say(page.turn_close(self._empty(words.text("model_timeout", self.language))))
+                self._say(page.tail(view))
+                return
+            except ModelFailure as error:
+                """The model did not answer at all: the page says so in words."""
+                self._write_talk(store, agent)
+                self._say(
+                    page.turn_close(self._empty(words.text("model_failed", self.language).format(what=str(error))))
+                )
+                self._say(page.tail(view))
+                return
+            self._write_talk(store, agent)
+            self._name_the_run(store, answer)
+            marks, _ = self._marks(answer)
+            self._say(page.turn_close(marks, self._documents(self._selected(answer))))
+            view.cost = self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
+            self._say(page.tail(view))
+
+    def _teller(self, known: set[str]) -> Callable[[str], None]:
+        """The words of the answer, said to the page as they come.
+
+        A name of a piece of the index is a link while the answer is written:
+        the reader who doubts the answer follows the name as it is written.
+        """
+
+        def said(words: str) -> None:
+            self._say(page.cited(words, known))
+
+        return said
+
+    def _prepare(self, store: Store, before: str) -> tuple[Any | None, str, str]:
+        """The agent that answers the question, and the question before it.
+
+        The third thing that comes back is the problem: when there is one,
+        the page says it and the question is not asked at all.
+        """
+        if not store.count():
+            return None, before, self._empty(words.text("index_empty", self.language))
+        model = embedding_model(self.db, self.collection)
+        if model and not entry_of_embedding(self.db, self.collection):
+            """The model of the collection is not in the registry: the question
+            would be asked in a space the vectors are not in."""
+            return (
+                None,
+                before,
+                self._empty(words.text("no_such_embedding", self.language).format(name=self.collection, model=model)),
+            )
+        models = models_of(self.db, self.collection)
+        try:
+            embedder = models.embedder()
+        except MissingModelError:
+            return None, before, self._empty(words.text("no_model", self.language).format(role="embedding"))
+        retriever = Retriever(store, embedder, models.reranker(), **self._tuning())
+        talk = memory.from_json(store.talk(self.session()))
+        """The talk of the session: the turns that came before, and the state they left."""
+        try:
+            agent = RagAgent(retriever, models.chatter(), talk=talk, compressor=models.compressor())
+        except MissingModelError:
+            """The model of the compression is pinned and it is not there."""
+            return None, before, self._empty(words.text("no_model", self.language).format(role="compress"))
+        before = before or (talk.turns[-1].question if talk.turns else "")
+        """The question before is the last turn of the talk: the page asks after itself."""
+        return agent, before, ""
+
     def _answer_now(self, question: str, before: str) -> tuple[str, str]:
         """The answer of the question, with the index opened for the asking."""
         with closing(Store(self.db or config.index_path(), self.collection)) as store:
-            if not store.count():
-                return self._empty(words.text("index_empty", self.language)), ""
-            model = embedding_model(self.db, self.collection)
-            if model and not entry_of_embedding(self.db, self.collection):
-                """The model of the collection is not in the registry: the question
-                would be asked in a space the vectors are not in."""
-                return (
-                    self._empty(
-                        words.text("no_such_embedding", self.language).format(name=self.collection, model=model)
-                    ),
-                    "",
-                )
-            models = models_of(self.db, self.collection)
-            try:
-                embedder = models.embedder()
-            except MissingModelError:
-                return self._empty(words.text("no_model", self.language).format(role="embedding")), ""
-            retriever = Retriever(store, embedder, models.reranker(), **self._tuning())
-            talk = memory.from_json(store.talk(self.session()))
-            """The talk of the session: the turns that came before, and the state they left."""
-            try:
-                agent = RagAgent(retriever, models.chatter(), talk=talk, compressor=models.compressor())
-            except MissingModelError:
-                """The model of the compression is pinned and it is not there."""
-                return self._empty(words.text("no_model", self.language).format(role="compress")), ""
-            before = before or (talk.turns[-1].question if talk.turns else "")
-            """The question before is the last turn of the talk: the page asks after itself."""
+            agent, before, problem = self._prepare(store, before)
+            if agent is None:
+                return problem, ""
             try:
                 answer = agent.ask(question, before=before)
             except ModelTimeout:
@@ -739,10 +826,27 @@ class Handler(BaseHTTPRequestHandler):
         The names that are pieces of the index are links: the reader who
         doubts the answer follows the name and sees the words behind it.
         """
+        marks, names = self._marks(answer)
+        selected = self._selected(answer)
+        turn = page.turn(
+            answer.question,
+            answer.text,
+            marks,
+            self._documents(selected),
+            names,
+            anchor="latest",
+        )
+        return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
+
+    def _marks(self, answer: Any) -> tuple[str, list[str]]:
+        """The marks of a turn: the words once, and the names behind them.
+
+        The names of the answer are many and the words about them are one:
+        the words stand once, and the names follow them.
+        """
         marks = []
         if not answer.passages:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
-        """The names of the answer are many and the words about them are one."""
         said, names = self._marks_of([(item.id, item.valid) for item in answer.citations])
         marks.append(said)
         if answer.abstained:
@@ -750,16 +854,7 @@ class Handler(BaseHTTPRequestHandler):
         for note in answer.degraded:
             marks.append(page.chip(page.escape(words.text(note, self.language))))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {answer.route}")))
-        selected = self._selected(answer)
-        turn = page.turn(
-            answer.question,
-            answer.text,
-            "".join(marks),
-            self._documents(selected),
-            names,
-            anchor="latest",
-        )
-        return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
+        return "".join(marks), names
 
     # -- the pieces of a turn --------------------------------------------------
 
@@ -1512,22 +1607,40 @@ class Handler(BaseHTTPRequestHandler):
         run: str = "",
     ) -> str:
         """The page: the rail of the state on the left, the talk on the right."""
+        return page.render(self._view(question=question, turn=turn, cost=cost, notice=notice, before=before, run=run))
+
+    def _view(
+        self,
+        question: str = "",
+        turn: str = "",
+        cost: str = "",
+        notice: str = "",
+        before: str = "",
+        run: str = "",
+        store: Store | None = None,
+    ) -> page.View:
+        """What the page shows: the rail of the state, and the talk.
+
+        The page may be built while the index is open — the answer of a
+        question is written into the page that is already there.
+        """
         language = self.language
         answer = ""
         conversation = ""
         state = ""
         series = self._wanted_series()
+        opened = store if store is not None else Store(self.db or config.index_path(), self.collection)
         try:
-            with closing(Store(self.db or config.index_path(), self.collection)) as store:
-                collections = store.collections()
-                history = store.series(HISTORY)
-                chosen = store.run_of(run) if run else None
-                talk = memory.from_json(store.talk(self.session()))
+            with closing(opened) if store is None else nullcontext(opened) as held:
+                collections = held.collections()
+                history = held.series(HISTORY)
+                chosen = held.run_of(run) if run else None
+                talk = memory.from_json(held.talk(self.session()))
                 before = before or (talk.turns[-1].question if talk.turns else "")
                 """The question before is the last turn of the talk: the page asks after itself."""
                 if series:
                     """A conversation of the history is shown again, in the talk of the page."""
-                    conversation, answer, last, bill = self._series_of(series, store)
+                    conversation, answer, last, bill = self._series_of(series, held)
                     before = last or before
                     cost = bill
                 elif chosen is not None:
@@ -1538,14 +1651,14 @@ class Handler(BaseHTTPRequestHandler):
                     """The name of the turn is not in the history: the page says so."""
                     answer = self._empty(words.text("no_such_turn", language))
                 else:
-                    conversation, answer = self._conversation(talk, turn, question, store)
-                    cost = cost or self._cost_of(talk, store)
+                    conversation, answer = self._conversation(talk, turn, question, held, keep_newest=store is None)
+                    cost = cost or self._cost_of(talk, held)
                 state = self._state(talk)
         except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
             """The page is still a page: it says that there is nothing in it."""
             collections, history, chosen = [], [], None
         catalogue = self._catalogue()
-        view = page.View(
+        return page.View(
             token=self.token,
             question=question,
             before=before,
@@ -1569,9 +1682,15 @@ class Handler(BaseHTTPRequestHandler):
                 "the_documents_page": words.text("the_documents_page", language),
             },
         )
-        return page.render(view)
 
-    def _conversation(self, talk: memory.Memory, turn: str, question: str, store: Store) -> tuple[str, str]:
+    def _conversation(
+        self,
+        talk: memory.Memory,
+        turn: str,
+        question: str,
+        store: Store,
+        keep_newest: bool = True,
+    ) -> tuple[str, str]:
         """The talk of the session: the older turns, and the newest one.
 
         The talk reads downwards: the oldest turn at the top, the newest turn
@@ -1585,12 +1704,17 @@ class Handler(BaseHTTPRequestHandler):
         again, the pieces of the last turn are read back from the account of
         the answers, and the turn knows the name of its run. A turn that was
         not given at all — the model did not answer — stands alone.
+
+        The newest turn is left out when the answer is still being written:
+        the answer that is coming is the newest turn of the talk, and the
+        turns that came before it are the ones that scroll.
         """
-        cards = [page.turn(one.question, one.answer, names=self._names_of(one, store)) for one in talk.turns[:-1]]
+        older = talk.turns[:-1] if keep_newest else talk.turns
+        cards = [page.turn(one.question, one.answer, names=self._names_of(one, store)) for one in older]
         newest = ""
         if turn:
             newest = turn
-        elif talk.turns:
+        elif talk.turns and keep_newest:
             last = talk.turns[-1]
             newest = page.turn(last.question, last.answer, names=self._names_of(last, store), anchor="latest")
             if last.trace:

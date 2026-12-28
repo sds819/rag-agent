@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import html
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
@@ -142,6 +142,19 @@ body {
    that order, so that the page reads like the talk it shows. */
 .scroll { display: flex; flex-direction: column; gap: 1.05rem; }
 .scroll > * { flex: 0 0 auto; }
+/* The newest turn stands outside the scroll: it is the turn that is being
+   written, and the reader watches the words of it come. It is above the
+   question box, and it does not scroll away. An answer that is too long for
+   the room it has scrolls inside itself. */
+.latest {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: .6rem;
+}
+.latest > * { flex: 0 0 auto; }
 @media (max-width: 68rem) {
   .layout {
     display: flex;
@@ -527,7 +540,6 @@ TEMPLATE = Template(
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<meta http-equiv="refresh" content="0;url=#latest">
 <title>rag-agent</title>
 <style>$style</style>
 </head>
@@ -567,6 +579,9 @@ $roles
     <div class="col center">
       <div class="scroll">
         $conversation
+      </div>
+
+      <div class="latest">
         $answer
         $cost
       </div>
@@ -588,6 +603,14 @@ $roles
 </html>
 """
 )
+
+_HEAD, _TAIL = TEMPLATE.template.split("$answer")
+"""The page in two: the part before the answer, and the part after it.
+
+The answer of the model comes in pieces, and the page is written while it
+comes. The page is therefore cut in two: the head of it goes out first, and
+the answer is written between the two halves.
+"""
 
 
 def escape(text: str) -> str:
@@ -620,7 +643,7 @@ def document_link(source: str, label: str = "") -> str:
     )
 
 
-def cited(text: str, names: Sequence[str] = ()) -> str:
+def cited(text: str, names: Collection[str] = ()) -> str:
     """The words of an answer, with the names that are pieces turned into links.
 
     The text is escaped first and the names are turned into links after: the
@@ -670,33 +693,53 @@ class View:
     """The words of the page, in the language of the page."""
 
 
+def _fields(view: View, answer: str = "", cost: str = "") -> dict[str, str]:
+    """The words of the page, filled in: every hole of the template."""
+    words = view.placeholders
+    return {
+        "style": STYLE,
+        "lang": escape(view.language),
+        "token": escape(view.token),
+        "question": escape(view.question),
+        "before": escape(view.before),
+        "placeholder": escape(words.get("question", "ask a question")),
+        "ask": escape(words.get("ask", "ask")),
+        "save": escape(words.get("save", "save")),
+        "the_models": escape(words.get("the_models_of_the_page", "the models of the page")),
+        "the_history": escape(words.get("the_history", "the history of the answers")),
+        "documents": escape(words.get("documents", "documents")),
+        "the_documents_page": escape(words.get("the_documents_page", "the documents")),
+        "collection": view.collection,
+        "session": view.session,
+        "cost": f'<div class="cost">{cost}</div>' if cost else "",
+        "state": view.state,
+        "answer": answer,
+        "conversation": view.conversation,
+        "history": view.history,
+        "roles": view.roles,
+        "models_note": view.models_note,
+        "notice": view.notice,
+    }
+
+
 def render(view: View) -> str:
     """The page: the glass, the rail of the state, and the talk."""
-    words = view.placeholders
-    return TEMPLATE.substitute(
-        style=STYLE,
-        lang=escape(view.language),
-        token=escape(view.token),
-        question=escape(view.question),
-        before=escape(view.before),
-        placeholder=escape(words.get("question", "ask a question")),
-        ask=escape(words.get("ask", "ask")),
-        save=escape(words.get("save", "save")),
-        the_models=escape(words.get("the_models_of_the_page", "the models of the page")),
-        the_history=escape(words.get("the_history", "the history of the answers")),
-        documents=escape(words.get("documents", "documents")),
-        the_documents_page=escape(words.get("the_documents_page", "the documents")),
-        collection=view.collection,
-        session=view.session,
-        cost=f'<div class="cost">{view.cost}</div>' if view.cost else "",
-        state=view.state,
-        answer=view.answer,
-        conversation=view.conversation,
-        history=view.history,
-        roles=view.roles,
-        models_note=view.models_note,
-        notice=view.notice,
-    )
+    return TEMPLATE.substitute(**_fields(view, view.answer, view.cost))
+
+
+def head(view: View) -> str:
+    """The page without the answer of it.
+
+    The answer of the model comes in pieces, and the page is written while it
+    comes: the head of the page goes out first and the browser paints it at
+    once, and the answer is written into the place it left open.
+    """
+    return Template(_HEAD).substitute(**_fields(view))
+
+
+def tail(view: View) -> str:
+    """The end of the page: what the answer cost, and the rest of the page."""
+    return Template(_TAIL).substitute(**_fields(view, cost=view.cost))
 
 
 def option(value: str, label: str, chosen: bool = False) -> str:
@@ -822,6 +865,36 @@ def documents_of(
     return f'<div class="documents">{said}<ul class="documents-list">{lines}</ul>{tail}</div>'
 
 
+def turn_open(question: str, anchor: str = "") -> str:
+    """The beginning of a turn of the talk: the question on the left.
+
+    A turn is written in two parts, because the answer of the model comes in
+    pieces and the page is written while it comes: the beginning of the turn
+    goes out first, and the answer is written into it as it arrives. The end
+    of the turn — the marks of it and the documents it needed — follows when
+    the answer is whole.
+    """
+    mark = f' id="{escape(anchor)}"' if anchor else ""
+    line = f'<section class="glass card"><div class="turn"{mark}>'
+    if question:
+        line += f'<div class="said"><div class="q">{escape(question)}</div></div>'
+    return line + '<div class="told"><div class="answer">'
+
+
+def turn_close(notes: str = "", documents: str = "") -> str:
+    """The end of a turn of the talk: the marks of it and its documents.
+
+    The words of the answer stand before this, in the place the beginning of
+    the turn left open.
+    """
+    told = ""
+    if notes:
+        told += f'<div class="notes">{notes}</div>'
+    if documents:
+        told += documents
+    return f"</div>{told}</div></div></section>"
+
+
 def turn(
     question: str,
     answer: str,
@@ -839,20 +912,12 @@ def turn(
     The documents of the turn stand at its end: the answer needed them, and
     they belong to it and not to the page.
     """
-    mark = f' id="{escape(anchor)}"' if anchor else ""
-    line = f'<div class="turn"{mark}>'
-    if question:
-        line += f'<div class="said"><div class="q">{escape(question)}</div></div>'
-    told = ""
-    if answer:
-        told += f'<div class="answer">{cited(answer, names)}</div>'
-    if notes:
-        told += f'<div class="notes">{notes}</div>'
-    if documents:
-        told += documents
-    if told:
-        line += f'<div class="told">{told}</div>'
-    return card(line + "</div>")
+    if not (answer or notes or documents):
+        """A turn with nothing in it says nothing: there is no bubble to show."""
+        mark = f' id="{escape(anchor)}"' if anchor else ""
+        said = f'<div class="said"><div class="q">{escape(question)}</div></div>' if question else ""
+        return card(f'<div class="turn"{mark}>{said}</div>')
+    return turn_open(question, anchor) + cited(answer, names) + turn_close(notes, documents)
 
 
 # ---- the page of the documents ----

@@ -184,12 +184,13 @@ def test_the_documents_are_not_listed_once_for_the_whole_page(served):
     assert 'class="sources"' not in page
 
 
-def test_the_newest_turn_is_named_and_the_page_jumps_to_it(served):
-    """The newest turn is the one the page jumps to.
+def test_the_newest_turn_stands_against_the_question_box(served):
+    """The newest turn is the one the reader came for, and it stays.
 
     The page has no JavaScript: it cannot scroll itself down to the answer.
-    The newest turn is named, and the page says where it is, so the reader
-    comes to the answer that was just given.
+    The newest turn stands outside the scroll, against the question box, so
+    it is there without the reader moving anything — and so the words of it
+    are seen as they come.
     """
     server, address = served
     _index(server.db)
@@ -198,8 +199,11 @@ def test_the_newest_turn_is_named_and_the_page_jumps_to_it(served):
 
     page = _get(address, "/?session=work")
 
+    scroll = page.index('<div class="scroll">')
+    latest = page.index('<div class="latest">')
+    ask = page.index('class="glass card ask-card"')
+    assert scroll < latest < ask
     assert 'id="latest"' in page
-    assert '<meta http-equiv="refresh" content="0;url=#latest">' in page
     assert 'action="/#latest"' in page
 
 

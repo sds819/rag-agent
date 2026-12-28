@@ -73,10 +73,16 @@ class _Agent:
         self.retriever = retriever
         self.memory = talk if talk is not None else memory.Memory()
 
-    def ask(self, question: str, before: str = "") -> _Answer:
-        """The answer, and the turn of it goes into the memory."""
+    def ask(self, question: str, before: str = "", on_text=None) -> _Answer:
+        """The answer, and the turn of it goes into the memory.
+
+        The answer is told as it is written when the page wants it in
+        pieces: the fake writes the whole of it at once.
+        """
         answer = _Answer(question, f"the answer of {question} after {len(self.memory.turns)} turns")
         answer.trace = f"the-trace-{len(self.memory.turns) + 1}"
+        if on_text is not None:
+            on_text(answer.text)
         self.retriever.store.write_run(
             Run(
                 trace=answer.trace,
@@ -228,7 +234,12 @@ def test_two_browsers_have_two_talks(answered):
 
 
 def test_the_state_of_the_talk_is_shown_above_it(answered, monkeypatch):
-    """The state is data: one line per entry, and the kind of it is written out."""
+    """The state is data: one line per entry, and the kind of it is written out.
+
+    The page that is written while the answer comes shows the state of the
+    talk as it was when the question was asked: the state of the turn that is
+    being written is not known until the turn is whole.
+    """
     _, address = answered
 
     def _with_state(retriever, chatter, talk=None, compressor=None):
@@ -237,10 +248,14 @@ def test_the_state_of_the_talk_is_shown_above_it(answered, monkeypatch):
         return agent
 
     monkeypatch.setattr(web, "RagAgent", _with_state)
-    page, _ = _ask(address, "the-token", "a question")
+    page, given = _ask(address, "the-token", "a question")
 
-    assert "goal: know the schema" in page
-    assert "the state of the talk" in page
+    assert "goal: know the schema" not in page
+    """The state of the turn that is coming is not known yet."""
+    again, _ = _get(address, given)
+    assert "goal: know the schema" in again
+    assert "the state of the talk" in again
+    """The state is written down with the turn, and the page shows it after that."""
 
 
 def test_the_question_box_stands_at_the_bottom_of_the_talk(answered):

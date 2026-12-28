@@ -178,7 +178,7 @@ def test_the_page_asks_in_the_space_of_its_collection(tmp_path, monkeypatch):
             wanted.append(retriever.embedder)
             self.memory = talk
 
-        def ask(self, question, before=""):
+        def ask(self, question, before="", on_text=None):
             raise RuntimeError("the page stops here: the agent is a fake")
 
     monkeypatch.setattr(web, "embedding_model", lambda db, name: "openai/green")

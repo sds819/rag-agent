@@ -40,7 +40,7 @@ from models_access.prices import mode_of
 from models_access.provider import family_of, provider_of
 from models_access.settings import effective_for
 
-from rag_agent.protocols import Ranked, Usage
+from rag_agent.protocols import Ranked, Stream, Usage
 
 ROLES = ("embedding", "rerank", "chat", "vision")
 """The roles of the models. A model of the registry has one of them."""
@@ -370,12 +370,31 @@ class Model:
         usage = _usage(gateway.total_cost, int(gateway.total_tokens), priced, self.spec.model, elapsed)
         return str(text or ""), usage
 
-    def stream(self, messages: list[dict[str, Any]]) -> Iterator[str]:
-        """The answer as it arrives: the pieces of the text."""
+    def stream(self, messages: list[dict[str, Any]]) -> Stream:
+        """The answer as it arrives: the pieces of the text.
+
+        The cost of the call is known when the last piece has come, and it is
+        read from the stream then. A stream that was not read to the end has
+        no cost to say — the call may still be running.
+        """
         gateway = ModelGateway(self._backend)
-        for event in gateway.query_stream(list(messages)):
-            if event.type == "text" and event.content:
-                yield event.content
+        started = time.perf_counter()
+
+        def pieces() -> Iterator[str]:
+            for event in gateway.query_stream(list(messages)):
+                if event.type == "text" and event.content:
+                    yield event.content
+            elapsed = (time.perf_counter() - started) * 1000.0
+            stream.usage = _usage(
+                gateway.total_cost,
+                int(gateway.total_tokens),
+                bool(gateway.priced),
+                self.spec.model,
+                elapsed,
+            )
+
+        stream = Stream(pieces())
+        return stream
 
     def _call(self, function: Any, *args: Any, **kwargs: Any) -> Any:
         """The call of the layer, with a deadline the layer does not have.
