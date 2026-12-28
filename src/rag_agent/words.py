@@ -84,6 +84,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the model did not answer: {what}",
         "zh": "模型没有回答：{what}",
     },
+    "the_answer_failed": {
+        "en": "the answer failed: {what}",
+        "zh": "回答失败了：{what}",
+    },
     "degraded": {
         "en": "the answer is degraded: {what}",
         "zh": "回答已降级：{what}",

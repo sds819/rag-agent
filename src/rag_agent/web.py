@@ -645,20 +645,6 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- the question ----------------------------------------------------------
 
-    def _answer(self, question: str, before: str = "") -> tuple[str, str]:
-        """The turn of the question, with the pieces behind it and what it cost."""
-        if not question:
-            return "", ""
-        slots = getattr(self.server, "slots", None)
-        if slots is not None and not slots.acquire(blocking=False):
-            """The page is already answering as many questions as it may."""
-            return self._empty(words.text("too_busy", self.language)), ""
-        try:
-            return self._answer_now(question, before)
-        finally:
-            if slots is not None:
-                slots.release()
-
     def _answer_on_the_page(self, question: str, before: str = "") -> None:
         """The answer of the question, written while the model writes it.
 
@@ -701,7 +687,7 @@ class Handler(BaseHTTPRequestHandler):
             """The names of the pieces of the index: a name among them is a link."""
             self._send_the_head_of_a_page()
             self._say(page.head(view))
-            self._say(page.turn_open(question))
+            self._say(page.turn_open(question, anchor="latest"))
             try:
                 answer = agent.ask(question, before=before, on_text=self._teller(known))
             except ModelTimeout:
@@ -718,9 +704,24 @@ class Handler(BaseHTTPRequestHandler):
                 )
                 self._say(page.tail(view))
                 return
+            except Exception as error:  # noqa: BLE001 - the page must not fall over
+                """The page has already begun, so it has to end: the notice says
+                what happened, and the page is still a page."""
+                self._write_talk(store, agent)
+                self._say(
+                    page.turn_close(
+                        self._empty(
+                            words.text("the_answer_failed", self.language).format(
+                                what=str(error) or type(error).__name__,
+                            )
+                        )
+                    )
+                )
+                self._say(page.tail(view))
+                return
             self._write_talk(store, agent)
             self._name_the_run(store, answer)
-            marks, _ = self._marks(answer)
+            marks = self._marks(answer)
             self._say(page.turn_close(marks, self._documents(self._selected(answer))))
             view.cost = self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
             self._say(page.tail(view))
@@ -771,26 +772,6 @@ class Handler(BaseHTTPRequestHandler):
         """The question before is the last turn of the talk: the page asks after itself."""
         return agent, before, ""
 
-    def _answer_now(self, question: str, before: str) -> tuple[str, str]:
-        """The answer of the question, with the index opened for the asking."""
-        with closing(Store(self.db or config.index_path(), self.collection)) as store:
-            agent, before, problem = self._prepare(store, before)
-            if agent is None:
-                return problem, ""
-            try:
-                answer = agent.ask(question, before=before)
-            except ModelTimeout:
-                """The model did not answer in time: the page says so, and does not wait."""
-                self._write_talk(store, agent)
-                return self._empty(words.text("model_timeout", self.language)), ""
-            except ModelFailure as error:
-                """The model did not answer at all: the page says so in words."""
-                self._write_talk(store, agent)
-                return self._empty(words.text("model_failed", self.language).format(what=str(error))), ""
-            self._write_talk(store, agent)
-            self._name_the_run(store, answer)
-        return self._body(answer)
-
     def _name_the_run(self, store: Store, answer: Any) -> None:
         """The answer is put into the conversation it was asked in.
 
@@ -820,25 +801,7 @@ class Handler(BaseHTTPRequestHandler):
         """A card that says one thing and nothing else."""
         return page.card(f'<div class="empty">{_escape(text)}</div>')
 
-    def _body(self, answer: Any) -> tuple[str, str]:
-        """The turn of the answer: the question, the answer, and what is behind it.
-
-        The names that are pieces of the index are links: the reader who
-        doubts the answer follows the name and sees the words behind it.
-        """
-        marks, names = self._marks(answer)
-        selected = self._selected(answer)
-        turn = page.turn(
-            answer.question,
-            answer.text,
-            marks,
-            self._documents(selected),
-            names,
-            anchor="latest",
-        )
-        return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
-
-    def _marks(self, answer: Any) -> tuple[str, list[str]]:
+    def _marks(self, answer: Any) -> str:
         """The marks of a turn: the words once, and the names behind them.
 
         The names of the answer are many and the words about them are one:
@@ -847,14 +810,14 @@ class Handler(BaseHTTPRequestHandler):
         marks = []
         if not answer.passages:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
-        said, names = self._marks_of([(item.id, item.valid) for item in answer.citations])
+        said, _ = self._marks_of([(item.id, item.valid) for item in answer.citations])
         marks.append(said)
         if answer.abstained:
             marks.append(page.chip(page.escape(words.text("abstained", self.language))))
         for note in answer.degraded:
             marks.append(page.chip(page.escape(words.text(note, self.language))))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {answer.route}")))
-        return "".join(marks), names
+        return "".join(marks)
 
     # -- the pieces of a turn --------------------------------------------------
 

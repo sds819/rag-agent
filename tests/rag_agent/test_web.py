@@ -11,7 +11,6 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -120,14 +119,6 @@ def _index(path: str, model: str) -> None:
     store.close()
 
 
-def _answer(db: str, question: str) -> str:
-    """The page answers a question, without a server behind it."""
-    server = SimpleNamespace(db=db, language="en", token="the-token", collection="default")
-    handler = web.Handler.__new__(web.Handler)
-    handler.server = server
-    return handler._answer_now(question, "")[0]
-
-
 def test_the_page_refuses_a_collection_of_a_model_it_does_not_have(served, monkeypatch):
     """The vectors of a model the registry does not have cannot be searched."""
     server, address = served
@@ -141,10 +132,10 @@ def test_the_page_refuses_a_collection_of_a_model_it_does_not_have(served, monke
     assert "registry" in page
 
 
-def test_the_page_asks_in_the_space_of_its_collection(tmp_path, monkeypatch):
+def test_the_page_asks_in_the_space_of_its_collection(served, monkeypatch):
     """The question is embedded by the model that made the vectors."""
-    db = str(tmp_path / "index.db")
-    _index(db, "openai/green")
+    server, address = served
+    _index(server.db, "openai/green")
     asked: list[list[str]] = []
     wanted: list[str] = []
 
@@ -186,11 +177,12 @@ def test_the_page_asks_in_the_space_of_its_collection(tmp_path, monkeypatch):
     monkeypatch.setattr(web, "models_of", lambda db, name: _Models())
     monkeypatch.setattr(web, "RagAgent", _Agent)
 
-    with pytest.raises(RuntimeError):
-        _answer(db, "a question")
+    page = _post(address, "the-token", "a question")
 
     assert len(wanted) == 1
     assert isinstance(wanted[0], _Fake)
+    assert "the answer failed" in page
+    """The page has begun, so it ends: the notice says what happened."""
 
 
 def test_a_port_that_is_taken_is_said_in_a_sentence(taken_port, capsys):

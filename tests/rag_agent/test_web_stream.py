@@ -175,3 +175,29 @@ def test_the_newest_turn_stands_outside_the_scroll(answered):
     latest = page.index('<div class="latest">')
     answer = page.index("the piece says ")
     assert scroll < latest < answer
+
+
+def test_the_page_ends_even_when_the_answer_fails(answered, monkeypatch):
+    """The page has begun, so it has to end.
+
+    A failure that nobody thought of is not a reason to leave the reader
+    with half a page: the notice says what happened, and the page is whole.
+    """
+
+    class _Failing:
+        """An agent that falls over while it answers."""
+
+        def __init__(self, retriever, chatter, talk=None, compressor=None):
+            self.retriever = retriever
+            self.memory = talk
+
+        def ask(self, question: str, before: str = "", on_text=None) -> _Answer:
+            raise RuntimeError("the model fell over")
+
+    monkeypatch.setattr(web, "RagAgent", _Failing)
+    _, address = answered
+
+    page, _ = _ask(address, "the-token", "a question")
+
+    assert "the answer failed: the model fell over" in page
+    assert page.rstrip().endswith("</html>")
