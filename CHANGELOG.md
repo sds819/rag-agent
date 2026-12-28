@@ -3,6 +3,26 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.25.0 — the OCR program is found where the machine keeps it
+
+**0.25.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.25.0 came from.** The wheel and the sdist of 0.25.0 on PyPI were
+  built from the commit `dd83e51`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte. That tag was removed afterwards, so 0.25.0 has no tag of its own
+  either.
+
+A scanned book of 189 pages lost every word of it: the notice said the OCR
+program was not on the path of the machine, and the program **was** on the
+machine — in the `bin` of its environments, where the agent did not look. The
+program is now looked for in three places: the path the user pinned
+(`rag-agent config set ocr_program PATH`), the path of the process, and the
+`bin` of the environment the agent runs in and of the environment that one was
+made in. It is called by the path it was found at, and the notice now says
+where it looked.
+
 ## 0.24.0 — the documents of the collection, for the client
 
 **0.24.0 is published.** The version is numbered, the work is committed and
