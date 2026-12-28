@@ -963,6 +963,42 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the talk was not compressed: the model wrote no state",
         "zh": "这场对话没有被压缩：模型没有写下状态",
     },
+    "the_piece_of_the_citation": {
+        "en": "the piece behind the citation",
+        "zh": "引用出处的那一块",
+    },
+    "the_piece_before": {
+        "en": "the piece before it",
+        "zh": "它前面的一块",
+    },
+    "the_piece_after": {
+        "en": "the piece after it",
+        "zh": "它后面的一块",
+    },
+    "the_context_of_the_piece": {
+        "en": "the context of the piece",
+        "zh": "这一块的上下文",
+    },
+    "the_pieces_of_this_document": {
+        "en": "the pieces of this document",
+        "zh": "这份文档的块",
+    },
+    "the_original_file": {
+        "en": "the original file",
+        "zh": "原文文件",
+    },
+    "the_document_page": {
+        "en": "the page of the document",
+        "zh": "文档页",
+    },
+    "the_piece_is_not_there": {
+        "en": "there is no piece with this name",
+        "zh": "没有叫这个名字的块",
+    },
+    "the_file_is_gone": {
+        "en": "the file is not there any more",
+        "zh": "文件已经不在那里了",
+    },
 }
 
 

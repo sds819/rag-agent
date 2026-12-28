@@ -16,8 +16,10 @@ agent is one agent with one home, and two faces of it must not disagree.
 from __future__ import annotations
 
 import errno
+import mimetypes
 import re
 import secrets
+import shutil
 import signal
 import socket
 import threading
@@ -126,6 +128,25 @@ def _size_of(count: int) -> str:
     if count % (1 << 20) == 0:
         return f"{count >> 20} MB"
     return f"{count} bytes"
+
+
+def _disposition(name: str, kind: str) -> str:
+    """How the browser is told to show a file: in the page, or as a file.
+
+    A pdf and a text are shown by the browser itself; anything else is handed
+    over as a file, because the browser does not know what to do with it.
+    """
+    shown = (
+        kind.startswith("text/")
+        or kind.startswith("image/")
+        or kind
+        in (
+            "application/pdf",
+            "application/json",
+        )
+    )
+    how = "inline" if shown else "attachment"
+    return f"{how}; filename*=UTF-8''{quote(name, safe='')}"
 
 
 def _notices_of(read: Any, language: str) -> str:
@@ -267,6 +288,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode("utf-8"))
 
+    def _not_found(self, body: str) -> None:
+        """The thing that was asked for is not there: the browser is told.
+
+        The body says why in the words of the house: a piece that is not
+        there is not a failure of the page, it is an answer.
+        """
+        self.send_response(404)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body.encode("utf-8"))
+
     def _send_the_cookie(self) -> None:
         """The talk of the browser is given a name, when it has none."""
         if getattr(self, "_new_session", False):
@@ -343,11 +376,20 @@ class Handler(BaseHTTPRequestHandler):
         if not self._host_is_local():
             self._refuse()
             return
-        if self._path() == "/documents":
+        path = self._path()
+        if path == "/documents":
             """The page of the documents is written while the document is read:
             a document that was brought before is read again, and that takes
             a moment."""
             self._stream_the_documents(shown=self._wanted_document())
+            return
+        if path.startswith("/piece/"):
+            """The piece behind a citation: the words of it, and what is around it."""
+            self._show_piece(path[len("/piece/") :])
+            return
+        if path == "/source":
+            """The file of a document of the index, as the browser may show it."""
+            self._send_the_source()
             return
         self._send(self._render(run=self._wanted_run()))
 
@@ -369,6 +411,15 @@ class Handler(BaseHTTPRequestHandler):
         """The document that the page of the documents is asked to show."""
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("document", [""])[0]).strip()
+
+    def _wanted_piece(self) -> str:
+        """The piece that the page of the documents is asked to point at.
+
+        The reader came from a citation and wants to see the piece among the
+        pieces of the document: the name of it is in the address of the page.
+        """
+        query = parse_qs(urlsplit(self.path).query)
+        return str(query.get("piece", [""])[0]).strip()
 
     def _wanted_session(self) -> str:
         """The name of the session the page is asked for, when it is a name.
@@ -658,10 +709,15 @@ class Handler(BaseHTTPRequestHandler):
         return page.card(f'<div class="empty">{_escape(text)}</div>')
 
     def _body(self, answer: Any) -> tuple[str, str]:
-        """The turn of the answer: the question, the answer, and what is behind it."""
+        """The turn of the answer: the question, the answer, and what is behind it.
+
+        The names that are pieces of the index are links: the reader who
+        doubts the answer follows the name and sees the words behind it.
+        """
         marks = []
         if not answer.passages:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
+        names = []
         for citation in answer.citations:
             """Every name of the answer is shown with what is behind it."""
             mark = (
@@ -669,7 +725,11 @@ class Handler(BaseHTTPRequestHandler):
                 if citation.valid
                 else words.text("citation_bad", self.language)
             )
-            marks.append(page.chip(f"{page.escape(citation.id)} · {page.escape(mark)}", "id"))
+            if citation.valid:
+                names.append(citation.id)
+                marks.append(page.chip(f"{page.piece_link(citation.id)} · {page.escape(mark)}", "id"))
+            else:
+                marks.append(page.chip(f"{page.escape(citation.id)} · {page.escape(mark)}", "id"))
         for citation in answer.invalid_citations():
             marks.append(
                 page.chip(page.escape(words.text("citation_invalid", self.language).format(id=citation.id)), "bad")
@@ -679,7 +739,13 @@ class Handler(BaseHTTPRequestHandler):
         for note in answer.degraded:
             marks.append(page.chip(page.escape(words.text(note, self.language))))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {answer.route}")))
-        turn = page.turn(answer.question, answer.text, "".join(marks), self._pieces(self._selected(answer)))
+        turn = page.turn(
+            answer.question,
+            answer.text,
+            "".join(marks),
+            self._pieces(self._selected(answer)),
+            names,
+        )
         return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
 
     # -- the pieces of a turn --------------------------------------------------
@@ -764,16 +830,22 @@ class Handler(BaseHTTPRequestHandler):
         marks = []
         if not one.citations:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
+        names = []
         for citation in one.citations:
             mark = (
                 words.text("citation_ok", self.language)
                 if citation.get("valid")
                 else words.text("citation_bad", self.language)
             )
-            marks.append(page.chip(f"{page.escape(str(citation.get('id') or ''))} · {page.escape(mark)}", "id"))
+            name = str(citation.get("id") or "")
+            if citation.get("valid"):
+                names.append(name)
+                marks.append(page.chip(f"{page.piece_link(name)} · {page.escape(mark)}", "id"))
+            else:
+                marks.append(page.chip(f"{page.escape(name)} · {page.escape(mark)}", "id"))
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {one.route}")))
         selected = list(one.manifest.get("selected") or []) if isinstance(one.manifest, dict) else []
-        return page.turn(one.question, one.answer, "".join(marks), self._pieces(selected))
+        return page.turn(one.question, one.answer, "".join(marks), self._pieces(selected), names)
 
     def _history(self, runs: list[Run], chosen: str) -> str:
         """The answers that were given, the newest first."""
@@ -868,7 +940,7 @@ class Handler(BaseHTTPRequestHandler):
         original, parsed, trouble = ("", "", "")
         if shown:
             shown = self._where(shown)
-            original, parsed, trouble = self._parse(shown, said)
+            original, parsed, trouble = self._parse(shown, said, wanted=self._wanted_piece())
         view = page.Documents(
             token=self.token,
             language=self.language,
@@ -908,7 +980,7 @@ class Handler(BaseHTTPRequestHandler):
         if shown:
             try:
                 shown = self._where(shown)
-                original, parsed, trouble = self._parse(shown, said, say=self._progress)
+                original, parsed, trouble = self._parse(shown, said, say=self._progress, wanted=self._wanted_piece())
             except Exception as error:  # noqa: BLE001 - the page must not fall over
                 """The page has already begun, so it has to end: the notice
                 says what happened, and the page is still a page."""
@@ -1008,6 +1080,7 @@ class Handler(BaseHTTPRequestHandler):
         source: str,
         said: dict[str, str],
         say: Callable[[str], None] | None = None,
+        wanted: str = "",
     ) -> tuple[str, str, str]:
         """The document is read and cut into its pieces.
 
@@ -1017,6 +1090,9 @@ class Handler(BaseHTTPRequestHandler):
 
         The say is where the reader is: the page says it while the document
         is read, and while it is cut.
+
+        The wanted is the piece the reader came for: it is marked among the
+        pieces, so that the eye finds it without a search.
         """
         language = self.language
         path = Path(source)
@@ -1066,13 +1142,15 @@ class Handler(BaseHTTPRequestHandler):
         items = []
         for piece in chunk_document(text, str(path)):
             for child in piece.children:
+                name = identifier(str(path), child.ordinal, self.collection)
                 items.append(
                     page.cut(
-                        identifier(str(path), child.ordinal, self.collection),
+                        name,
                         child.title,
                         child.token_count,
                         child.text,
                         said["tokens"],
+                        on=name == wanted,
                     )
                 )
         if say is not None:
@@ -1225,6 +1303,125 @@ class Handler(BaseHTTPRequestHandler):
             return f'<li class="empty">{_escape(words.text("nothing_indexed", self.language))}</li>'
         return "".join(f"<li>{_escape(str(row['source']))} — {int(row['chunks'])}</li>" for row in rows)
 
+    # -- the piece behind a citation -------------------------------------------
+
+    def _words_of_the_piece_page(self) -> dict[str, str]:
+        """The words of the page of a piece, in the language of the page."""
+        language = self.language
+        said = [
+            "the_piece_of_the_citation",
+            "the_piece_before",
+            "the_piece_after",
+            "the_context_of_the_piece",
+            "the_pieces_of_this_document",
+            "the_original_file",
+            "the_document_page",
+            "the_piece_is_not_there",
+            "the_file_is_gone",
+            "back_to_the_talk",
+            "tokens",
+        ]
+        return {name: words.text(name, language) for name in said}
+
+    def _show_piece(self, name: str) -> None:
+        """The piece behind a citation: its words, and what is around it.
+
+        The reader doubts the answer and comes here. The piece is in the
+        index, so its words are here even when the file is gone: the file is
+        a way to see the document, and the piece is the truth of the claim.
+        """
+        said = self._words_of_the_piece_page()
+        try:
+            with closing(Store(self.db or config.index_path(), self.collection)) as store:
+                row = store.piece_of_identifier(name)
+                if row is None:
+                    """A name that names nothing is a name the model made up."""
+                    self._not_found(page.missing_piece(name, said, self.language))
+                    return
+                source = str(row.source)
+                pieces = store.pieces_of(source)
+                parent = store.parent_text(int(row.id))
+        except Exception:  # noqa: BLE001 - an index that cannot be opened has no pieces
+            self._not_found(page.missing_piece(name, said, self.language))
+            return
+        before, after = "", ""
+        at = next((i for i, one in enumerate(pieces) if int(one["ordinal"]) == int(row.ordinal)), -1)
+        if at > 0:
+            before = str(pieces[at - 1]["text"])
+        if 0 <= at < len(pieces) - 1:
+            after = str(pieces[at + 1]["text"])
+        items = "".join(
+            page.cut(
+                str(one["id"]),
+                str(one["title"]),
+                0,
+                str(one["text"]),
+                said["tokens"],
+                on=str(one["id"]) == name,
+            )
+            for one in pieces
+        )
+        view = page.PieceView(
+            name=name,
+            source=source,
+            title=str(row.title),
+            text=str(row.text),
+            before=before,
+            after=after,
+            parent=parent,
+            pieces=items,
+            original=f"/source?doc={quote(source, safe='')}&token={quote(self.token, safe='')}",
+            collection=self._collection_chip(),
+            language=self.language,
+            placeholders=said,
+        )
+        self._send(page.render_piece(view))
+
+    def _send_the_source(self) -> None:
+        """The file of a document of the index, as the browser may show it.
+
+        Only a file that is in the index is served, and the token of the page
+        is asked for: the bytes of a file of the user are not a thing that
+        another page may fetch from this machine.
+        """
+        query = parse_qs(urlsplit(self.path).query)
+        source = str(query.get("doc", [""])[0]).strip()
+        given = str(query.get("token", [""])[0])
+        if not secrets.compare_digest(given, self.token):
+            self._refuse()
+            return
+        said = self._words_of_the_piece_page()
+        if not source:
+            self._not_found(page.missing_piece("", said, self.language))
+            return
+        try:
+            with closing(Store(self.db or config.index_path(), self.collection)) as store:
+                known = store.document(source)
+        except Exception:  # noqa: BLE001 - an index that cannot be opened knows nothing
+            known = None
+        if known is None:
+            """A file that is not in the index is not a document of this house."""
+            self._refuse()
+            return
+        path = Path(source)
+        try:
+            if not path.is_file():
+                """The file is gone: the piece is still there, and the page says where."""
+                self._not_found(page.missing_file(source, said, self.language))
+                return
+            size = path.stat().st_size
+            kind = mimetypes.guess_type(str(path))[0] or "application/octet-stream"
+        except OSError:
+            self._not_found(page.missing_file(source, said, self.language))
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(size))
+        self.send_header("Content-Disposition", _disposition(path.name, kind))
+        self.end_headers()
+        with path.open("rb") as handle:
+            shutil.copyfileobj(handle, self.wfile)
+
     # -- the page --------------------------------------------------------------
 
     def _render(
@@ -1303,10 +1500,9 @@ class Handler(BaseHTTPRequestHandler):
     def _conversation(self, talk: memory.Memory, turn: str, question: str, store: Store) -> tuple[str, str]:
         """The talk of the session: the newest answer, and the older ones.
 
-        The newest answer stands alone at the top of the talk: the reader
-        came for the answer of the question they just asked, and the page
-        has no script to scroll itself down to it. The older turns scroll
-        under it.
+        The newest answer stands closest to the question box: the reader
+        asked, and the answer is what they came for. The older turns are
+        above it, and the reader scrolls up to go back in time.
 
         The turn that was just given is the one the page knows the most about:
         its marks and its pieces are shown with it. When the page is opened
@@ -1314,7 +1510,7 @@ class Handler(BaseHTTPRequestHandler):
         the answers, and the turn knows the name of its run. A turn that was
         not given at all — the model did not answer — stands alone.
         """
-        cards = [page.turn(one.question, one.answer) for one in talk.turns]
+        cards = [page.turn(one.question, one.answer, names=self._names_of(one, store)) for one in talk.turns]
         if turn:
             if cards and question and talk.turns[-1].question == question:
                 cards[-1] = turn
@@ -1329,6 +1525,23 @@ class Handler(BaseHTTPRequestHandler):
         if not cards:
             return "", ""
         return cards[-1], "".join(cards[:-1])
+
+    def _names_of(self, one: memory.Turn, store: Store) -> list[str]:
+        """The names of the pieces a turn of the talk points at.
+
+        The turn knows the name of its run, and the run knows the names of
+        the pieces the answer cited: the page reads them back and makes them
+        links, so that the reader of an older turn may follow them too.
+        """
+        if not one.trace:
+            return []
+        try:
+            run = store.run_of(one.trace)
+        except Exception:  # noqa: BLE001 - a run that cannot be read names nothing
+            return []
+        if run is None:
+            return []
+        return [str(citation.get("id") or "") for citation in run.citations if citation.get("valid")]
 
     def _cost_of(self, talk: memory.Memory, store: Store) -> str:
         """What the newest answer of the talk cost, said the way it is.

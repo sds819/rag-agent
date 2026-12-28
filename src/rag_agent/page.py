@@ -17,11 +17,15 @@ blur has nothing to blur.
 from __future__ import annotations
 
 import html
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from string import Template
 from urllib.parse import quote
+
+CITE = re.compile(r"\[([A-Za-z0-9_]{4,16})\]")
+"""The shape of a citation in the words of an answer: a name in brackets."""
 
 STYLE = """
 :root {
@@ -468,6 +472,38 @@ textarea:focus { box-shadow: 0 0 0 3px rgba(10,132,255,.3); }
 .files li { padding: .2rem 0; }
 .files a { color: var(--ink); text-decoration: none; }
 .files a:hover { text-decoration: underline; }
+/* A name of a piece is a link: the reader who doubts the answer follows it
+   and sees the words behind the claim. */
+.cite { color: var(--accent); text-decoration: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.cite:hover { text-decoration: underline; }
+/* The page of a piece: the words of it, and the way out of it. */
+.piece-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.piece-scroll > * { flex: 0 0 auto; }
+.piece-meta { display: flex; flex-wrap: wrap; gap: .5rem; align-items: baseline; margin: .3rem 0 .6rem; }
+.piece-meta .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; }
+.piece-meta .title { color: var(--muted); font-size: .85rem; }
+.piece-meta .addr { color: var(--muted); font-size: .85rem; }
+.way { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.way a {
+  padding: .35rem .7rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--glass-strong);
+  color: var(--ink);
+  text-decoration: none;
+  font-size: .85rem;
+}
+.way a:hover { border-color: var(--accent); color: var(--accent); }
+.cut li.on { background: rgba(10,132,255,.12); border-radius: 10px; padding-left: .5rem; padding-right: .5rem; }
+.cut li.on .id { color: var(--accent); }
 """
 
 TEMPLATE = Template(
@@ -547,6 +583,47 @@ $roles
 def escape(text: str) -> str:
     """The text of the user, as the browser may show it."""
     return html.escape(str(text), quote=True)
+
+
+def piece_link(name: str, label: str = "") -> str:
+    """The name of a piece, as a link to the piece itself.
+
+    The link is the way to the words behind a claim: the reader doubts the
+    answer and wants to see the place it came from.
+    """
+    said = escape(label or str(name))
+    return f'<a class="cite" href="/piece/{escape(quote(str(name), safe=""))}">{said}</a>'
+
+
+def document_link(source: str, label: str = "") -> str:
+    """The name of a document, as a link to the page of the document.
+
+    The page of the document shows the words of it and the pieces it was cut
+    into: it is where the reader goes when a piece is not enough. The name
+    is what the reader knows, and the whole path is in the title of it.
+    """
+    said = escape(label or Path(str(source)).name)
+    return (
+        f'<a href="/documents?document={escape(quote(str(source), safe=""))}" title="{escape(str(source))}">{said}</a>'
+    )
+
+
+def cited(text: str, names: Sequence[str] = ()) -> str:
+    """The words of an answer, with the names that are pieces turned into links.
+
+    The text is escaped first and the names are turned into links after: the
+    words of the user are never a link, and a name that is not a piece of the
+    index stays the words it was — a name the model made up points at
+    nothing.
+    """
+    out = escape(text)
+    known = {str(name) for name in names}
+    if not known:
+        return out
+    return CITE.sub(
+        lambda match: piece_link(match.group(1)) if match.group(1) in known else match.group(0),
+        out,
+    )
 
 
 @dataclass
@@ -699,18 +776,22 @@ def piece(
 ) -> str:
     """One piece behind an answer: where it is, and how it scored.
 
-    The address is shown by its name: the reader knows the name of the
-    document, and the path of it is for the machine. The whole path is in the
-    title of the name, for the reader who wants to know where the file is.
+    The name of the piece is a link to the piece itself: the reader who
+    doubts the answer goes there and sees the words. The address is shown by
+    its name: the reader knows the name of the document, and the path of it
+    is for the machine. The whole path is in the title of the name, for the
+    reader who wants to know where the file is.
 
     A score that is not there is not shown: an empty field is not a value, and
     a zero would say the piece scored nothing when nobody asked the reranker.
     """
     parts = []
     if identifier:
-        parts.append(f'<span class="id">{escape(identifier)}</span>')
+        parts.append(f'<span class="id">{piece_link(identifier)}</span>')
     if address:
-        parts.append(f'<span class="addr" title="{escape(address)}">{escape(Path(address).name)}</span>')
+        parts.append(
+            f'<span class="addr" title="{escape(address)}">{document_link(address, Path(address).name)}</span>'
+        )
     if title:
         parts.append(f'<span class="title">{escape(title)}</span>')
     line = " ".join(parts)
@@ -737,13 +818,18 @@ def card(body: str) -> str:
     return f'<section class="glass card">{body}</section>'
 
 
-def turn(question: str, answer: str, notes: str = "", pieces: str = "") -> str:
-    """One turn of the talk: the question, the answer, and what is behind it."""
+def turn(question: str, answer: str, notes: str = "", pieces: str = "", names: Sequence[str] = ()) -> str:
+    """One turn of the talk: the question, the answer, and what is behind it.
+
+    The names are the pieces of the index the answer points at: they are
+    turned into links, so that the reader can go and see the words behind a
+    claim. A name that is not a piece stays the words it was.
+    """
     line = '<div class="turn">'
     if question:
         line += f'<div class="q">{escape(question)}</div>'
     if answer:
-        line += f'<div class="answer">{escape(answer)}</div>'
+        line += f'<div class="answer">{cited(answer, names)}</div>'
     if notes:
         line += f'<div class="notes">{notes}</div>'
     if pieces:
@@ -937,8 +1023,13 @@ def waiting(title: str, note: str) -> str:
     return card(f'<h2>{escape(title)}</h2><div class="empty">{escape(note)}</div>')
 
 
-def cut(identifier: str, title: str, tokens: int, body: str, label: str) -> str:
-    """One piece of a parsed document: its name, where it is, and its words."""
+def cut(identifier: str, title: str, tokens: int, body: str, label: str, on: bool = False) -> str:
+    """One piece of a parsed document: its name, where it is, and its words.
+
+    The piece carries its name as an anchor: the reader who comes from a
+    citation lands on the piece that was asked for, and it is marked among
+    the others.
+    """
     parts = []
     if identifier:
         parts.append(f'<span class="id">{escape(identifier)}</span>')
@@ -947,7 +1038,9 @@ def cut(identifier: str, title: str, tokens: int, body: str, label: str) -> str:
     if tokens:
         parts.append(f'<span class="chip score">{escape(label)} {escape(str(int(tokens)))}</span>')
     line = " ".join(parts)
-    return f'<li>{line}<div class="body">{escape(body)}</div></li>'
+    mark = ' class="on"' if on else ""
+    anchor = f' id="piece-{escape(identifier)}"' if identifier else ""
+    return f'<li{mark}{anchor}>{line}<div class="body">{escape(body)}</div></li>'
 
 
 def parsed(items: str, title: str, footer: str = "", action: str = "") -> str:
@@ -987,3 +1080,184 @@ def ingest_form(token: str, source: str, label: str) -> str:
         "</form>"
     )
     return body
+
+
+# ---- the page of a piece ----
+
+PIECE_HEAD = Template(
+    """<!doctype html>
+<html lang="$lang">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>rag-agent</title>
+<style>$style</style>
+</head>
+<body>
+<main class="page">
+  <div class="aurora"></div>
+  <div class="sheet">
+  <header class="glass head">
+    <h1>rag-agent</h1>
+    $collection
+    <a href="/">$back_to_the_talk</a>
+  </header>
+  <div class="piece-scroll">
+    $body
+  </div>
+  </div>
+</main>
+</body>
+</html>
+"""
+)
+"""The page of a piece: the words behind a claim, and the way out of it.
+
+The page is a page of its own and not a column of the talk: the reader who
+doubles on a citation wants to look at something, and the talk would push
+it out of the way.
+"""
+
+
+@dataclass
+class PieceView:
+    """What the page of a piece shows. Every field is a string, most of them HTML."""
+
+    name: str = ""
+    """The name of the piece: the name the answer gave it."""
+    source: str = ""
+    """Where the piece came from: the path of the document."""
+    title: str = ""
+    """The section of the document the piece is in."""
+    text: str = ""
+    """The words of the piece: the snapshot of the place the claim came from."""
+    before: str = ""
+    """The piece before it: the words that came before."""
+    after: str = ""
+    """The piece after it: the words that came after."""
+    parent: str = ""
+    """The piece of context the piece belongs to."""
+    pieces: str = ""
+    """The pieces of the document, as the page shows them."""
+    original: str = ""
+    """The way to the file itself: the address the browser may open."""
+    collection: str = ""
+    language: str = "en"
+    placeholders: dict[str, str] = field(default_factory=dict)
+    """The words of the page, in the language of the page."""
+
+
+def piece_meta(name: str, source: str, title: str) -> str:
+    """The name of a piece, the document it is of, and the section it is in."""
+    parts = []
+    if name:
+        parts.append(f'<span class="id">{escape(name)}</span>')
+    if source:
+        parts.append(f'<span class="addr">{document_link(source)}</span>')
+    if title:
+        parts.append(f'<span class="title">{escape(title)}</span>')
+    return f'<div class="piece-meta">{" ".join(parts)}</div>'
+
+
+def ways_out(original: str, source: str, name: str, said: dict[str, str]) -> str:
+    """The ways out of the page: the file, the document, and the talk.
+
+    The address of the file is made by the server: it carries the token of
+    the page, and the page does not write tokens of its own.
+    """
+    links = []
+    if original:
+        links.append(f'<a href="{escape(original)}">{escape(said.get("the_original_file", "the original file"))}</a>')
+    if source:
+        links.append(
+            f'<a href="/documents?document={escape(quote(str(source), safe=""))}'
+            f'&piece={escape(quote(str(name), safe=""))}#piece-{escape(str(name))}">'
+            f"{escape(said.get('the_document_page', 'the page of the document'))}</a>"
+        )
+    links.append(f'<a href="/">{escape(said.get("back_to_the_talk", "back to the talk"))}</a>')
+    return f'<div class="way">{"".join(links)}</div>'
+
+
+def missing_piece(name: str, said: dict[str, str], language: str = "en") -> str:
+    """A piece that is not there: the page says so, and says where to go.
+
+    A name that names nothing is a name the model made up, or a name of a
+    piece that is not in this collection. The page says it in words and
+    sends the reader back to the talk.
+    """
+    body = card(
+        f"<h2>{escape(said.get('the_piece_is_not_there', 'there is no piece with this name'))}</h2>"
+        f'<div class="empty">{escape(name)}</div>'
+        f"{ways_out('', '', '', said)}"
+    )
+    return PIECE_HEAD.substitute(
+        style=STYLE,
+        lang=escape(language),
+        collection="",
+        back_to_the_talk=escape(said.get("back_to_the_talk", "back to the talk")),
+        body=body,
+    )
+
+
+def missing_file(source: str, said: dict[str, str], language: str = "en") -> str:
+    """A file that is not there: the page says so, and says where to go.
+
+    The file of a document may be gone: the document was moved, or it was
+    taken away. The piece of it is still in the index, and the page says so.
+    """
+    body = card(
+        f"<h2>{escape(said.get('the_file_is_gone', 'the file is not there any more'))}</h2>"
+        f'<div class="empty">{escape(source)}</div>'
+        f"{ways_out('', '', '', said)}"
+    )
+    return PIECE_HEAD.substitute(
+        style=STYLE,
+        lang=escape(language),
+        collection="",
+        back_to_the_talk=escape(said.get("back_to_the_talk", "back to the talk")),
+        body=body,
+    )
+
+
+def render_piece(view: PieceView) -> str:
+    """The page of a piece: the words of it, and what is around it.
+
+    The piece is in the index, so its words are always here: the file may
+    be gone, the piece is not. The reader came to see where a claim came
+    from, and the page says it in the words of the piece itself.
+    """
+    said = view.placeholders
+    body = card(
+        f"<h2>{escape(said.get('the_piece_of_the_citation', 'the piece behind the citation'))}</h2>"
+        f"{piece_meta(view.name, view.source, view.title)}"
+        f'<div class="raw">{escape(view.text)}</div>'
+        f"{ways_out(view.original, view.source, view.name, said)}"
+    )
+    if view.before:
+        body += card(
+            f"<h2>{escape(said.get('the_piece_before', 'the piece before'))}</h2>"
+            f'<div class="raw">{escape(view.before)}</div>'
+        )
+    if view.after:
+        body += card(
+            f"<h2>{escape(said.get('the_piece_after', 'the piece after'))}</h2>"
+            f'<div class="raw">{escape(view.after)}</div>'
+        )
+    if view.parent:
+        body += card(
+            f"<h2>{escape(said.get('the_context_of_the_piece', 'the context of the piece'))}</h2>"
+            f'<div class="raw">{escape(view.parent)}</div>'
+        )
+    if view.pieces:
+        body += card(
+            f"<h2>{escape(said.get('the_pieces_of_this_document', 'the pieces of this document'))}</h2>"
+            f'<ul class="cut">{view.pieces}</ul>'
+        )
+    return PIECE_HEAD.substitute(
+        style=STYLE,
+        lang=escape(view.language),
+        collection=view.collection,
+        back_to_the_talk=escape(said.get("back_to_the_talk", "back to the talk")),
+        body=body,
+    )

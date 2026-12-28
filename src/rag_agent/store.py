@@ -828,18 +828,46 @@ class Store:
         The names are kept until the index changes: a question is asked more
         often than an index is written.
         """
-        count = self.count()
-        cached = getattr(self, "_identifier_cache", None)
-        if cached is not None and cached[0] == count:
-            return cast("set[str]", cached[1])
+        return set(self._names())
+
+    def _names(self) -> dict[str, tuple[str, int]]:
+        """The name of every piece of the collection, and the row behind it.
+
+        The name of a piece is the digest of the row it stands for, so the
+        row behind a name is found by digesting the rows and looking for the
+        one that gives the name back. The digests are made once and kept
+        until the index changes: a click on a citation is a question of its
+        own, and it is asked more often than an index is written.
+
+        The index is watched by two things: how many pieces it holds, and how
+        many rows this connection has changed. A document that is written
+        again may hold the same number of pieces and stand somewhere else,
+        and the names have to follow it.
+        """
+        stamp = (self.count(), int(self.conn.total_changes))
+        cached = getattr(self, "_name_cache", None)
+        if cached is not None and cached[0] == stamp:
+            return cast("dict[str, tuple[str, int]]", cached[1])
         rows = self.conn.execute(
             "SELECT d.source, c.ordinal FROM chunk c JOIN document d ON d.id = c.document_id"
             " WHERE d.collection = ? AND c.ordinal >= 0",
             (self.collection,),
         ).fetchall()
-        names = {identifier(str(row[0]), int(row[1]), self.collection) for row in rows}
-        self._identifier_cache = (count, names)
+        names = {identifier(str(row[0]), int(row[1]), self.collection): (str(row[0]), int(row[1])) for row in rows}
+        self._name_cache = (stamp, names)
         return names
+
+    def piece_of_identifier(self, name: str) -> Row | None:
+        """The piece a name points at: the piece behind a citation.
+
+        The name of a piece is the digest of its row, so the row is found by
+        the names of the collection. A name that names nothing is a name the
+        model made up, and there is no piece behind it.
+        """
+        found = self._names().get(str(name))
+        if found is None:
+            return None
+        return self.piece(found[0], found[1])
 
     def identifiers_of(self, source: str) -> set[str]:
         """The names of the pieces of one document.
