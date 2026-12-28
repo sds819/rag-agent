@@ -15,6 +15,7 @@ import json
 import sys
 from dataclasses import dataclass
 from typing import IO, Any
+from urllib.parse import quote, unquote
 
 from rag_agent import words
 from rag_agent.protocols import Usage
@@ -44,6 +45,9 @@ INVALID = -32602
 INTERNAL = -32603
 """The tool fell over."""
 
+SCHEME = "rag"
+"""The name of the resources of the agent: `rag://collection/document`."""
+
 
 @dataclass
 class Server:
@@ -56,6 +60,11 @@ class Server:
 
     toolbox: Toolbox
     language: str = "en"
+    collection: str = ""
+    """The collection the server holds: the documents of the resources are its.
+
+    An empty name means the collection of the index the tools hold.
+    """
 
     def handle(self, request: dict[str, Any]) -> dict[str, Any] | None:
         """The answer of one request of the client.
@@ -92,6 +101,10 @@ class Server:
             return {"tools": list(self._tools())}
         if method == "tools/call":
             return self._call(params)
+        if method == "resources/list":
+            return {"resources": list(self._resources())}
+        if method == "resources/read":
+            return self._read(params)
         return self._error(UNKNOWN_METHOD, f"the method {method} is not known")
 
     def _initialize(self, params: dict[str, Any]) -> dict[str, Any]:
@@ -103,7 +116,7 @@ class Server:
         wanted = str(params.get("protocolVersion") or "")
         return {
             "protocolVersion": wanted if wanted in VERSIONS else VERSIONS[-1],
-            "capabilities": {"tools": {"listChanged": False}},
+            "capabilities": {"tools": {"listChanged": False}, "resources": {"subscribe": False, "listChanged": False}},
             "serverInfo": {"name": NAME, "version": VERSION},
         }
 
@@ -199,6 +212,61 @@ class Server:
             return self._answered(words.text("no_pieces", self.language))
         said = "\n\n".join(f"[{piece.identifier}] {piece.title}\n{piece.text}" for piece in pieces)
         return self._answered(said)
+
+    # -- the resources --------------------------------------------------------
+
+    def _resources(self) -> list[dict[str, Any]]:
+        """The documents of the collection, as the client wants to know them.
+
+        A resource is a document of the library: a client that can search may
+        also read the document a piece came from, and quote it.
+        """
+        return [
+            {
+                "uri": self._uri_of(str(row.get("source") or "")),
+                "name": str(row.get("source") or ""),
+                "mimeType": "text/markdown",
+                "description": words.text("the_resources_of_the_agent", self.language),
+            }
+            for row in self.toolbox.documents()
+        ]
+
+    def _read(self, params: dict[str, Any]) -> dict[str, Any]:
+        """The words of one document of the collection."""
+        uri = str(params.get("uri") or "")
+        source = self._source_of(uri)
+        if source is None:
+            return self._error(INVALID, words.text("no_such_resource", self.language).format(uri=uri))
+        pieces = self.toolbox.store.pieces_of(source) if self.toolbox.store is not None else []
+        if not pieces:
+            return self._error(INVALID, words.text("the_document_is_not_there", self.language))
+        said = "\n\n".join(f"## {piece.get('title') or ''}\n{piece.get('text') or ''}".strip() for piece in pieces)
+        return {"contents": [{"uri": uri, "mimeType": "text/markdown", "text": said}]}
+
+    def _collection_of(self) -> str:
+        """The collection the server holds."""
+        if self.collection:
+            return self.collection
+        return str(getattr(self.toolbox.store, "collection", "") or "")
+
+    def _uri_of(self, source: str) -> str:
+        """The name of a document as a name a client can hold.
+
+        The name of a file may hold anything — a Chinese name, a slash — so it
+        is quoted: the name of the resource is the name of the document, and
+        nothing else.
+        """
+        return f"{SCHEME}://{quote(self._collection_of(), safe='')}/{quote(source, safe='')}"
+
+    def _source_of(self, uri: str) -> str | None:
+        """The document a resource is, or nothing when the name is not ours."""
+        if not uri.startswith(f"{SCHEME}://"):
+            return None
+        rest = uri[len(f"{SCHEME}://") :]
+        collection, _, source = rest.partition("/")
+        if unquote(collection) != self._collection_of() or not source:
+            return None
+        return unquote(source)
 
     # -- the answers ----------------------------------------------------------
 

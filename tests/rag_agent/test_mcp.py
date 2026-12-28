@@ -30,6 +30,7 @@ def toolbox(tmp_path):
     for source, text, title, vector in (
         ("a.md", "the cat sleeps", "A", CAT),
         ("b.md", "the dog runs", "B", DOG),
+        ("中文.md", "the words of a Chinese name", "C", CAT),
     ):
         document_id = store.put_document(source, f"hash-{source}")
         store.add(
@@ -111,6 +112,46 @@ def test_the_tool_that_is_not_known_says_so(toolbox):
 
     assert answer["result"]["isError"] is True
     assert "write" in answer["result"]["content"][0]["text"]
+
+
+def test_the_documents_of_the_collection_are_the_resources(toolbox):
+    """A client that can search may also read the documents of the library."""
+    server = mcp.Server(toolbox)
+
+    answer = _asked(server, "resources/list")
+
+    found = answer["result"]["resources"]
+    assert [item["name"] for item in found] == ["a.md", "b.md", "中文.md"]
+    assert found[0]["uri"] == "rag://default/a.md"
+
+
+def test_the_words_of_a_document_are_read(toolbox):
+    """The resource of a document: its words."""
+    server = mcp.Server(toolbox)
+
+    answer = _asked(server, "resources/read", {"uri": "rag://default/a.md"})
+
+    text = answer["result"]["contents"][0]["text"]
+    assert "the cat sleeps" in text
+
+
+def test_the_name_of_a_document_that_is_not_latin_is_quoted(toolbox):
+    """The name of a file may hold anything, so it is quoted in the name."""
+    server = mcp.Server(toolbox)
+
+    answer = _asked(server, "resources/read", {"uri": "rag://default/%E4%B8%AD%E6%96%87.md"})
+
+    text = answer["result"]["contents"][0]["text"]
+    assert "the words of a Chinese name" in text
+
+
+def test_a_resource_of_another_collection_is_not_ours(toolbox):
+    """A resource of another collection is not ours."""
+    server = mcp.Server(toolbox, "en", "blue")
+
+    answer = _asked(server, "resources/read", {"uri": "rag://green/a.md"})
+
+    assert answer["error"]["code"] == mcp.INVALID
 
 
 def test_a_notification_is_not_answered(toolbox):

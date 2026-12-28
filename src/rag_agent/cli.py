@@ -569,7 +569,7 @@ def _mcp(args: Any, language: str) -> int:
         store.close()
         return 2
     retriever = Retriever(store, embedder, models.reranker(), **_tuning(args))
-    server = mcp.Server(Toolbox(retriever, store), language)
+    server = mcp.Server(Toolbox(retriever, store), language, name)
     try:
         return mcp.serve(server)
     finally:

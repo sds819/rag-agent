@@ -208,6 +208,18 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the agent has no tool called {name}",
         "zh": "代理没有叫 {name} 的工具",
     },
+    "the_resources_of_the_agent": {
+        "en": "the documents of the collection, one by one",
+        "zh": "集合里的文档，一篇一篇",
+    },
+    "no_such_resource": {
+        "en": "the agent has no resource called {uri}",
+        "zh": "代理没有叫 {uri} 的资源",
+    },
+    "the_document_is_not_there": {
+        "en": "the document is not in the collection",
+        "zh": "这篇文档不在集合里",
+    },
     "the_tool_wants_a_question": {
         "en": "the tool needs a question",
         "zh": "这个工具要一个问题",
