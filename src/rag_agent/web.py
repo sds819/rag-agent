@@ -300,6 +300,20 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body.encode("utf-8"))
 
+    def _redirect(self, where: str) -> None:
+        """The browser is sent somewhere else, and it keeps its talk.
+
+        The page asks for itself again, without the question that asked for
+        the change: the address of the page then holds the talk, and a
+        refresh of it does not make another one.
+        """
+        self.send_response(303)
+        self.send_header("Location", where)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self._send_the_cookie()
+        self.end_headers()
+
     def _send_the_cookie(self) -> None:
         """The talk of the browser is given a name, when it has none."""
         if getattr(self, "_new_session", False):
@@ -377,6 +391,11 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse()
             return
         path = self._path()
+        if self._wants_a_new_talk():
+            """The reader wants another conversation: the talk of the browser
+            is a new one, and the page comes up empty."""
+            self._start_a_new_talk()
+            return
         if path == "/documents":
             """The page of the documents is written while the document is read:
             a document that was brought before is read again, and that takes
@@ -440,6 +459,26 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlsplit(str(getattr(self, "path", "") or "")).query)
         found = str(query.get("session", [""])[0]).strip()
         return found if SESSION_NAME.match(found) else ""
+
+    def _wants_a_new_talk(self) -> bool:
+        """Whether the reader asks for a new conversation.
+
+        The question is in the address of the page: the button beside the
+        history is a link, because the page has no script.
+        """
+        query = parse_qs(urlsplit(str(getattr(self, "path", "") or "")).query)
+        return str(query.get("new", [""])[0]).strip() != ""
+
+    def _start_a_new_talk(self) -> None:
+        """The browser is given a new talk, and the page comes up empty.
+
+        The talk of the browser is its cookie: a new conversation is a new
+        cookie. The page is asked for again without the question, so that
+        the address of it holds the talk and a refresh keeps it.
+        """
+        self._session = secrets.token_urlsafe(9)
+        self._new_session = True
+        self._redirect("/")
 
     def do_POST(self) -> None:
         """A question is asked, the models are chosen, or a document is brought."""
@@ -1642,6 +1681,7 @@ class Handler(BaseHTTPRequestHandler):
                 "save": words.text("save", language),
                 "the_models_of_the_page": words.text("the_models_of_the_page", language),
                 "the_history": words.text("the_history", language),
+                "the_new_conversation": words.text("the_new_conversation", language),
                 "the_documents_page": words.text("the_documents_page", language),
             },
         )

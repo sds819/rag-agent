@@ -344,6 +344,29 @@ button:active { transform: scale(.98); }
 .documents-list .ids { color: var(--muted); }
 .documents-list a { color: var(--ink); text-decoration: none; }
 .documents-list a:hover { text-decoration: underline; }
+/* The head of a card: the name of it, and what one may do with it. */
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .6rem;
+  margin-bottom: .85rem;
+}
+.card-head h2 { margin: 0; }
+/* A new conversation: the button of it is a link, because the page has no
+   script — the server makes the talk, and the browser follows it. */
+.new-talk {
+  flex: 0 0 auto;
+  font-size: .78rem;
+  color: var(--ink);
+  text-decoration: none;
+  padding: .2rem .62rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--glass-strong);
+  white-space: nowrap;
+}
+.new-talk:hover { filter: brightness(1.06); }
 .history {
   list-style: none;
   margin: 0;
@@ -558,7 +581,10 @@ TEMPLATE = Template(
   <div class="layout">
     <div class="col left">
       <section class="glass card">
-        <h2>$the_history</h2>
+        <div class="card-head">
+          <h2>$the_history</h2>
+          <a class="new-talk" href="/?new=1">+ $the_new_conversation</a>
+        </div>
         <ul class="history">$history</ul>
       </section>
 
@@ -709,6 +735,7 @@ def _fields(view: View, answer: str = "", cost: str = "") -> dict[str, str]:
         "save": escape(words.get("save", "save")),
         "the_models": escape(words.get("the_models_of_the_page", "the models of the page")),
         "the_history": escape(words.get("the_history", "the history of the answers")),
+        "the_new_conversation": escape(words.get("the_new_conversation", "a new conversation")),
         "documents": escape(words.get("documents", "documents")),
         "the_documents_page": escape(words.get("the_documents_page", "the documents")),
         "collection": view.collection,

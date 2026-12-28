@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import closing
@@ -343,3 +344,53 @@ def test_a_conversation_of_the_history_is_read_again(answered):
 
     assert "the first question" in page
     assert "the second question" in page
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The redirects are not followed: the test wants to see them."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def test_the_history_has_a_button_that_starts_a_new_conversation(answered):
+    """A new conversation is one click away: the button beside the history.
+
+    The button is a link, because the page has no script: the server makes
+    the talk, and the browser follows it.
+    """
+    _, address = answered
+
+    page, _ = _get(address)
+
+    assert '<a class="new-talk" href="/?new=1">' in page
+    assert "+ a new conversation" in page
+
+
+def test_the_button_beside_the_history_gives_a_new_talk(answered):
+    """The reader who asks for a new conversation gets an empty one.
+
+    The talk of the browser is its cookie: a new conversation is a new
+    cookie. The conversation that was is still in the history — a new talk
+    does not take the old one away.
+    """
+    _, address = answered
+
+    _, given = _ask(address, "the-token", "the first question")
+    cookie = given.split(";", 1)[0]
+
+    opener = urllib.request.build_opener(_NoRedirect)
+    with pytest.raises(urllib.error.HTTPError) as error:
+        opener.open(address + "/?new=1", timeout=10)
+
+    assert error.value.code == 303
+    assert error.value.headers.get("Location") == "/"
+    fresh = error.value.headers.get("Set-Cookie", "")
+    assert _session(fresh) != _session(cookie)
+
+    page, _ = _get(address, fresh.split(";", 1)[0])
+
+    assert "the answer of the first question" not in page
+    """The new talk is empty: the reader asks in it for the first time."""
+    assert '<span class="q">the first question</span>' in page
+    """The conversation that was is still in the history."""

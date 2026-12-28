@@ -795,6 +795,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the history of the answers",
         "zh": "回答的历史",
     },
+    "the_new_conversation": {
+        "en": "a new conversation",
+        "zh": "新对话",
+    },
     "the_history_is_empty": {
         "en": "nothing has been asked yet",
         "zh": "还没有问过",
