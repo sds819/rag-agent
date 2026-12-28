@@ -1857,6 +1857,7 @@ PyPI 上的版本号就是没人要的那个版本，所以 workflow 在构建�
 | 0.20.0 | `96174b4` | 已删 | workflow（OIDC） |
 | 0.21.0 | `352067d` | 已删 | workflow（OIDC） |
 | 0.22.0 | `cfacc53` | 已删 | workflow（OIDC） |
+| 0.23.0 | `f65e30d` | 已删 | workflow（OIDC） |
 
 **为什么记这个**：PyPI 上的文件取不回来，PyPI 也不收同一个名字的第二个文件——
 所以**来源提交就是记录**。tag 说一个版本；tag 删了之后，提交还在。

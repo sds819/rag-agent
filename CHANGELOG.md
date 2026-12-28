@@ -3,6 +3,35 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.23.0 — the mirror of a collection, the tool surface, and the old object
+
+**0.23.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.23.0 came from.** The wheel and the sdist of 0.23.0 on PyPI were
+  built from the commit `f65e30d`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte. That tag was removed afterwards, so 0.23.0 has no tag of its own
+  either.
+
+Three things came in this version.
+
+- **The mirror of a collection.** `rag-agent mirror green --collection blue`
+  makes two collections mirrors of each other: every document that comes
+  later goes into both, read once and cut once, and each collection embeds
+  with its own model. The queue is the difference between the two
+  collections, and the difference is on the disk: the program may die and the
+  queue is still there.
+- **The tool surface.** The three tools of the agent — search, lookup,
+  section — are spoken to another client with the Model Context Protocol:
+  JSON-RPC over the standard input and the standard output, one object per
+  line, with no new dependency. Every answer says what it cost.
+- **The old object a document carries.** An object that a document embeds
+  the old way (`word/embeddings/oleObject1.bin`) is a compound file: a small
+  file system in a file. The agent reads it itself — the header, the table
+  of the chains, the directory, the table of the little sectors — and the
+  name of the object says what it is.
+
 ## 0.22.0 — the body of a document is the text that takes the most room
 
 **0.22.0 is published.** The version is numbered, the work is committed and
