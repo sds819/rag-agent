@@ -742,23 +742,9 @@ class Handler(BaseHTTPRequestHandler):
         marks = []
         if not answer.passages:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
-        names = []
-        for citation in answer.citations:
-            """Every name of the answer is shown with what is behind it."""
-            mark = (
-                words.text("citation_ok", self.language)
-                if citation.valid
-                else words.text("citation_bad", self.language)
-            )
-            if citation.valid:
-                names.append(citation.id)
-                marks.append(page.chip(f"{page.piece_link(citation.id)} · {page.escape(mark)}", "id"))
-            else:
-                marks.append(page.chip(f"{page.escape(citation.id)} · {page.escape(mark)}", "id"))
-        for citation in answer.invalid_citations():
-            marks.append(
-                page.chip(page.escape(words.text("citation_invalid", self.language).format(id=citation.id)), "bad")
-            )
+        """The names of the answer are many and the words about them are one."""
+        said, names = self._marks_of([(item.id, item.valid) for item in answer.citations])
+        marks.append(said)
         if answer.abstained:
             marks.append(page.chip(page.escape(words.text("abstained", self.language))))
         for note in answer.degraded:
@@ -769,10 +755,8 @@ class Handler(BaseHTTPRequestHandler):
             answer.question,
             answer.text,
             "".join(marks),
-            self._pieces(selected),
+            self._documents(selected),
             names,
-            self._sources_of(selected),
-            words.text("the_documents_of_the_turn", self.language),
             anchor="latest",
         )
         return turn, self._cost(answer.priced, answer.cost, answer.tokens, answer.latency_ms)
@@ -785,37 +769,71 @@ class Handler(BaseHTTPRequestHandler):
         selected = getattr(manifest, "selected", None)
         return list(selected or [])
 
-    def _pieces(self, selected: list[dict[str, Any]]) -> str:
-        """The pieces of a turn: where each one is, and how it scored."""
-        rows = []
+    def _marks_of(self, citations: list[tuple[str, bool]]) -> tuple[str, list[str]]:
+        """The marks of the names of a turn: the words once, and the names.
+
+        A turn names many pieces and says about them the same thing: the
+        words stand once, and the names follow them, so that the row does
+        not take the room of the answer. A name that points at nothing is
+        said apart: it is not a piece of the library.
+        """
+        names: list[str] = []
+        good: list[str] = []
+        bad: list[str] = []
+        for name, valid in citations:
+            if valid:
+                good.append(name)
+                names.append(name)
+            else:
+                bad.append(name)
+        marks = []
+        if good:
+            marks.append(page.chip(page.escape(words.text("citation_ok", self.language))))
+            marks.append(page.chip(", ".join(page.piece_link(name) for name in good), "id"))
+        if bad:
+            marks.append(page.chip(page.escape(words.text("citation_bad", self.language))))
+            marks.append(page.chip(", ".join(page.escape(name) for name in bad), "bad"))
+        return "".join(marks), names
+
+    def _documents(self, selected: list[dict[str, Any]]) -> str:
+        """The documents a turn needed, one line each, with the pieces of them.
+
+        A turn needed several pieces of the same document: they are one
+        line — the name of the document, a colon, and the names of the
+        pieces. Where a piece is in the document, and what it scored, is in
+        the title of its name, so that the line stays one line long.
+        """
+        documents: list[tuple[str, list[tuple[str, str]]]] = []
         for entry in selected:
-            rows.append(
-                page.piece(
-                    str(entry.get("id") or ""),
-                    str(entry.get("source") or ""),
-                    str(entry.get("title") or ""),
-                    self._scores(entry.get("score_fused"), entry.get("score_rerank"), entry.get("tokens")),
-                    words.text("the_piece_spoke_for_itself", self.language) if entry.get("flagged") else "",
-                )
-            )
-        return page.pieces_card(
-            "".join(rows),
-            words.text("the_pieces_of_the_turn", self.language),
+            source = str(entry.get("source") or "")
+            name = str(entry.get("id") or "")
+            if not source or not name:
+                continue
+            for one, pieces in documents:
+                if one == source:
+                    pieces.append((name, self._title_of(entry)))
+                    break
+            else:
+                documents.append((source, [(name, self._title_of(entry))]))
+        return page.documents_of(
+            documents,
+            words.text("the_documents_of_the_turn", self.language),
             words.text("the_scores_are_not_probabilities", self.language),
         )
 
-    def _sources_of(self, selected: list[dict[str, Any]]) -> list[str]:
-        """The documents a turn needed, without a repeat.
+    def _title_of(self, entry: dict[str, Any]) -> str:
+        """What a piece is, in the title of its name.
 
-        The documents are not listed once for the whole page: they stand at
-        the end of the turn that needed them.
+        The title of a name says where in the document the piece is, what it
+        scored, and whether it spoke for itself. The line of the document
+        stays short, and the reader who wants the detail hovers over it.
         """
-        sources: list[str] = []
-        for entry in selected:
-            name = str(entry.get("source") or "")
-            if name and name not in sources:
-                sources.append(name)
-        return sources
+        said = [str(entry.get("title") or "")]
+        for label, value in self._scores(entry.get("score_fused"), entry.get("score_rerank"), entry.get("tokens")):
+            said.append(f"{label} {value}")
+        if entry.get("flagged"):
+            said.append(words.text("the_piece_spoke_for_itself", self.language))
+        return " · ".join(one for one in said if one)
 
     def _scores(self, fused: Any, rerank: Any, tokens: Any) -> list[tuple[str, str]]:
         """The scores of a piece, with the words of them.
@@ -877,29 +895,19 @@ class Handler(BaseHTTPRequestHandler):
         marks = []
         if not one.citations:
             marks.append(page.chip(page.escape(words.text("no_pieces", self.language))))
-        names = []
-        for citation in one.citations:
-            mark = (
-                words.text("citation_ok", self.language)
-                if citation.get("valid")
-                else words.text("citation_bad", self.language)
-            )
-            name = str(citation.get("id") or "")
-            if citation.get("valid"):
-                names.append(name)
-                marks.append(page.chip(f"{page.piece_link(name)} · {page.escape(mark)}", "id"))
-            else:
-                marks.append(page.chip(f"{page.escape(name)} · {page.escape(mark)}", "id"))
+        """The names of the turn are many and the words about them are one."""
+        said, names = self._marks_of(
+            [(str(citation.get("id") or ""), bool(citation.get("valid"))) for citation in one.citations]
+        )
+        marks.append(said)
         marks.append(page.chip(page.escape(f"{words.text('route', self.language)}: {one.route}")))
         selected = list(one.manifest.get("selected") or []) if isinstance(one.manifest, dict) else []
         return page.turn(
             one.question,
             one.answer,
             "".join(marks),
-            self._pieces(selected),
+            self._documents(selected),
             names,
-            self._sources_of(selected),
-            words.text("the_documents_of_the_turn", self.language),
             anchor=anchor,
         )
 

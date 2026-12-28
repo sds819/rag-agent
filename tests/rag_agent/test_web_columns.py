@@ -335,9 +335,7 @@ def test_the_piece_is_named_and_the_path_is_in_the_title(served):
 
     page = _get(address, "/?run=t-1")
 
-    assert '<span class="addr" title="docs/DESIGN.md">' in page
-    assert ">DESIGN.md</a>" in page
-    assert "/documents?document=docs%2FDESIGN.md" in page
+    assert '<a href="/documents?document=docs%2FDESIGN.md" title="docs/DESIGN.md">DESIGN.md</a>' in page
 
 
 def test_a_score_that_is_not_there_is_not_shown(served):

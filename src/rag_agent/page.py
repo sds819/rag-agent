@@ -288,10 +288,12 @@ button:active { transform: scale(.98); }
   .ask { flex-direction: column; }
 }
 /* One turn of the talk: the question stands on the left, the answer on the
-   right. The two are side by side, the way a talk is read: the question is
-   what was asked, the answer is what came of it. */
+   right. The two are side by side, and they are not in two straight
+   columns: the question bubble is as wide as the question is, so the answer
+   begins where the question ends — the turns are staggered, and the eye
+   follows them. */
 .turn { display: flex; gap: 1rem; align-items: flex-start; }
-.said { flex: 0 0 32%; min-width: 0; }
+.said { flex: 0 1 auto; max-width: 42%; min-width: 0; }
 .told { flex: 1 1 auto; min-width: 0; }
 .q {
   padding: .55rem .9rem;
@@ -303,24 +305,26 @@ button:active { transform: scale(.98); }
 }
 @media (max-width: 52rem) {
   .turn { flex-direction: column; gap: .6rem; }
-  .said { flex: 1 1 auto; width: 100%; }
+  .said { flex: 1 1 auto; width: 100%; max-width: none; }
   .q { max-width: 88%; }
 }
-/* The documents of a turn stand at its end: they are the documents the
-   answer needed, and they are not a list of the whole index. */
-.documents {
-  margin-top: .85rem;
-  padding-top: .55rem;
-  border-top: 1px solid var(--line);
-  font-size: .82rem;
+/* The documents of a turn stand at its end: one line for each document,
+   the name of it and after a colon the names of the pieces of it. */
+.documents { margin-top: .95rem; }
+.documents h2 { font-size: .84rem; margin: 0 0 .45rem; color: var(--muted); font-weight: 600; }
+.documents-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
   display: flex;
-  flex-wrap: wrap;
-  gap: .35rem .7rem;
-  align-items: baseline;
+  flex-direction: column;
+  gap: .32rem;
 }
-.documents .label { color: var(--muted); }
-.documents a { color: var(--ink); text-decoration: none; }
-.documents a:hover { text-decoration: underline; }
+.documents-list li { font-size: .84rem; display: flex; flex-wrap: wrap; gap: .2rem; align-items: baseline; }
+.documents-list .addr { color: var(--ink); }
+.documents-list .ids { color: var(--muted); }
+.documents-list a { color: var(--ink); text-decoration: none; }
+.documents-list a:hover { text-decoration: underline; }
 .history {
   list-style: none;
   margin: 0;
@@ -364,29 +368,6 @@ button:active { transform: scale(.98); }
   flex: 0 0 auto;
 }
 .history li.on a { background: rgba(10,132,255,.15); border-color: rgba(10,132,255,.4); }
-.pieces {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: .6rem;
-}
-.pieces li {
-  display: flex;
-  flex-direction: column;
-  gap: .25rem;
-  font-size: .87rem;
-  padding-top: .55rem;
-  border-top: 1px solid var(--line);
-}
-.pieces li:first-child { border-top: none; padding-top: 0; }
-.pieces .id { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .78rem; }
-.pieces .addr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-.pieces .title { color: var(--muted); font-size: .8rem; }
-.pieces .scores { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .15rem; }
-.pieces .score { color: var(--muted); font-variant-numeric: tabular-nums; }
-.pieces .note { color: var(--muted); font-size: .78rem; }
 .footnote { margin: .65rem 0 0; font-size: .76rem; color: var(--muted); }
 .notice {
   margin-top: .9rem;
@@ -609,14 +590,16 @@ def escape(text: str) -> str:
     return html.escape(str(text), quote=True)
 
 
-def piece_link(name: str, label: str = "") -> str:
+def piece_link(name: str, label: str = "", title: str = "") -> str:
     """The name of a piece, as a link to the piece itself.
 
     The link is the way to the words behind a claim: the reader doubts the
-    answer and wants to see the place it came from.
+    answer and wants to see the place it came from. The title says where in
+    the document the piece is, and what it scored.
     """
     said = escape(label or str(name))
-    return f'<a class="cite" href="/piece/{escape(quote(str(name), safe=""))}">{said}</a>'
+    told = f' title="{escape(title)}"' if title else ""
+    return f'<a class="cite" href="/piece/{escape(quote(str(name), safe=""))}"{told}>{said}</a>'
 
 
 def document_link(source: str, label: str = "") -> str:
@@ -790,85 +773,52 @@ def history_item(trace: str, question: str, when: str, meta: str, chosen: bool =
     )
 
 
-def piece(
-    identifier: str,
-    address: str = "",
-    title: str = "",
-    scores: Sequence[tuple[str, str]] = (),
-    note: str = "",
-) -> str:
-    """One piece behind an answer: where it is, and how it scored.
-
-    The name of the piece is a link to the piece itself: the reader who
-    doubts the answer goes there and sees the words. The address is shown by
-    its name: the reader knows the name of the document, and the path of it
-    is for the machine. The whole path is in the title of the name, for the
-    reader who wants to know where the file is.
-
-    A score that is not there is not shown: an empty field is not a value, and
-    a zero would say the piece scored nothing when nobody asked the reranker.
-    """
-    parts = []
-    if identifier:
-        parts.append(f'<span class="id">{piece_link(identifier)}</span>')
-    if address:
-        parts.append(
-            f'<span class="addr" title="{escape(address)}">{document_link(address, Path(address).name)}</span>'
-        )
-    if title:
-        parts.append(f'<span class="title">{escape(title)}</span>')
-    line = " ".join(parts)
-    chips = "".join(f'<span class="chip score">{escape(label)} {escape(value)}</span>' for label, value in scores)
-    if chips:
-        line += f'<div class="scores">{chips}</div>'
-    if note:
-        line += f'<div class="note">{escape(note)}</div>'
-    return "<li>" + line + "</li>"
-
-
-def pieces_card(items: str, title: str, note: str = "") -> str:
-    """The pieces behind an answer, and what their scores are."""
-    if not items:
-        return ""
-    line = f'<h2>{escape(title)}</h2><ul class="pieces">{items}</ul>'
-    if note:
-        line += f'<p class="footnote">{escape(note)}</p>'
-    return line
-
-
 def card(body: str) -> str:
     """A card of the page: a panel of glass with the body of it in it."""
     return f'<section class="glass card">{body}</section>'
 
 
-def documents_of(sources: Sequence[str], label: str = "") -> str:
-    """The documents a turn needed, as a line at the end of the turn.
+def document_line(source: str, pieces: Sequence[tuple[str, str]]) -> str:
+    """One document of a turn: its name, and after a colon the names of its pieces.
+
+    A turn needed several pieces of the same document, and they are one
+    line: the name of the document, a colon, and the names of the pieces.
+    The name of the document is a link to its page, and the name of a piece
+    is a link to the piece itself.
+    """
+    said = document_link(source, Path(str(source)).name)
+    names = ", ".join(piece_link(name, "", title) for name, title in pieces)
+    return f'<li><span class="addr">{said}</span>: <span class="ids">{names}</span></li>'
+
+
+def documents_of(
+    documents: Sequence[tuple[str, Sequence[tuple[str, str]]]],
+    label: str = "",
+    note: str = "",
+) -> str:
+    """The documents a turn needed, one line each, at the end of the turn.
 
     A document is not a thing of the page but of the answer that needed it:
     the documents of the index are not listed once for the whole page, they
-    stand at the end of the turn they belong to. The name of a document is
-    a link to its page, and the whole path is in the title of it.
+    stand at the end of the turn they belong to. One document is one line:
+    its name, and after a colon the names of the pieces of it that the turn
+    used. The reader sees which book the answer came from, and which words
+    of it, without a list that takes the room of the answer.
     """
-    seen: list[str] = []
-    for source in sources:
-        name = str(source)
-        if name and name not in seen:
-            seen.append(name)
-    if not seen:
+    if not documents:
         return ""
-    links = " ".join(document_link(name, Path(name).name) for name in seen)
-    said = f'<span class="label">{escape(label)}</span> ' if label else ""
-    return f'<div class="documents">{said}{links}</div>'
+    lines = "".join(document_line(source, pieces) for source, pieces in documents)
+    said = f"<h2>{escape(label)}</h2>" if label else ""
+    tail = f'<p class="footnote">{escape(note)}</p>' if note else ""
+    return f'<div class="documents">{said}<ul class="documents-list">{lines}</ul>{tail}</div>'
 
 
 def turn(
     question: str,
     answer: str,
     notes: str = "",
-    pieces: str = "",
+    documents: str = "",
     names: Sequence[str] = (),
-    sources: Sequence[str] = (),
-    label: str = "",
     anchor: str = "",
 ) -> str:
     """One turn of the talk: the question on the left, the answer on the right.
@@ -889,10 +839,8 @@ def turn(
         told += f'<div class="answer">{cited(answer, names)}</div>'
     if notes:
         told += f'<div class="notes">{notes}</div>'
-    if pieces:
-        told += pieces
-    if sources:
-        told += documents_of(sources, label)
+    if documents:
+        told += documents
     if told:
         line += f'<div class="told">{told}</div>'
     return card(line + "</div>")

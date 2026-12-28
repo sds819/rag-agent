@@ -52,7 +52,11 @@ def _index(db: str) -> None:
 
 
 def _run(db: str, trace: str = "t-1", question: str = "what is the window?") -> None:
-    """A run in the history: a question, an answer, and the piece behind it."""
+    """A run in the history: a question, an answer, and the pieces behind it.
+
+    Two of the pieces are of the same document, and one is of another: the
+    documents of the turn are two, and the first one has two pieces.
+    """
     store = Store(db, "default")
     store.write_run(
         Run(
@@ -75,10 +79,32 @@ def _run(db: str, trace: str = "t-1", question: str = "what is the window?") -> 
                         "score_rerank": None,
                         "tokens": 128,
                         "flagged": False,
-                    }
+                    },
+                    {
+                        "id": "doc-2",
+                        "source": "docs/DESIGN.md",
+                        "title": "Design > Search",
+                        "score_fused": 0.0164,
+                        "score_rerank": None,
+                        "tokens": 64,
+                        "flagged": False,
+                    },
+                    {
+                        "id": "doc-3",
+                        "source": "docs/other.md",
+                        "title": "Other",
+                        "score_fused": 0.0164,
+                        "score_rerank": None,
+                        "tokens": 32,
+                        "flagged": False,
+                    },
                 ]
             },
-            citations=[{"id": "doc-1", "valid": True}],
+            citations=[
+                {"id": "doc-1", "valid": True},
+                {"id": "doc-2", "valid": True},
+                {"id": "doc-3", "valid": True},
+            ],
             answer="the room of the context",
         )
     )
@@ -117,7 +143,7 @@ def test_the_question_stands_on_the_left_and_the_answer_on_the_right(served):
 
     turn = page[page.index('<div class="turn">') : page.index("</section>", page.index('<div class="turn">'))]
     assert turn.index('class="said"') < turn.index('class="told"')
-    assert ".said { flex: 0 0 32%;" in page
+    assert ".said { flex: 0 1 auto; max-width: 42%;" in page
     assert ".told { flex: 1 1 auto;" in page
     assert "@media (max-width: 52rem)" in page
     assert ".turn { flex-direction: column;" in page
@@ -135,7 +161,7 @@ def test_the_documents_of_a_turn_stand_at_the_end_of_it(served):
 
     page = _get(address, "/?run=t-1")
 
-    said = '<div class="documents"><span class="label">the documents of this turn:</span>'
+    said = "<h2>the documents of this turn:</h2>"
     assert said in page
     assert '<a href="/documents?document=docs%2FDESIGN.md" title="docs/DESIGN.md">DESIGN.md</a>' in page
     assert page.index(said) > page.index("the room of the context")
@@ -192,3 +218,46 @@ def test_the_talk_of_the_page_is_written_in_the_order_it_was_spoken(served):
     talk = page[page.index('<div class="scroll">') :]
     assert talk.index("the older question") < talk.index("the newer question")
     assert "flex-direction: column-reverse" not in page
+
+
+def test_the_words_about_the_names_stand_once_and_the_names_follow(served):
+    """The words about the names of a turn stand once.
+
+    A turn names many pieces and says about them the same thing: the words
+    stand once, and the names follow them. The row does not take the room of
+    the answer.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    assert page.count("the name points at a piece of the library") == 1
+    said = '<span class="chip id">'
+    assert said in page
+    names = page[page.index(said) : page.index("</span>", page.index(said))]
+    assert names.count("<a") == 3
+    assert "doc-1" in names and "doc-2" in names and "doc-3" in names
+
+
+def test_a_document_of_a_turn_is_one_line_with_the_pieces_of_it(served):
+    """A document of a turn is one line: its name, and after it its pieces.
+
+    Two pieces of the same document are one line, and two documents are two
+    lines: the reader sees which book the answer came from, and which words
+    of it, without a list that takes the room of the answer.
+    """
+    server, address = served
+    _index(server.db)
+    _run(server.db)
+
+    page = _get(address, "/?run=t-1")
+
+    start = page.index('<ul class="documents-list">')
+    lines = page[start : page.index("</ul>", start)]
+    assert lines.count("<li>") == 2
+    assert "DESIGN.md</a></span>: " in lines
+    assert "doc-1</a>, <a" in lines
+    assert "doc-2</a>" in lines
+    assert "other.md</a></span>: " in lines
