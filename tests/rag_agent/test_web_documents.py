@@ -250,6 +250,29 @@ def test_the_page_asks_before_a_document_is_deleted(served, tmp_path):
     assert "a.md" in _get(address, "/documents")
 
 
+def test_the_question_of_the_deletion_looks_like_a_warning(served, tmp_path):
+    """The question says what goes, and the two ways stand side by side.
+
+    The safe way and the way that takes it away are two buttons of the same
+    row: the reader sees both of them at once.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert '<div class="ask">' in page
+    assert "delete this document?" in page
+    assert "the file goes, and its pieces leave the index" in page
+    assert '<div class="name">a.md</div>' in page
+    assert '<div class="ways">' in page
+    assert 'class="quiet"' in page
+    assert 'class="danger"' in page
+    """The way out of the question keeps the document of the reader."""
+    assert "quiet=1" in page
+
+
 def test_a_document_is_deleted_with_its_pieces(served, monkeypatch, tmp_path):
     """The file goes from the disk, and the pieces go from the index.
 

@@ -465,6 +465,7 @@ button:active { transform: scale(.98); }
   pointer-events: auto;
   position: relative;
   width: min(34rem, 92vw);
+  min-width: min(21rem, 90vw);
   max-height: 84vh;
   overflow-y: auto;
   padding: 1.15rem 1.25rem;
@@ -472,9 +473,63 @@ button:active { transform: scale(.98); }
   box-shadow: 0 20px 60px rgba(0,0,0,.34);
 }
 .toasts-box .progress { margin-top: 0; }
-.toasts-box .notice { margin-top: 0; }
+.toasts-box .notice {
+  margin-top: 0;
+  padding: 0 3.4rem 0 0;
+  border: none;
+  background: none;
+  font-size: .92rem;
+  text-align: center;
+}
 .toasts-box .notice + .progress { margin-top: .7rem; }
-.toasts-box .ask h2 { margin: 0 0 .5rem; font-size: 1rem; font-weight: 620; }
+/* The question that asks whether a document is deleted is a warning, and it
+   looks like one: the title is in the colour of the bad, the name of the
+   document is a chip, and the two ways stand side by side — the one that
+   keeps it and the one that takes it away. The close of the box is not there:
+   "keep it" is the way out of it. */
+.toasts-box:has(.ask) { width: min(27rem, 92vw); }
+.toasts-box:has(.ask) .toasts-close { display: none; }
+.toasts-box .ask { text-align: center; }
+.toasts-box .ask h2 {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 640;
+  color: var(--bad);
+}
+.toasts-box .ask .what { margin: .45rem 0 0; font-size: .88rem; color: var(--muted); }
+.toasts-box .ask .name {
+  display: inline-block;
+  margin-top: .85rem;
+  padding: .28rem .75rem;
+  border-radius: 999px;
+  background: rgba(122,122,140,.14);
+  border: 1px solid var(--line);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: .84rem;
+  word-break: break-all;
+}
+.toasts-box .ask .ways {
+  display: flex;
+  justify-content: center;
+  gap: .55rem;
+  margin-top: 1.15rem;
+}
+.toasts-box .ask .ways .quiet {
+  padding: .58rem 1.15rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(122,122,140,.13);
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 600;
+  font-size: .92rem;
+}
+.toasts-box .ask .ways .quiet:hover { background: rgba(122,122,140,.22); }
+.toasts-box .ask .ways .danger {
+  padding: .58rem 1.15rem;
+  background: linear-gradient(180deg, #e0574f, var(--bad));
+  box-shadow: 0 6px 18px rgba(198,47,39,.28);
+}
 .toasts-close {
   position: absolute;
   top: .6rem;
@@ -1537,30 +1592,36 @@ def ingest_form(token: str, source: str, label: str) -> str:
     return f'<div class="act">{body}</div>'
 
 
-def delete_form(token: str, name: str, said: dict[str, str]) -> str:
+def delete_form(token: str, name: str, said: dict[str, str], back: str = "") -> str:
     """The question that asks whether a document is deleted.
 
     The deletion takes two things away: the file the user brought, and the
-    pieces of it in the index. The card says both, and the button is the
-    only way to say yes — the page has no script, so the reader is asked.
+    pieces of it in the index. The question says both, the name of the
+    document stands under it, and the two ways stand side by side: the one
+    that keeps it and the one that takes it away. The button is the only
+    way to say yes — the page has no script, so the reader is asked.
 
     The name of the document is in the form and in the address, and the
     token of the page is with it: the deletion comes from the page of the
     user and not from anywhere.
     """
     title = escape(said.get("delete_this_document", "delete this document?"))
+    what = escape(said.get("the_file_goes_and_its_pieces_leave", "the file goes"))
     yes = escape(said.get("delete_it", "delete it"))
     no = escape(said.get("keep_it", "keep it"))
     return (
         '<div class="ask">'
         f"<h2>{title}</h2>"
-        f'<p class="footnote">{escape(name)}</p>'
+        f'<p class="what">{what}</p>'
+        f'<div class="name">{escape(name)}</div>'
         '<form method="post" action="/documents/delete">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<input type="hidden" name="document" value="{escape(name)}">'
-        f'<button type="submit">{yes}</button>'
+        '<div class="ways">'
+        f'<a class="quiet" href="{escape(back or "/documents")}">{no}</a>'
+        f'<button type="submit" class="danger">{yes}</button>'
+        "</div>"
         "</form>"
-        f'<p class="footnote"><a href="/documents">{no}</a></p>'
         "</div>"
     )
 

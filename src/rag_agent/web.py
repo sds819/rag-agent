@@ -1173,6 +1173,7 @@ class Handler(BaseHTTPRequestHandler):
             "delete_it",
             "keep_it",
             "delete_this_document",
+            "the_file_goes_and_its_pieces_leave",
             "the_document_is_gone",
         ]
         return {name: words.text(name, language) for name in said}
@@ -1758,7 +1759,8 @@ class Handler(BaseHTTPRequestHandler):
         Nothing is deleted by the asking: the card is the page of the
         reader, and the button on it is the way out of the list.
         """
-        return page.delete_form(self.token, name, self._words_of_the_documents_page())
+        said = self._words_of_the_documents_page()
+        return page.delete_form(self.token, name, said, self._quiet_url(name))
 
     def _delete_the_document(self, name: str) -> None:
         """The document the user brought is deleted, and its pieces go with it.

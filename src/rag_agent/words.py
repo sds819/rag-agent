@@ -924,8 +924,12 @@ WORDS: dict[str, dict[str, str]] = {
         "zh": "留着它",
     },
     "delete_this_document": {
-        "en": "delete this document? the file goes, and its pieces leave the index",
-        "zh": "删掉这份文档？文件会走，它的块会离开索引",
+        "en": "delete this document?",
+        "zh": "删掉这份文档？",
+    },
+    "the_file_goes_and_its_pieces_leave": {
+        "en": "the file goes, and its pieces leave the index",
+        "zh": "文件会走，它的块会离开索引",
     },
     "the_document_is_gone": {
         "en": "the document is gone: the file and its pieces are away",
