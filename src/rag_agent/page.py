@@ -344,19 +344,22 @@ button:active { transform: scale(.98); }
 .documents-list .ids { color: var(--muted); }
 .documents-list a { color: var(--ink); text-decoration: none; }
 .documents-list a:hover { text-decoration: underline; }
-/* The head of a card: the name of it, and what one may do with it. */
+/* The head of a card: the name of it, and what one may do with it.
+   The name stands on a line of its own, at the left — it keeps the whole
+   width of the card and does not break in the middle of a word. */
 .card-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: .6rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: .5rem;
   margin-bottom: .85rem;
 }
 .card-head h2 { margin: 0; }
 /* A new conversation: the button of it is a link, because the page has no
-   script — the server makes the talk, and the browser follows it. */
+   script — the server makes the talk, and the browser follows it. The
+   button stands on the line under the name, at the right of the card. */
 .new-talk {
-  flex: 0 0 auto;
+  align-self: flex-end;
   font-size: .78rem;
   color: var(--ink);
   text-decoration: none;
