@@ -1,8 +1,9 @@
 """The page of the agent: the glass, the form, and what the last question brought.
 
 The page is HTML written here, and there is **one** script in it: the page of
-the documents watches the progress of a read over a stream, and a stream is
-read by a script and by nothing else. Every other page is HTML alone — the
+the documents watches the progress of a read over a stream, and watches the
+writing of a document into the index behind a mask, and a stream is read by a
+script and by nothing else. Every other page is HTML alone — the
 server sends the page, the browser sends the question back, the server sends
 the page again. A page that needs a script to be read is a page that a reader
 without a script cannot read, and only the page of the documents asks for one.
@@ -511,7 +512,7 @@ button:active { transform: scale(.98); }
   white-space: nowrap;
 }
 .way-in { display: flex; flex-direction: column; }
-.way-in .act { display: flex; justify-content: flex-end; margin-top: auto; }
+.act { display: flex; justify-content: flex-end; margin-top: auto; }
 .field label { font-size: .82rem; color: var(--muted); }
 input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width: 100%; }
 .raw {
@@ -537,6 +538,26 @@ input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width:
    a dash when it is not. The words of it are in the title of the mark. */
 .files .mark { margin-left: .45rem; font-size: .9rem; color: var(--muted); }
 .files .mark.on { color: var(--good); }
+/* The mask over the page while a document is written into the index: the page
+   does not move, and the reader watches the work instead of a blank page. */
+.veil {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: rgba(20,20,30,.26);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+}
+.veil[hidden] { display: none; }
+.veil-card { min-width: 18rem; max-width: 26rem; padding: 1.4rem 1.5rem; text-align: center; }
+.veil-card h2 { margin: 0 0 .85rem; font-size: 1rem; font-weight: 620; }
+.bar { height: .45rem; border-radius: 999px; background: var(--glass-strong); overflow: hidden; }
+.fill { height: 100%; width: 0; background: var(--accent); transition: width .25s ease; }
+.veil-text { margin-top: .7rem; font-size: .84rem; color: var(--muted); min-height: 1.2rem; }
+.veil-done { margin-top: .7rem; font-size: .86rem; }
+.veil-close { margin-top: .9rem; }
 /* A name of a piece is a link: the reader who doubts the answer follows it
    and sees the words behind the claim. */
 .cite { color: var(--accent); text-decoration: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -1011,6 +1032,7 @@ DOCUMENTS_TAIL = Template(
   </div>
   </div>
 </main>
+$veil
 $watch
 </body>
 </html>
@@ -1021,8 +1043,8 @@ $watch
 The notice is here and not in the head: what was not read of the document
 is known only when the document has been read.
 
-The script is at the end of the page: it looks for the box of the progress,
-and the box is there by then.
+The mask and the script are at the end of the page: they look for the things
+they work on, and those things are there by then.
 """
 
 
@@ -1087,29 +1109,33 @@ def documents_tail(view: Documents) -> str:
         form=view.form,
         panes=panes,
         uploads=view.uploads,
-        watch=watch_script(view.watch),
+        veil=veil(view.placeholders),
+        watch=page_script(view.watch),
     )
 
 
-def watch_script(url: str) -> str:
-    """The script that watches the progress of a read: the page's one script.
+def page_script(watch: str) -> str:
+    """The one script of the page of the documents.
 
-    The progress comes over a stream, and a stream is read by a script and by
-    nothing else. The script does one thing: it writes the newest line of the
-    progress into the box of it, and when the read is over it asks for the
-    page again — once, and not every two seconds.
+    It does two things. It watches the progress of a read over a stream and
+    writes the newest line into the box of it; when the read is over it asks
+    for the page again — once, and not every two seconds. And it watches the
+    writing of a document into the index without moving the page: the reader
+    sees the work behind a mask, the page stays where it is, and the document
+    is marked as indexed when the work is over.
 
-    The line is written as text and not as markup: what the reader of the
-    document says is not markup of the page.
+    The words of the page are the words of the server: the script writes them
+    into the page and writes none of its own. The line of the progress is
+    written as text and not as markup: what the reader of the document says
+    is not markup of the page.
     """
-    if not url:
-        return ""
     return (
         "<script>"
         "(function(){"
         'var box=document.querySelector(".progress");'
-        "if(!box){return;}"
-        f"var stream=new EventSource({json.dumps(url)});"
+        f"var watch={json.dumps(watch)};"
+        "if(box&&watch){"
+        "var stream=new EventSource(watch);"
         "stream.onmessage=function(event){"
         'if(event.data==="done"){stream.close();location.reload();return;}'
         'var line=document.createElement("div");'
@@ -1117,6 +1143,70 @@ def watch_script(url: str) -> str:
         "line.textContent=event.data;"
         "box.replaceChildren(line);"
         "};"
+        "}"
+        'var veil=document.querySelector(".veil");'
+        'var form=document.querySelector("form.ingest");'
+        "if(!veil||!form){return;}"
+        'var said=veil.querySelector(".veil-text");'
+        'var fill=veil.querySelector(".fill");'
+        'var done=veil.querySelector(".veil-done");'
+        'var close=veil.querySelector(".veil-close");'
+        'var tick=veil.getAttribute("data-tick")||"";'
+        "close.addEventListener('click',function(){veil.hidden=true;});"
+        "function show(html){"
+        'var doc=new DOMParser().parseFromString(html,"text/html");'
+        'var lines=doc.querySelectorAll(".progress-line");'
+        "if(lines.length){"
+        "var last=lines[lines.length-1];"
+        "said.textContent=last.textContent;"
+        'var all=Number(last.getAttribute("data-total")||0);'
+        'var now=Number(last.getAttribute("data-done")||0);'
+        "if(all>0){fill.style.width=(100*now/all)+'%';}"
+        "}"
+        'var notices=doc.querySelectorAll(".notice");'
+        "if(notices.length){"
+        "var notice=notices[notices.length-1];"
+        "done.textContent=notice.textContent;"
+        "done.hidden=false;"
+        "}"
+        "}"
+        "function mark(){"
+        "var source=form.querySelector('input[name=source]').value;"
+        'var name=source.split("/").pop();'
+        'var items=document.querySelectorAll(".files li");'
+        "for(var i=0;i<items.length;i++){"
+        'var link=items[i].querySelector("a");'
+        'if(!link||link.getAttribute("href").indexOf(encodeURIComponent(name))<0){continue;}'
+        'var mark=items[i].querySelector(".mark");'
+        "if(!mark){continue;}"
+        'mark.className="mark on";'
+        'mark.textContent="☑";'
+        "mark.title=tick;"
+        "}"
+        "}"
+        'form.addEventListener("submit",function(event){'
+        "event.preventDefault();"
+        "veil.hidden=false;"
+        "done.hidden=true;"
+        "fill.style.width='0%';"
+        "fetch(form.action,{method:'POST',body:new FormData(form)})"
+        ".then(function(response){"
+        "if(!response.body){return response.text().then(show);}"
+        "var reader=response.body.getReader();"
+        "var decoder=new TextDecoder();"
+        "var html='';"
+        "function pump(){"
+        "return reader.read().then(function(step){"
+        "if(step.done){mark();return;}"
+        "html+=decoder.decode(step.value,{stream:true});"
+        "show(html);"
+        "return pump();"
+        "});"
+        "}"
+        "return pump();"
+        "})"
+        ".catch(function(error){said.textContent=String(error);});"
+        "});"
         "})();"
         "</script>"
     )
@@ -1133,14 +1223,19 @@ def render_documents(view: Documents) -> str:
     return documents_head(view) + documents_tail(view)
 
 
-def progress_line(text: str) -> str:
+def progress_line(text: str, done: int = 0, total: int = 0) -> str:
     """A line of the progress of the parse: where the reader is now.
 
     The lines come one after the other while the document is read, and the
     page shows the newest one: the older ones stay in the page, but they are
     not seen.
+
+    The numbers of the work are in the line as attributes, so that a script
+    can draw a bar of them without reading the words: the words are in the
+    language of the reader, the numbers are the same in every language.
     """
-    return f'<div class="progress-line">{escape(text)}</div>'
+    numbers = f' data-done="{int(done)}" data-total="{int(total)}"' if total else ""
+    return f'<div class="progress-line"{numbers}>{escape(text)}</div>'
 
 
 def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
@@ -1248,15 +1343,45 @@ def ingest_form(token: str, source: str, label: str) -> str:
 
     The button says what it costs: the embedding model is asked, and the
     model may have no price at all.
+
+    The button stands at the bottom right of the card: it is the last thing
+    the reader does with a document, and the eye goes there last. The form
+    carries a name of its own, so that the script of the page knows which
+    form is the one that writes a document into the index.
     """
     body = (
-        f'<form method="post" action="/documents/ingest">'
+        f'<form class="ingest" method="post" action="/documents/ingest">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<input type="hidden" name="source" value="{escape(source)}">'
         f'<button type="submit">{escape(label)}</button>'
         "</form>"
     )
-    return body
+    return f'<div class="act">{body}</div>'
+
+
+def veil(said: dict[str, str]) -> str:
+    """The mask over the page while a document is written into the index.
+
+    The mask says what is going on and shows how far it is: the page does
+    not move, and the reader watches the work instead of a blank page.
+
+    The words of the tick are in the mask as well: the script marks the
+    document as indexed when the work is over, and the mark of a document is
+    a word of the page like any other.
+    """
+    title = escape(said.get("the_document_goes_into_the_index", "the document goes into the index"))
+    close = escape(said.get("close", "close"))
+    tick = escape(said.get("in_the_index", "in the index"))
+    return (
+        f'<div class="veil" hidden data-tick="{tick}">'
+        '<div class="veil-card glass">'
+        f"<h2>{title}</h2>"
+        '<div class="bar"><div class="fill"></div></div>'
+        '<div class="veil-text"></div>'
+        '<div class="veil-done" hidden></div>'
+        f'<button type="button" class="veil-close">{close}</button>'
+        "</div></div>"
+    )
 
 
 # ---- the page of a piece ----

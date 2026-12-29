@@ -911,6 +911,14 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document was cut into these pieces; each of them is what the search finds",
         "zh": "文档被切成了这些块；每一块都是检索找得到的东西",
     },
+    "the_document_goes_into_the_index": {
+        "en": "the document goes into the index",
+        "zh": "文档正在写进索引",
+    },
+    "close": {
+        "en": "close",
+        "zh": "关闭",
+    },
     "the_uploads": {
         "en": "the documents you brought",
         "zh": "你拿进来的文档",

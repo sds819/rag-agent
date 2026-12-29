@@ -173,7 +173,16 @@ def _notices_of(read: Any, language: str) -> str:
     return "".join(page.note(_escape(document.notice_words(notice, language))) for notice in read.notices)
 
 
-def _pages_of(say: Callable[[str], None] | None, language: str) -> Callable[[int, int | None], None] | None:
+Said = Callable[[str, int, int], None]
+"""The words of the progress, and the numbers of the work behind them.
+
+The numbers let the page draw a bar of the work without reading the words:
+the words are in the language of the reader, the numbers are the same in
+every language.
+"""
+
+
+def _pages_of(say: Said | None, language: str) -> Callable[[int, int | None], None] | None:
     """The pages of a document, said as they are read.
 
     A reader that counts its pages says which page it is on. A reader that
@@ -185,34 +194,34 @@ def _pages_of(say: Callable[[str], None] | None, language: str) -> Callable[[int
 
     def pages(done: int, total: int | None) -> None:
         if total is None:
-            say(words.text("the_document_is_being_read", language))
+            say(words.text("the_document_is_being_read", language), 0, 0)
             return
-        say(words.text("the_page_is_being_read", language).format(done=done, total=total))
+        say(words.text("the_page_is_being_read", language).format(done=done, total=total), done, total)
 
     return pages
 
 
-def _asked(say: Callable[[str], None] | None, language: str) -> Asked | None:
+def _asked(say: Said | None, language: str) -> Asked | None:
     """The texts the model is asked for, said while it is asked."""
     if say is None:
         return None
 
     def progress(done: int, total: int) -> None:
-        say(words.text("the_pieces_are_being_asked", language).format(done=done, total=total))
+        say(words.text("the_pieces_are_being_asked", language).format(done=done, total=total), done, total)
 
     return progress
 
 
-def _reading(say: Callable[[str], None] | None, language: str) -> Progress | None:
+def _reading(say: Said | None, language: str) -> Progress | None:
     """The pages of the document, said while it is read."""
     if say is None:
         return None
 
     def progress(source: str, done: int, total: int | None) -> None:
         if total is None:
-            say(words.text("the_document_is_being_read", language))
+            say(words.text("the_document_is_being_read", language), 0, 0)
             return
-        say(words.text("the_page_is_being_read", language).format(done=done, total=total))
+        say(words.text("the_page_is_being_read", language).format(done=done, total=total), done, total)
 
     return progress
 
@@ -1130,6 +1139,8 @@ class Handler(BaseHTTPRequestHandler):
             "tokens",
             "write_into_the_index",
             "the_ingest_costs",
+            "the_document_goes_into_the_index",
+            "close",
         ]
         return {name: words.text(name, language) for name in said}
 
@@ -1298,11 +1309,11 @@ class Handler(BaseHTTPRequestHandler):
         if parses is not None:
             parses.finish(source, original, parsed, trouble)
 
-    def _say_to_the_parse(self, source: str) -> Callable[[str], None]:
+    def _say_to_the_parse(self, source: str) -> Said:
         """The progress of the read goes to the table of the parses."""
         parses = self.parses
 
-        def say(text: str) -> None:
+        def say(text: str, done: int = 0, total: int = 0) -> None:
             """The read says where it is."""
             if parses is not None:
                 parses.say(source, text)
@@ -1346,9 +1357,13 @@ class Handler(BaseHTTPRequestHandler):
         view.notice = self._ingest(source, say=self._progress)
         self._say(page.documents_tail(view))
 
-    def _progress(self, text: str) -> None:
-        """A line of the progress of the parse, said to the one who waits."""
-        self._say(page.progress_line(text))
+    def _progress(self, text: str, done: int = 0, total: int = 0) -> None:
+        """A line of the progress of the parse, said to the one who waits.
+
+        The numbers of the work are in the line as well: the page draws a bar
+        of them while a document is written into the index.
+        """
+        self._say(page.progress_line(text, done, total))
 
     def _where(self, shown: str) -> str:
         """Where the document that is shown is: a path, or a name in the home.
@@ -1385,7 +1400,7 @@ class Handler(BaseHTTPRequestHandler):
         self,
         source: str,
         said: dict[str, str],
-        say: Callable[[str], None] | None = None,
+        say: Said | None = None,
         wanted: str = "",
     ) -> tuple[str, str, str]:
         """The document is read and cut into its pieces.
@@ -1446,7 +1461,7 @@ class Handler(BaseHTTPRequestHandler):
         """The words of the parse are kept: the user may write the document
         into the index, and the document is not read again for that."""
         if say is not None:
-            say(words.text("the_document_is_being_cut", language))
+            say(words.text("the_document_is_being_cut", language), 0, 0)
         wanted = wanted or self._wanted_piece_of(source)
         items = []
         for piece in chunk_document(text, str(path)):
@@ -1463,7 +1478,7 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 )
         if say is not None:
-            say(words.text("the_document_is_read", language).format(count=len(items)))
+            say(words.text("the_document_is_read", language).format(count=len(items)), 0, 0)
         action = page.ingest_form(self.token, str(path), said["write_into_the_index"])
         return (
             page.original(text, said["the_original"]),
@@ -1482,7 +1497,7 @@ class Handler(BaseHTTPRequestHandler):
     def _documents_of(
         self,
         path: Path,
-        say: Callable[[str], None] | None,
+        say: Said | None,
         language: str,
     ) -> Documents:
         """The document for the index: the words of the parse, or a new reading.
@@ -1500,7 +1515,7 @@ class Handler(BaseHTTPRequestHandler):
         if read is None:
             return read_documents([path], None, progress=_reading(say, language))
         if say is not None:
-            say(words.text("the_words_of_the_parse_are_used", language))
+            say(words.text("the_words_of_the_parse_are_used", language), 0, 0)
         stat = path.stat()
         found = Documents()
         found.items.append(
@@ -1518,7 +1533,7 @@ class Handler(BaseHTTPRequestHandler):
             found.notices.append((str(path), notice))
         return found
 
-    def _ingest(self, source: str, say: Callable[[str], None] | None = None) -> str:
+    def _ingest(self, source: str, say: Said | None = None) -> str:
         """The document goes into the index: the embedding model is asked.
 
         The reading of the document is said while it goes, and so is the

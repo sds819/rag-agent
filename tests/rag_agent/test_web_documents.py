@@ -19,6 +19,7 @@ from urllib.parse import quote, urlencode
 import pytest
 
 from rag_agent import document, index, web
+from rag_agent import page as markup
 from rag_agent.store import Store
 
 from .documents import pdf_placed
@@ -183,6 +184,62 @@ def test_the_documents_of_the_index_are_not_a_list_of_their_own(served):
     page = _get(address, "/documents")
     assert "the documents of the index" not in page
     assert "nothing is indexed yet" not in page
+
+
+def test_the_button_that_writes_into_the_index_stands_at_the_bottom_right(served):
+    """The button that writes the document into the index is at the bottom right.
+
+    The button is the last thing the reader does with a document, and the eye
+    goes there last: it stands at the bottom right of the card of the pieces.
+    """
+    _, address = served
+    page = _post(address, "the-token", "/documents", files={"file": ("notes.md", DOCUMENT.encode())})
+    assert '<div class="act"><form class="ingest" method="post" action="/documents/ingest">' in page
+    assert ".act { display: flex; justify-content: flex-end; margin-top: auto; }" in page
+
+
+def test_the_page_of_the_documents_has_a_mask_for_the_write(served):
+    """While the document goes into the index, a mask says so.
+
+    The page does not move: the reader watches the work behind a mask, and
+    the mask has a bar of how far the work is.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert '<div class="veil" hidden' in page
+    assert "the document goes into the index" in page
+    assert '<div class="bar"><div class="fill"></div></div>' in page
+    assert "close" in page
+
+
+def test_the_script_of_the_page_does_not_move_the_page(served):
+    """The click on the button does not move the page: the script does the work.
+
+    The script takes the form, keeps the page where it is, and draws the bar
+    of the work while the document goes into the index.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert 'form.addEventListener("submit"' in page
+    assert "event.preventDefault();" in page
+    assert "fetch(form.action,{method:'POST'" in page
+    assert "fill.style.width=(100*now/all)" in page
+    assert 'mark.textContent="☑"' in page
+
+
+def test_the_line_of_the_progress_carries_the_numbers_of_the_work():
+    """The bar of the mask is drawn of the numbers of the work.
+
+    The numbers are in the line of the progress, so that the script does not
+    have to read the words of the reader to know how far the work is: the
+    words are in a language, the numbers are the same in every language.
+    """
+    line = markup.progress_line("the page is being read: page 1 of 79", 1, 79)
+    assert 'data-done="1"' in line
+    assert 'data-total="79"' in line
+    assert markup.progress_line("the document is being read") == (
+        '<div class="progress-line">the document is being read</div>'
+    )
 
 
 def test_a_file_that_was_chosen_is_shown_and_cut(served):
