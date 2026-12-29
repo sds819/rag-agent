@@ -1208,7 +1208,7 @@ DOCUMENTS_HEAD = Template(
 <title>rag-agent</title>
 <style>$style</style>
 </head>
-<body data-watch="$watch">
+<body data-watch="$watch" data-document="$document">
 <main class="page wide">
   <div class="aurora"></div>
   <div class="sheet">
@@ -1292,6 +1292,8 @@ class Documents:
     uploads: str = ""
     watch: str = ""
     """The address of the stream of the progress, when a document is read."""
+    document: str = ""
+    """The name of the document the page is about: the page asks for it again."""
     progress: str = ""
     """The last line of the progress of the read."""
     close: str = ""
@@ -1312,6 +1314,7 @@ def documents_head(view: Documents) -> str:
         collection=view.collection,
         progress=view.progress,
         watch=escape(view.watch),
+        document=escape(view.document),
         about=escape(view.about),
         close=close_of_the_box(view.close, view.placeholders),
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
@@ -1361,7 +1364,9 @@ def page_script(watch: str) -> str:
     document, the pieces it was cut into, and the list of the documents.
     The address of the stream comes with the new page: the server says
     where the read is, and the page watches it there — the body of the page
-    carries it, so it is taken from the page that is new.
+    carries it, so it is taken from the page that is new. The name of the
+    document comes with it too: the page asks for that document again, and
+    the words of it come back to the reader.
     It brings a document in, it asks whether a document is deleted and it
     deletes it, and it writes a document into the index behind a mask.
 
@@ -1392,18 +1397,25 @@ def page_script(watch: str) -> str:
         "swap('.col.center',doc.querySelector('.col.center'));"
         "swap('.col.right',doc.querySelector('.col.right'));"
         "if(!quiet){swap('.toasts',doc.querySelector('.toasts'));}"
-        "watch_of(doc);"
+        "carry(doc);"
         "listen();"
         "}"
-        "function watch_of(doc){"
+        "function carry(doc){"
         "var body=doc.body;"
         "if(!body){return;}"
         "var watch=body.getAttribute('data-watch')||'';"
-        "if(watch===document.body.getAttribute('data-watch')){return;}"
+        "if(watch!==document.body.getAttribute('data-watch')){"
         "document.body.setAttribute('data-watch',watch);"
         "}"
+        "var name=body.getAttribute('data-document')||'';"
+        "if(name!==document.body.getAttribute('data-document')){"
+        "document.body.setAttribute('data-document',name);"
+        "}"
+        "}"
         "function ask(){"
-        "return fetch(location.href).then(function(response){return response.text();}).then(refresh).catch(function(){});"
+        "var name=document.body.getAttribute('data-document')||'';"
+        "var url=name?('/documents?document='+encodeURIComponent(name)):location.href;"
+        "return fetch(url).then(function(response){return response.text();}).then(refresh).catch(function(){});"
         "}"
         "function listen(){"
         "var url=document.body.getAttribute('data-watch')||'';"

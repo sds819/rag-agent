@@ -420,10 +420,46 @@ def test_the_page_takes_the_stream_of_the_read_from_the_new_page(served, tmp_pat
     _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
 
     page = _get(address, "/documents")
-    assert "function watch_of(doc){" in page
+    assert "function carry(doc){" in page
     assert "document.body.setAttribute('data-watch',watch);" in page
     """The address of the stream is taken before the page listens."""
-    assert page.index("watch_of(doc);") < page.index("listen();")
+    assert page.index("carry(doc);") < page.index("listen();")
+
+
+def test_the_page_asks_for_the_document_again_when_the_read_is_over(served, tmp_path):
+    """The words of the document come back to the page that is waiting.
+
+    The address of the page does not move, so the page has to say which
+    document it is about — and it says it with the name the server gave it.
+    Without that name the page asks for itself, and the columns of the
+    original and of the pieces stay empty.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    assert '<body data-watch="" data-document="">' in page
+    """The script carries the name of the document over to the live page."""
+    assert "document.body.setAttribute('data-document',name);" in page
+    """And it asks for that document when the read is over."""
+    assert "'/documents?document='+encodeURIComponent(name)" in page
+
+
+def test_the_page_says_which_document_it_is_about(served, tmp_path):
+    """The page says the name of the document it is about.
+
+    The server knows it, and the page writes it down on the body: that is
+    where the script looks for it when the read is over.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents?document=a.md")
+    assert '<body data-watch="" data-document="a.md">' in page
 
 
 def test_the_box_of_the_messages_has_a_close_button(served, tmp_path):
@@ -920,7 +956,7 @@ def test_the_list_of_the_documents_is_paged_and_the_newest_first(served):
         os.utime(path, (1_600_000_000 + number, 1_600_000_000 + number))
 
     page = _get(address, "/documents")
-    names = re.findall(r"/documents\?document=([^\"]+)", page)
+    names = re.findall(r'href="/documents\?document=([^"&]+)"', page)
     assert len(names) == 10
     """The newest is the first one of the list."""
     assert names[0] == "document-10.md"
@@ -933,7 +969,7 @@ def test_the_list_of_the_documents_is_paged_and_the_newest_first(served):
 
     """The second page holds the rest, and the way back is there."""
     page = _get(address, "/documents?page=2")
-    names = re.findall(r"/documents\?document=([^\"]+)", page)
+    names = re.findall(r'href="/documents\?document=([^"&]+)"', page)
     assert names == ["document-00.md"]
     assert "page 2 of 2" in page
     assert "the page before" in page
@@ -981,7 +1017,9 @@ def test_the_page_updates_the_parts_that_changed_and_not_the_page(served):
     _, address = served
     page = _get(address, "/documents")
     assert "location.reload()" not in page
-    assert "fetch(location.href)" in page
+    assert "fetch(url)" in page
+    """The page asks for the document it is about, and not for itself."""
+    assert "var url=name?('/documents?document='+encodeURIComponent(name)):location.href;" in page
     assert "swap('.col.center'" in page
     assert "swap('.col.right'" in page
     assert "swap('.toasts'" in page

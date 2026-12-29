@@ -1288,6 +1288,7 @@ class Handler(BaseHTTPRequestHandler):
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
             watch=watch,
+            document=name,
             progress=progress,
             placeholders=said,
         )
