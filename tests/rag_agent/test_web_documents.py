@@ -379,6 +379,116 @@ def test_the_deletion_needs_the_token_of_the_page(served, tmp_path):
     assert "a.md" in _get(address, "/documents")
 
 
+def test_a_link_that_points_at_nothing_does_not_empty_the_list(served, tmp_path):
+    """One name that cannot be read does not take the others away.
+
+    A link that points at nothing is a name of the list all the same: the
+    reader has to be able to see it, and to take it away.
+    """
+    _, address = served
+    home = upload.uploads_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "a.md").write_text(DOCUMENT, encoding="utf-8")
+    (home / "broken.md").symlink_to(tmp_path / "nowhere.md")
+
+    page = _get(address, "/documents")
+    assert "a.md" in page
+    assert "broken.md" in page
+    assert "no document was brought yet" not in page
+
+
+def test_a_link_that_points_at_nothing_can_be_deleted(served, tmp_path):
+    """The name of a broken link is found by its name, and it goes away.
+
+    A link that points at nothing cannot be read, but it can be taken away:
+    the list is the boundary, and the name is in it.
+    """
+    _, address = served
+    home = upload.uploads_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    link = home / "broken.md"
+    link.symlink_to(tmp_path / "nowhere.md")
+
+    page = _post(address, "the-token", "/documents/delete", fields={"document": "broken.md"})
+    assert "the link and its pieces are away" in page
+    assert not link.is_symlink()
+    assert "broken.md" not in _get(address, "/documents")
+
+
+def test_the_deletion_of_a_link_leaves_the_file_it_points_at(served, tmp_path):
+    """The link goes, and the file of the reader stays where it is.
+
+    The home of the agent keeps names; the file on the other side of a link
+    is the one of the reader, and the agent does not touch it.
+    """
+    _, address = served
+    outside = tmp_path / "introduction.txt"
+    outside.write_text(DOCUMENT, encoding="utf-8")
+    home = upload.uploads_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    link = home / "introduction.txt"
+    link.symlink_to(outside)
+
+    page = _post(address, "the-token", "/documents/delete", fields={"document": "introduction.txt"})
+    assert "the link and its pieces are away" in page
+    assert "the file it pointed at is left alone" in page
+    assert outside.read_text(encoding="utf-8") == DOCUMENT
+    assert not link.is_symlink()
+
+
+def test_the_question_of_a_link_says_the_link_goes(served, tmp_path):
+    """The card of a link says what goes: the link, and not the file.
+
+    The reader is asked before anything is taken away, and the question of
+    a link is not the question of a file.
+    """
+    _, address = served
+    outside = tmp_path / "introduction.txt"
+    outside.write_text(DOCUMENT, encoding="utf-8")
+    home = upload.uploads_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    (home / "introduction.txt").symlink_to(outside)
+
+    page = _get(address, "/documents/delete?document=introduction.txt")
+    assert "the link goes, and its pieces leave the index" in page
+    assert "the file it points at is left alone" in page
+
+
+def test_the_pieces_of_a_link_go_with_the_link(served, monkeypatch, tmp_path):
+    """The pieces of a linked document leave the index with the link.
+
+    The link is the name the index knows the document by, and the name goes
+    away, and the pieces go with it.
+    """
+    server, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    outside = tmp_path / "introduction.txt"
+    outside.write_text(DOCUMENT, encoding="utf-8")
+    home = upload.uploads_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    link = home / "introduction.txt"
+    link.symlink_to(outside)
+
+    shown = _get(address, "/documents?document=introduction.txt")
+    _post(address, "the-token", "/documents/ingest", fields={"source": page_source(shown)})
+
+    store = Store(server.db, "default")
+    try:
+        assert any("introduction.txt" in str(row["source"]) for row in store.sources())
+    finally:
+        store.close()
+
+    _post(address, "the-token", "/documents/delete", fields={"document": "introduction.txt"})
+
+    store = Store(server.db, "default")
+    try:
+        assert not any("introduction.txt" in str(row["source"]) for row in store.sources())
+    finally:
+        store.close()
+    assert outside.read_text(encoding="utf-8") == DOCUMENT
+    assert not link.is_symlink()
+
+
 def test_the_documents_of_the_index_are_not_a_list_of_their_own(served):
     """The list of the index is gone: the mark of a document says it.
 

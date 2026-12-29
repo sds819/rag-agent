@@ -165,6 +165,19 @@ def _disposition(name: str, kind: str) -> str:
     return f"{how}; filename*=UTF-8''{quote(name, safe='')}"
 
 
+def _the_moment_of_a_name(item: Path) -> float:
+    """When a name was brought: the moment of the name itself, not of its target.
+
+    A link is a name the reader made, and the moment of the name is the
+    moment the link was made. The file it points at is not read to know it:
+    a link that points at nothing is a name all the same.
+    """
+    try:
+        return item.lstat().st_mtime
+    except OSError:
+        return 0.0
+
+
 def _notices_of(read: Any, language: str) -> str:
     """The notices of a document: the pages that were not read.
 
@@ -1185,7 +1198,9 @@ class Handler(BaseHTTPRequestHandler):
             "keep_it",
             "delete_this_document",
             "the_file_goes_and_its_pieces_leave",
+            "the_link_goes_and_its_pieces_leave",
             "the_document_is_gone",
+            "the_link_is_gone",
         ]
         return {name: words.text(name, language) for name in said}
 
@@ -1667,18 +1682,25 @@ class Handler(BaseHTTPRequestHandler):
 
         The order is the order of the bringing: the file that came last is
         the first one of the list.
+
+        A name of the home is looked at without following it: a link that
+        points at nothing is a name all the same, and the reader has to be
+        able to take it away. One name that cannot be read does not empty
+        the list of the others.
         """
         try:
-            found = sorted(upload.uploads_dir().iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
+            found = list(upload.uploads_dir().iterdir())
         except OSError:
             return []
         files = []
         for item in found:
             try:
-                if item.is_file():
+                if item.is_file() or (item.is_symlink() and not item.exists()):
+                    """A file, or a link that points at nothing: both are names."""
                     files.append(item)
             except OSError:
                 continue
+        files.sort(key=_the_moment_of_a_name, reverse=True)
         return files
 
     def _uploads(self) -> str:
@@ -1747,10 +1769,14 @@ class Handler(BaseHTTPRequestHandler):
         return number if number > 0 else 1
 
     def _upload_of(self, name: str) -> Path | None:
-        """The file of the uploads with this name, if the user brought it.
+        """The name of the uploads with this name, if the user brought it.
 
         The list is the boundary: a file that is not in it is not ours to
         delete, and a name that came from anywhere else finds nothing.
+
+        A link is a name of the list as well: the reader may link a file of
+        his own machine into the home of the agent, and the name of it is
+        found by its name, whole or broken.
         """
         try:
             home = upload.uploads_dir()
@@ -1758,7 +1784,7 @@ class Handler(BaseHTTPRequestHandler):
             return None
         try:
             for item in home.iterdir():
-                if item.is_file() and item.name == name:
+                if item.name == name and (item.is_file() or item.is_symlink()):
                     return item
         except OSError:
             return None
@@ -1769,9 +1795,21 @@ class Handler(BaseHTTPRequestHandler):
 
         Nothing is deleted by the asking: the card is the page of the
         reader, and the button on it is the way out of the list.
+
+        A link is asked about in its own words: the link goes, and the file
+        it points at is not the one that goes.
         """
         said = self._words_of_the_documents_page()
-        return page.delete_form(self.token, name, said, self._quiet_url(name), self._address_of_the_page())
+        path = self._upload_of(name)
+        link = path is not None and upload.is_link(path)
+        return page.delete_form(
+            self.token,
+            name,
+            said,
+            self._quiet_url(name),
+            self._address_of_the_page(),
+            link=link,
+        )
 
     def _delete_the_document(self, name: str) -> None:
         """The document the user brought is deleted, and its pieces go with it.
@@ -1779,6 +1817,9 @@ class Handler(BaseHTTPRequestHandler):
         The file goes from the disk, and the pieces of it go from the index
         of this collection and of its mirror: what the page showed is gone
         from both, and the two collections do not drift apart.
+
+        A link is a name, and only the name goes: the file it points at is
+        the one of the reader, and it stays where it is.
         """
         path = self._upload_of(name)
         if path is None:
@@ -1792,6 +1833,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             )
             return
+        link = upload.is_link(path)
         for collection in self._written_with(self.collection):
             with closing(Store(self.db or config.index_path(), collection)) as store:
                 store.delete(str(path))
@@ -1808,7 +1850,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
             )
             return
-        self._send(self._documents_page(notice=self._the_notice_of_a_deletion(name)))
+        self._send(self._documents_page(notice=self._the_notice_of_a_deletion(name, link)))
 
     def _notice_of_a_deletion(self) -> str:
         """The notice of a document that was deleted: the page says what went."""
@@ -1816,12 +1858,18 @@ class Handler(BaseHTTPRequestHandler):
         name = str(query.get("deleted", [""])[0]).strip()
         return self._the_notice_of_a_deletion(name)
 
-    def _the_notice_of_a_deletion(self, name: str) -> str:
-        """The notice of a document that is gone: the file and its pieces are away."""
+    def _the_notice_of_a_deletion(self, name: str, link: bool = False) -> str:
+        """The notice of a document that is gone: the file and its pieces are away.
+
+        A link is a name that points at another file: the name and its pieces
+        go away, and the file it pointed at is the one of the reader and
+        stays where it is.
+        """
         if not name:
             return ""
+        key = "the_link_is_gone" if link else "the_document_is_gone"
         return page.note(
-            _escape(words.text("the_document_is_gone", self.language).format(name=name)),
+            _escape(words.text(key, self.language).format(name=name)),
             "good",
         )
 

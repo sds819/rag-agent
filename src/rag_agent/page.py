@@ -1634,7 +1634,14 @@ def ingest_form(token: str, source: str, label: str, action: str = "/documents")
     return f'<div class="act">{body}</div>'
 
 
-def delete_form(token: str, name: str, said: dict[str, str], back: str = "", action: str = "/documents") -> str:
+def delete_form(
+    token: str,
+    name: str,
+    said: dict[str, str],
+    back: str = "",
+    action: str = "/documents",
+    link: bool = False,
+) -> str:
     """The question that asks whether a document is deleted.
 
     The deletion takes two things away: the file the user brought, and the
@@ -1643,12 +1650,21 @@ def delete_form(token: str, name: str, said: dict[str, str], back: str = "", act
     that keeps it and the one that takes it away. The button is the only
     way to say yes — the page has no script, so the reader is asked.
 
+    A link is asked about in its own words: the link goes and its pieces go
+    with it, and the file it points at is the one of the reader and is left
+    alone.
+
     The name of the document is in the form and in the address, and the
     token of the page is with it: the deletion comes from the page of the
     user and not from anywhere.
     """
     title = escape(said.get("delete_this_document", "delete this document?"))
-    what = escape(said.get("the_file_goes_and_its_pieces_leave", "the file goes"))
+    what = escape(
+        said.get(
+            "the_link_goes_and_its_pieces_leave" if link else "the_file_goes_and_its_pieces_leave",
+            "the file goes",
+        )
+    )
     yes = escape(said.get("delete_it", "delete it"))
     no = escape(said.get("keep_it", "keep it"))
     return (

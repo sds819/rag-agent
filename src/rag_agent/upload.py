@@ -63,14 +63,33 @@ def uploads_dir() -> Path:
     return config.home() / "uploads"
 
 
+def is_link(path: Path) -> bool:
+    """Whether the name is a link: a name that points at another file.
+
+    The link is not followed: the question is about the name itself, and a
+    link that points at nothing is a name all the same.
+    """
+    try:
+        return path.is_symlink()
+    except OSError:
+        return False
+
+
 def save(name: str, data: bytes) -> Path:
     """The document is written into the home of the agent, under a clean name.
 
     The name that was given is kept as far as it can be: the same document
     brought twice is written once, and the second time replaces the first.
+
+    A name that is already a link is taken away before the words are
+    written: the home keeps names, and writing through a link would put
+    the words of the reader into a file that is not theirs to write.
     """
     path = uploads_dir() / clean_name(name)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if is_link(path):
+        """The name is a link: the link goes, and the file it pointed at stays."""
+        path.unlink()
     path.write_bytes(data)
     return path
 

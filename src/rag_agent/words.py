@@ -931,9 +931,17 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the file goes, and its pieces leave the index",
         "zh": "文件会走，它的块会离开索引",
     },
+    "the_link_goes_and_its_pieces_leave": {
+        "en": "the link goes, and its pieces leave the index; the file it points at is left alone",
+        "zh": "链接会走，它的块会离开索引；它指着的文件不动",
+    },
     "the_document_is_gone": {
         "en": "the document is gone: the file and its pieces are away",
         "zh": "文档没了：文件和它的块都走了",
+    },
+    "the_link_is_gone": {
+        "en": "the document is gone: the link and its pieces are away; the file it pointed at is left alone",
+        "zh": "文档没了：链接和它的块都走了；它指着的文件不动",
     },
     "the_document_goes_into_the_index": {
         "en": "the document goes into the index",
