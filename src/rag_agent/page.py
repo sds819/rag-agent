@@ -346,7 +346,7 @@ button:active { transform: scale(.98); }
 .documents-list a:hover { text-decoration: underline; }
 /* The head of a card: what one may do with it, and the name of it.
    The two stand on lines of their own — the button on the first one, at the
-   left, the name of the card on the second one, at the right. */
+   right, the name of the card on the second one, at the left. */
 .card-head {
   display: flex;
   flex-direction: column;
@@ -354,13 +354,13 @@ button:active { transform: scale(.98); }
   gap: .5rem;
   margin-bottom: .85rem;
 }
-.card-head h2 { margin: 0; align-self: flex-end; }
+.card-head h2 { margin: 0; }
 /* A new conversation: the button of it is a link, because the page has no
    script — the server makes the talk, and the browser follows it. It stands
-   first in the head of the card, at the left. */
+   first in the head of the card, at the right. */
 .new-talk {
   order: -1;
-  align-self: flex-start;
+  align-self: flex-end;
   font-size: .78rem;
   color: var(--ink);
   text-decoration: none;
