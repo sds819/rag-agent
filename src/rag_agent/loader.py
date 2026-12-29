@@ -476,19 +476,6 @@ def kinds() -> dict[str, str]:
     return found
 
 
-def kind_names() -> list[str]:
-    """The kinds of file the agent reads, each one said once.
-
-    The suffixes are many and the kinds are few: the page tells the user the
-    kinds, so that the boundary of the agent is a sentence and not a wall.
-    """
-    found: list[str] = []
-    for kind in kinds().values():
-        if kind not in found:
-            found.append(kind)
-    return found
-
-
 def accept() -> str:
     """The suffixes the agent reads, as the picker of a browser is told.
 

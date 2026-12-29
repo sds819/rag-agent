@@ -495,19 +495,6 @@ button:active { transform: scale(.98); }
 .field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .85rem; }
 .field label { font-size: .82rem; color: var(--muted); }
 input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width: 100%; }
-textarea {
-  font: inherit;
-  color: var(--ink);
-  background: var(--glass-strong);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  padding: .7rem .85rem;
-  width: 100%;
-  min-height: 4.5rem;
-  resize: vertical;
-  outline: none;
-}
-textarea:focus { box-shadow: 0 0 0 3px rgba(10,132,255,.3); }
 .raw {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -1104,38 +1091,25 @@ def progress_line(text: str) -> str:
     return f'<div class="progress-line">{escape(text)}</div>'
 
 
-def upload_form(token: str, words: dict[str, str], accept: str = "", kinds: str = "") -> str:
-    """The two ways a document comes in: a file, or words.
+def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
+    """The way a document comes in: a file, and the button that reads it.
 
-    One form carries both: the browser sends them the same way, and the
-    server takes the first one that is there. The words are one box, not
-    two: what the user has and where it is are the same thing to them, and
-    the server tells them apart.
+    One box, one button: the reader brings a file, and the agent reads it.
+    The other ways in — a text that was pasted, the path of a file of this
+    machine — are gone from the page: the picker of the browser reaches
+    every file of the disk anyway, and a name is what the file already has.
 
     The `accept` is the list of the kinds the agent reads: the browser offers
     only those files, so the user chooses a document that can be read instead
-    of finding out afterwards that it cannot. The kinds are told in words
-    under the picker: the user sees the boundary of the agent.
+    of finding out afterwards that it cannot. The picker is the boundary.
     """
     picker = f' accept="{escape(accept)}"' if accept else ""
-    note = ""
-    if kinds:
-        said = words.get("the_kinds_it_reads", "the agent reads these kinds of file: {kinds}")
-        note = f'<p class="footnote">{escape(said.format(kinds=kinds))}</p>'
     body = (
         f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
         f'<form method="post" action="/documents" enctype="multipart/form-data">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<div class="field"><label for="file">{escape(words.get("choose_a_file", "choose a file"))}</label>'
-        f'<input type="file" id="file" name="file"{picker}>{note}</div>'
-        f'<div class="field"><label for="text">'
-        f"{escape(words.get('the_text_or_the_path', 'the text of the document, or the path of a file'))}"
-        "</label>"
-        '<textarea id="text" name="text" rows="3"></textarea></div>'
-        f'<div class="field"><label for="name">'
-        f"{escape(words.get('the_name_of_the_document', 'the name of a pasted text'))}"
-        "</label>"
-        '<input type="text" id="name" name="name"></div>'
+        f'<input type="file" id="file" name="file"{picker}></div>'
         f'<p><button type="submit">{escape(words.get("parse", "parse"))}</button></p>'
         "</form>"
     )

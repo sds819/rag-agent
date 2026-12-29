@@ -891,18 +891,6 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "choose a file",
         "zh": "选一个文件",
     },
-    "the_kinds_it_reads": {
-        "en": "the agent reads these kinds of file: {kinds}",
-        "zh": "代理读得动这些种类：{kinds}",
-    },
-    "the_text_or_the_path": {
-        "en": "the text of the document, or the path of a file",
-        "zh": "文档的文字，或者本机文件的路径",
-    },
-    "the_name_of_the_document": {
-        "en": "the name of a pasted text",
-        "zh": "贴进去的文字的名字",
-    },
     "parse": {
         "en": "parse",
         "zh": "解析",
