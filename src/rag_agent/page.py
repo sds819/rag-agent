@@ -483,6 +483,21 @@ button:active { transform: scale(.98); }
   overflow-y: auto;
   overflow-x: hidden;
 }
+/* The card of the documents the user brought takes the room that is left in
+   its column: the list of the documents is the tall part of the column, and
+   it scrolls when there are more documents than the column can hold. */
+.docs .col.left > .card.uploads {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.docs .card.uploads > .files {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
 @media (max-width: 68rem) {
   .docs {
     display: flex;
@@ -495,6 +510,10 @@ button:active { transform: scale(.98); }
   .docs .col.center > .card,
   .docs .col.right > .card { height: auto; }
   .docs .raw { max-height: 34rem; }
+  /* The whole page scrolls on a narrow page: the card of the documents is as
+     tall as the documents are, and the list of them does not scroll inside. */
+  .docs .col.left > .card.uploads { flex: 0 0 auto; }
+  .docs .card.uploads > .files { overflow: visible; }
 }
 .field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .85rem; }
 /* The way in: the picker takes the line and the button stands at the bottom
@@ -888,9 +907,15 @@ def history_item(trace: str, question: str, when: str, meta: str, chosen: bool =
     )
 
 
-def card(body: str) -> str:
-    """A card of the page: a panel of glass with the body of it in it."""
-    return f'<section class="glass card">{body}</section>'
+def card(body: str, kind: str = "") -> str:
+    """A card of the page: a panel of glass with the body of it in it.
+
+    The kind is a name of its own, so that a card the page knows about can be
+    told from the others: the card of the documents the user brought takes
+    the room that is left in its column.
+    """
+    name = f" {escape(kind)}" if kind else ""
+    return f'<section class="glass card{name}">{body}</section>'
 
 
 def document_line(source: str, pieces: Sequence[tuple[str, str]]) -> str:
@@ -1318,10 +1343,15 @@ def parsed(items: str, title: str, footer: str = "", action: str = "") -> str:
 
 
 def files(items: str, title: str) -> str:
-    """The documents that are on the disk: the ones the user brought."""
+    """The documents that are on the disk: the ones the user brought.
+
+    The card takes the room that is left in the column of it: the list of the
+    documents is the tall part of the column, and it scrolls when there are
+    more documents than the column can hold.
+    """
     if not items:
         return ""
-    return card(f'<h2>{escape(title)}</h2><ul class="files">{items}</ul>')
+    return card(f'<h2>{escape(title)}</h2><ul class="files">{items}</ul>', "uploads")
 
 
 def mark(indexed: bool, said: dict[str, str]) -> str:

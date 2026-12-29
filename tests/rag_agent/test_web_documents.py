@@ -174,6 +174,23 @@ def test_the_documents_the_user_brought_say_whether_they_are_in_the_index(served
     assert '<span class="mark on" title="in the index">☑</span>' in page
 
 
+def test_the_card_of_the_documents_the_user_brought_takes_the_room_of_its_column(served, tmp_path):
+    """The list of the documents is the tall part of the column.
+
+    The card takes the room that is left in the column of it, and the list
+    scrolls inside it when there are more documents than the column holds.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    assert 'class="glass card uploads"' in page
+    assert ".docs .col.left > .card.uploads {" in page
+    assert ".docs .card.uploads > .files {" in page
+
+
 def test_the_documents_of_the_index_are_not_a_list_of_their_own(served):
     """The list of the index is gone: the mark of a document says it.
 
