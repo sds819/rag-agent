@@ -468,6 +468,23 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("document", [""])[0]).strip()
 
+    def _quiet(self) -> bool:
+        """The reader closed the box of the messages: the page comes without them."""
+        query = parse_qs(urlsplit(self.path).query)
+        return bool(query.get("quiet"))
+
+    def _quiet_url(self, shown: str = "") -> str:
+        """The address of the page of the documents without its messages.
+
+        It is the way out of the box: the reader closes the box with it, and
+        the page comes back with the same document and without the words that
+        were said.
+        """
+        document = shown or self._wanted_document()
+        if document:
+            return f"/documents?document={quote(document, safe='')}&quiet=1"
+        return "/documents?quiet=1"
+
     def _wanted_piece(self) -> str:
         """The piece that the page of the documents is asked to point at.
 
@@ -1168,8 +1185,10 @@ class Handler(BaseHTTPRequestHandler):
         """
         said = self._words_of_the_documents_page()
         original, parsed, trouble, progress, watch = ("", "", "", "", "")
-        if not notice:
+        quiet = self._quiet()
+        if not notice and not quiet:
             notice = self._notice_of_a_deletion()
+        name = shown
         if shown:
             shown = self._where(shown)
             wanted = self._wanted_piece()
@@ -1195,11 +1214,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
             elif parse is not None:
                 original, parsed, trouble = parse.original, parse.parsed, parse.trouble
+        if quiet:
+            """The reader closed the box of the messages: the page comes without them."""
+            trouble = ""
+            notice = ""
         view = page.Documents(
             token=self.token,
             language=self.language,
             collection=self._collection_chip(),
             notice=trouble or notice,
+            close=self._quiet_url(name),
             form=page.upload_form(self.token, said, loader.accept()),
             original=original,
             parsed=parsed,
@@ -1364,6 +1388,7 @@ class Handler(BaseHTTPRequestHandler):
             notice="",
             form=page.upload_form(self.token, said, loader.accept()),
             uploads=page.files(self._uploads(), said["the_uploads"]),
+            close=self._quiet_url(self._name_of(source)),
             placeholders=said,
         )
         self._send_the_head_of_a_page()

@@ -568,6 +568,38 @@ def test_the_progress_comes_over_a_stream(served, monkeypatch, tmp_path):
     assert rest.rstrip().endswith("data: done")
 
 
+def test_the_messages_of_the_documents_are_a_popup_in_the_middle(served, tmp_path):
+    """The messages stand in the middle of the screen, over a mask.
+
+    The reader sees the message and not the page, and the page does not
+    move under it: the box is in the middle and the mask is over
+    everything.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert '<div class="toasts-box glass">' in page
+    assert ".toasts {" in page
+    assert "position: fixed;" in page
+    assert "inset: 0;" in page
+    assert "align-items: center;" in page
+    assert "justify-content: center;" in page
+    assert "backdrop-filter: blur(3px);" in page
+    """The way out of the box is there: a link that leaves the words behind."""
+    assert "quiet=1" in page
+
+
+def test_the_mask_of_the_messages_is_not_there_when_there_is_nothing_to_say(served):
+    """A page without a message is not held by a mask that says nothing."""
+    _, address = served
+    page = _get(address, "/documents")
+    assert ".toasts:has(.notice, .progress-line, .ask) { display: flex; }" in page
+    assert '<div class="notice' not in page
+
+
 def test_the_page_updates_the_parts_that_changed_and_not_the_page(served):
     """When the read is over, only the words of the document come in.
 
@@ -580,7 +612,7 @@ def test_the_page_updates_the_parts_that_changed_and_not_the_page(served):
     assert "fetch(location.href)" in page
     assert 'swap(".col.center"' in page
     assert 'swap(".col.right"' in page
-    assert 'swap(".toasts"' in page
+    assert "swap('.toasts'" in page
 
 
 def test_a_stream_of_a_document_that_is_not_read_is_over_at_once(served):

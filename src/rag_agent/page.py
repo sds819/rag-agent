@@ -438,31 +438,54 @@ button:active { transform: scale(.98); }
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* The messages of the page of the documents are popups: they float over the
-   page and they do not take its shape, so a message never stands in the
-   middle of the page and pushes the columns around. The progress and the
-   notice are one column of them, at the top right, under the head. */
+/* The messages of the page of the documents are a popup in the middle of the
+   screen, over a mask: the reader sees the message and not the page, and the
+   page does not move under it. The box of the messages is empty when there
+   is nothing to say, and then the mask is not there either: the page is not
+   held by a message that is not. */
 .toasts {
   position: fixed;
-  top: 5.6rem;
-  right: 1.4rem;
+  inset: 0;
   z-index: 15;
-  width: min(32rem, 42vw);
-  display: flex;
-  flex-direction: column;
-  gap: .5rem;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(20,20,30,.26);
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
 }
-.toasts .progress { margin-top: 0; }
-.toasts .progress-line {
-  padding: .5rem .7rem;
-  border-radius: 14px;
-  background: rgba(122,122,140,.13);
-  border: 1px solid var(--line);
+.toasts:has(.notice, .progress-line, .ask) { display: flex; }
+/* The mask dims the page and does not hold it: the reader may keep working
+   under the message — the read of a long document can take minutes, and the
+   page behind it is still theirs. The box of the message is the part that
+   takes the clicks. */
+.toasts { pointer-events: none; }
+.toasts-box {
+  pointer-events: auto;
+  position: relative;
+  width: min(34rem, 92vw);
+  max-height: 84vh;
+  overflow-y: auto;
+  padding: 1.15rem 1.25rem;
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.34);
 }
-.toasts .progress-line:last-child { display: block; }
-.toasts .notice { margin-top: 0; }
+.toasts-box .progress { margin-top: 0; }
+.toasts-box .notice { margin-top: 0; }
+.toasts-box .notice + .progress { margin-top: .7rem; }
+.toasts-box .ask h2 { margin: 0 0 .5rem; font-size: 1rem; font-weight: 620; }
+.toasts-close {
+  position: absolute;
+  top: .6rem;
+  right: .9rem;
+  font-size: .82rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+.toasts-close:hover { text-decoration: underline; }
 @media (max-width: 48rem) {
-  .toasts { width: calc(100vw - 2rem); right: 1rem; }
+  .toasts-box { width: calc(100vw - 2rem); }
 }
 .progress-line { display: none; }
 .progress-line:last-child { display: block; }
@@ -1060,7 +1083,7 @@ DOCUMENTS_HEAD = Template(
     $collection
     <a href="/">$back_to_the_talk</a>
   </header>
-  <div class="toasts"><div class="progress">$progress
+  <div class="toasts"><div class="toasts-box glass"><div class="progress">$progress
 """
 )
 """The page of the documents, up to the place where the progress stands.
@@ -1069,9 +1092,10 @@ The page is written in two pieces: the head comes first, and the browser
 paints it while the document is still being read. The progress is written
 between the two pieces.
 
-The messages of the page are popups: the box of them is opened here and
-closed at the end of the page, and the progress and the notice stand in it
-as one column of popups over the page.
+The messages of the page are a popup in the middle of the screen, over a
+mask: the box of them is opened here and closed at the end of the page,
+and the progress and the notice stand in it. The mask is there only when
+there is something to say.
 
 The page does not ask for itself again: the read says where it is over a
 stream, and the script at the end of the page writes it into the box above.
@@ -1079,8 +1103,10 @@ stream, and the script at the end of the page writes it into the box above.
 
 DOCUMENTS_TAIL = Template(
     """
-  </div>
-  $notice
+      </div>
+      $notice
+      $close
+    </div>
   </div>
 
   <div class="docs">
@@ -1124,6 +1150,8 @@ class Documents:
     """The address of the stream of the progress, when a document is read."""
     progress: str = ""
     """The last line of the progress of the read."""
+    close: str = ""
+    """The address of the page without its messages: the way out of the box."""
     placeholders: dict[str, str] = field(default_factory=dict)
     """The words of the page, in the language of the page."""
 
@@ -1166,6 +1194,7 @@ def documents_tail(view: Documents) -> str:
     panes = f'<div class="col center">{center}</div><div class="col right">{right}</div>'
     return DOCUMENTS_TAIL.substitute(
         notice=view.notice,
+        close=close_of_the_box(view.close, view.placeholders),
         form=view.form,
         panes=panes,
         uploads=view.uploads,
@@ -1218,9 +1247,20 @@ def page_script(watch: str) -> str:
         "var doc=new DOMParser().parseFromString(html,'text/html');"
         'swap(".col.center",doc.querySelector(".col.center"));'
         'swap(".col.right",doc.querySelector(".col.right"));'
-        'swap(".toasts",doc.querySelector(".toasts"));'
+        "if(!quiet){swap('.toasts',doc.querySelector('.toasts'));}"
         "}).catch(function(){});"
         "}"
+        "var quiet=false;"
+        "document.addEventListener('click',function(event){"
+        "var target=event.target;"
+        "if(!target||!target.closest){return;}"
+        "var shut=target.closest('.toasts-close');"
+        "if(!shut){return;}"
+        "event.preventDefault();"
+        "quiet=true;"
+        'var toasts=document.querySelector(".toasts");'
+        "if(toasts){toasts.style.display='none';}"
+        "});"
         'var veil=document.querySelector(".veil");'
         'var form=document.querySelector("form.ingest");'
         "if(!veil||!form){return;}"
@@ -1442,7 +1482,7 @@ def ingest_form(token: str, source: str, label: str) -> str:
 
 
 def delete_form(token: str, name: str, said: dict[str, str]) -> str:
-    """The card that asks whether a document is deleted.
+    """The question that asks whether a document is deleted.
 
     The deletion takes two things away: the file the user brought, and the
     pieces of it in the index. The card says both, and the button is the
@@ -1455,7 +1495,8 @@ def delete_form(token: str, name: str, said: dict[str, str]) -> str:
     title = escape(said.get("delete_this_document", "delete this document?"))
     yes = escape(said.get("delete_it", "delete it"))
     no = escape(said.get("keep_it", "keep it"))
-    return card(
+    return (
+        '<div class="ask">'
         f"<h2>{title}</h2>"
         f'<p class="footnote">{escape(name)}</p>'
         '<form method="post" action="/documents/delete">'
@@ -1464,7 +1505,21 @@ def delete_form(token: str, name: str, said: dict[str, str]) -> str:
         f'<button type="submit">{yes}</button>'
         "</form>"
         f'<p class="footnote"><a href="/documents">{no}</a></p>'
+        "</div>"
     )
+
+
+def close_of_the_box(url: str, said: dict[str, str]) -> str:
+    """The way out of the box of the messages: a link that leaves the words behind.
+
+    The reader closes the box with it: the page comes back with the same
+    document and without the message that was said. The link is a link and
+    not a button, because the page has no script for the reader who has none.
+    """
+    if not url:
+        return ""
+    word = escape(said.get("close", "close"))
+    return f'<a class="toasts-close" href="{escape(url)}">{word}</a>'
 
 
 def veil(said: dict[str, str]) -> str:
