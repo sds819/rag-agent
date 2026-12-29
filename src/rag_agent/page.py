@@ -1359,6 +1359,9 @@ def page_script(watch: str) -> str:
     read is over it asks for the page again — once, and not every two
     seconds — and it takes only the parts that changed: the words of the
     document, the pieces it was cut into, and the list of the documents.
+    The address of the stream comes with the new page: the server says
+    where the read is, and the page watches it there — the body of the page
+    carries it, so it is taken from the page that is new.
     It brings a document in, it asks whether a document is deleted and it
     deletes it, and it writes a document into the index behind a mask.
 
@@ -1389,7 +1392,15 @@ def page_script(watch: str) -> str:
         "swap('.col.center',doc.querySelector('.col.center'));"
         "swap('.col.right',doc.querySelector('.col.right'));"
         "if(!quiet){swap('.toasts',doc.querySelector('.toasts'));}"
+        "watch_of(doc);"
         "listen();"
+        "}"
+        "function watch_of(doc){"
+        "var body=doc.body;"
+        "if(!body){return;}"
+        "var watch=body.getAttribute('data-watch')||'';"
+        "if(watch===document.body.getAttribute('data-watch')){return;}"
+        "document.body.setAttribute('data-watch',watch);"
         "}"
         "function ask(){"
         "return fetch(location.href).then(function(response){return response.text();}).then(refresh).catch(function(){});"

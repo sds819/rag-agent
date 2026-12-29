@@ -406,6 +406,26 @@ def test_the_box_closes_when_the_deletion_is_over(served, tmp_path):
     assert "swap('.col.left'" in page
 
 
+def test_the_page_takes_the_stream_of_the_read_from_the_new_page(served, tmp_path):
+    """The page watches the read of the document that is going on.
+
+    The server says where the read is, and it says it with the new page. The
+    script takes that address and puts it on the body of the page it is
+    already in — without that, the stream is never opened, and the reader
+    waits for words that never come.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    assert "function watch_of(doc){" in page
+    assert "document.body.setAttribute('data-watch',watch);" in page
+    """The address of the stream is taken before the page listens."""
+    assert page.index("watch_of(doc);") < page.index("listen();")
+
+
 def test_the_box_of_the_messages_has_a_close_button(served, tmp_path):
     """The popup has a way out: a button in the corner of the first row.
 
