@@ -557,6 +557,10 @@ input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width:
    a dash when it is not. The words of it are in the title of the mark. */
 .files .mark { margin-left: .45rem; font-size: .9rem; color: var(--muted); }
 .files .mark.on { color: var(--good); }
+/* The way out of the list: a link that asks first, and the file and the
+   pieces of it go when the reader says yes. */
+.files .kill { margin-left: .45rem; font-size: .8rem; color: var(--bad); text-decoration: none; }
+.files .kill:hover { text-decoration: underline; }
 /* The mask over the page while a document is written into the index: the page
    does not move, and the reader watches the work instead of a blank page. */
 .veil {
@@ -1387,6 +1391,32 @@ def ingest_form(token: str, source: str, label: str) -> str:
         "</form>"
     )
     return f'<div class="act">{body}</div>'
+
+
+def delete_form(token: str, name: str, said: dict[str, str]) -> str:
+    """The card that asks whether a document is deleted.
+
+    The deletion takes two things away: the file the user brought, and the
+    pieces of it in the index. The card says both, and the button is the
+    only way to say yes — the page has no script, so the reader is asked.
+
+    The name of the document is in the form and in the address, and the
+    token of the page is with it: the deletion comes from the page of the
+    user and not from anywhere.
+    """
+    title = escape(said.get("delete_this_document", "delete this document?"))
+    yes = escape(said.get("delete_it", "delete it"))
+    no = escape(said.get("keep_it", "keep it"))
+    return card(
+        f"<h2>{title}</h2>"
+        f'<p class="footnote">{escape(name)}</p>'
+        '<form method="post" action="/documents/delete">'
+        f'<input type="hidden" name="token" value="{escape(token)}">'
+        f'<input type="hidden" name="document" value="{escape(name)}">'
+        f'<button type="submit">{yes}</button>'
+        "</form>"
+        f'<p class="footnote"><a href="/documents">{no}</a></p>'
+    )
 
 
 def veil(said: dict[str, str]) -> str:

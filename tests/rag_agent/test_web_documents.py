@@ -18,7 +18,7 @@ from urllib.parse import quote, urlencode
 
 import pytest
 
-from rag_agent import document, index, web
+from rag_agent import document, index, upload, web
 from rag_agent import page as markup
 from rag_agent.store import Store
 
@@ -189,6 +189,101 @@ def test_the_card_of_the_documents_the_user_brought_takes_the_room_of_its_column
     assert 'class="glass card uploads"' in page
     assert ".docs .col.left > .card.uploads {" in page
     assert ".docs .card.uploads > .files {" in page
+
+
+def test_every_document_the_user_brought_has_a_way_out_of_the_list(served, tmp_path):
+    """The list can be shortened: every document has a delete of its own.
+
+    The link asks first, and the page asks the reader.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    assert '<a class="kill" href="/documents/delete?document=a.md">delete</a>' in page
+
+
+def test_the_page_asks_before_a_document_is_deleted(served, tmp_path):
+    """Nothing is deleted by the asking: the card is the way out of the list.
+
+    The page has no script, so the reader is asked: the card says what goes
+    away, and the button is the only way to say yes.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert "delete this document?" in page
+    assert 'action="/documents/delete"' in page
+    assert "keep it" in page
+
+    """The document is still there: the asking deleted nothing."""
+    assert "a.md" in _get(address, "/documents")
+
+
+def test_a_document_is_deleted_with_its_pieces(served, monkeypatch, tmp_path):
+    """The file goes from the disk, and the pieces go from the index.
+
+    The two are one thing in the reader's eye: a document that is in the
+    list and in the index at the same time.
+    """
+    server, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    source = tmp_path / "gone.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    brought = _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+    _post(address, "the-token", "/documents/ingest", fields={"source": page_source(brought)})
+
+    store = Store(server.db, "default")
+    try:
+        assert any("gone.md" in str(row["source"]) for row in store.sources())
+    finally:
+        store.close()
+
+    page = _post(address, "the-token", "/documents/delete", fields={"document": "gone.md"})
+    assert "the document is gone" in page
+
+    """The file is away, and so are the pieces of it."""
+    assert not (upload.uploads_dir() / "gone.md").exists()
+    page = _get(address, "/documents")
+    assert "gone.md" not in page
+    store = Store(server.db, "default")
+    try:
+        assert not any("gone.md" in str(row["source"]) for row in store.sources())
+    finally:
+        store.close()
+
+
+def test_a_document_that_is_not_of_the_user_is_not_deleted(served, tmp_path):
+    """The list is the boundary: a name from elsewhere finds nothing.
+
+    The name of a document comes from the address of the page, and the
+    address can be written by anyone.
+    """
+    _, address = served
+    outside = tmp_path / "outside.md"
+    outside.write_text(DOCUMENT, encoding="utf-8")
+
+    page = _post(address, "the-token", "/documents/delete", fields={"document": str(outside)})
+    assert outside.exists()
+    assert "is not there" in page
+
+
+def test_the_deletion_needs_the_token_of_the_page(served, tmp_path):
+    """A request that does not come from the page deletes nothing."""
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    with pytest.raises(urllib.error.HTTPError) as caught:
+        _post(address, "the-wrong-token", "/documents/delete", fields={"document": "a.md"})
+    assert caught.value.code == 403
+    assert "a.md" in _get(address, "/documents")
 
 
 def test_the_documents_of_the_index_are_not_a_list_of_their_own(served):

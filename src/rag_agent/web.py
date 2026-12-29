@@ -431,6 +431,10 @@ class Handler(BaseHTTPRequestHandler):
             so that the page is not kept waiting for it."""
             self._send(self._documents_page(shown=self._wanted_document()))
             return
+        if path == "/documents/delete":
+            """A document is deleted only if the reader says so: the page asks first."""
+            self._send(self._documents_page(notice=self._delete_card(self._wanted_document())))
+            return
         if path == "/documents/progress":
             """The progress of a read comes over a stream: the page watches it."""
             self._stream_the_progress(self._wanted_document())
@@ -563,6 +567,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/documents/ingest":
             self._stream_the_ingest(upload.text_of(parts.get("source")))
+            return
+        if path == "/documents/delete":
+            self._delete_the_document(upload.text_of(parts.get("document")))
             return
         form = {name: [upload.text_of(part)] for name, part in parts.items()}
         if path == "/settings":
@@ -1141,6 +1148,11 @@ class Handler(BaseHTTPRequestHandler):
             "the_ingest_costs",
             "the_document_goes_into_the_index",
             "close",
+            "delete",
+            "delete_it",
+            "keep_it",
+            "delete_this_document",
+            "the_document_is_gone",
         ]
         return {name: words.text(name, language) for name in said}
 
@@ -1156,6 +1168,8 @@ class Handler(BaseHTTPRequestHandler):
         """
         said = self._words_of_the_documents_page()
         original, parsed, trouble, progress, watch = ("", "", "", "", "")
+        if not notice:
+            notice = self._notice_of_a_deletion()
         if shown:
             shown = self._where(shown)
             wanted = self._wanted_piece()
@@ -1613,6 +1627,9 @@ class Handler(BaseHTTPRequestHandler):
         The mark of a document says whether it is in the index of this
         collection: a document that was written into it is ticked, and one
         that was not is a dash.
+
+        Every document has a way out of the list: a link that asks first,
+        and the file and the pieces of it go when the reader says yes.
         """
         rows = []
         try:
@@ -1625,11 +1642,87 @@ class Handler(BaseHTTPRequestHandler):
         for item in files:
             rows.append(
                 f'<li><a href="/documents?document={_escape(quote(item.name, safe=""))}">{_escape(item.name)}</a>'
-                f"{page.mark(str(item) in indexed, said)}</li>"
+                f"{page.mark(str(item) in indexed, said)}"
+                f'<a class="kill" href="/documents/delete?document={_escape(quote(item.name, safe=""))}">'
+                f"{_escape(said['delete'])}</a></li>"
             )
         if not rows:
             return f'<li class="empty">{_escape(words.text("nothing_uploaded", self.language))}</li>'
         return "".join(rows)
+
+    def _upload_of(self, name: str) -> Path | None:
+        """The file of the uploads with this name, if the user brought it.
+
+        The list is the boundary: a file that is not in it is not ours to
+        delete, and a name that came from anywhere else finds nothing.
+        """
+        try:
+            home = upload.uploads_dir()
+        except OSError:
+            return None
+        try:
+            for item in home.iterdir():
+                if item.is_file() and item.name == name:
+                    return item
+        except OSError:
+            return None
+        return None
+
+    def _delete_card(self, name: str) -> str:
+        """The card that asks whether a document is deleted.
+
+        Nothing is deleted by the asking: the card is the page of the
+        reader, and the button on it is the way out of the list.
+        """
+        return page.delete_form(self.token, name, self._words_of_the_documents_page())
+
+    def _delete_the_document(self, name: str) -> None:
+        """The document the user brought is deleted, and its pieces go with it.
+
+        The file goes from the disk, and the pieces of it go from the index
+        of this collection and of its mirror: what the page showed is gone
+        from both, and the two collections do not drift apart.
+        """
+        path = self._upload_of(name)
+        if path is None:
+            """There is no such document of the user: the page says so."""
+            self._send(
+                self._documents_page(
+                    notice=page.note(
+                        _escape(words.text("the_file_is_not_there", self.language).format(name=name)),
+                        "bad",
+                    )
+                )
+            )
+            return
+        for collection in self._written_with(self.collection):
+            with closing(Store(self.db or config.index_path(), collection)) as store:
+                store.delete(str(path))
+        try:
+            path.unlink()
+        except OSError as error:  # noqa: BLE001 - the page must not fall over
+            """The file is not gone: the page says what happened."""
+            self._send(
+                self._documents_page(
+                    notice=page.note(
+                        _escape(words.text("cannot_read", self.language).format(what=str(error))),
+                        "bad",
+                    )
+                )
+            )
+            return
+        self._redirect(f"/documents?deleted={quote(name, safe='')}")
+
+    def _notice_of_a_deletion(self) -> str:
+        """The notice of a document that was deleted: the page says what went."""
+        query = parse_qs(urlsplit(self.path).query)
+        name = str(query.get("deleted", [""])[0]).strip()
+        if not name:
+            return ""
+        return page.note(
+            _escape(words.text("the_document_is_gone", self.language).format(name=name)),
+            "good",
+        )
 
     def _in_the_index(self, files: list[Path]) -> set[str]:
         """The documents of these files that are in the index of this collection.

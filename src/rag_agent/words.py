@@ -911,6 +911,26 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document was cut into these pieces; each of them is what the search finds",
         "zh": "文档被切成了这些块；每一块都是检索找得到的东西",
     },
+    "delete": {
+        "en": "delete",
+        "zh": "删除",
+    },
+    "delete_it": {
+        "en": "delete it",
+        "zh": "删掉它",
+    },
+    "keep_it": {
+        "en": "keep it",
+        "zh": "留着它",
+    },
+    "delete_this_document": {
+        "en": "delete this document? the file goes, and its pieces leave the index",
+        "zh": "删掉这份文档？文件会走，它的块会离开索引",
+    },
+    "the_document_is_gone": {
+        "en": "the document is gone: the file and its pieces are away",
+        "zh": "文档没了：文件和它的块都走了",
+    },
     "the_document_goes_into_the_index": {
         "en": "the document goes into the index",
         "zh": "文档正在写进索引",
