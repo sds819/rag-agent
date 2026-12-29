@@ -503,7 +503,7 @@ textarea {
   border-radius: 14px;
   padding: .7rem .85rem;
   width: 100%;
-  min-height: 7rem;
+  min-height: 4.5rem;
   resize: vertical;
   outline: none;
 }
@@ -1104,21 +1104,23 @@ def progress_line(text: str) -> str:
     return f'<div class="progress-line">{escape(text)}</div>'
 
 
-def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
-    """The three ways a document comes in: a file, a text, or a path.
+def upload_form(token: str, words: dict[str, str], accept: str = "", kinds: str = "") -> str:
+    """The two ways a document comes in: a file, or words.
 
-    One form carries all three: the browser sends them the same way, and the
-    server takes the first one that is there.
+    One form carries both: the browser sends them the same way, and the
+    server takes the first one that is there. The words are one box, not
+    two: what the user has and where it is are the same thing to them, and
+    the server tells them apart.
 
     The `accept` is the list of the kinds the agent reads: the browser offers
     only those files, so the user chooses a document that can be read instead
-    of finding out afterwards that it cannot.
+    of finding out afterwards that it cannot. The kinds are told in words
+    under the picker: the user sees the boundary of the agent.
     """
     picker = f' accept="{escape(accept)}"' if accept else ""
-    kinds = " ".join(part for part in accept.split(",") if part)
     note = ""
     if kinds:
-        said = words.get("the_kinds_it_reads", "the agent reads these: {kinds}")
+        said = words.get("the_kinds_it_reads", "the agent reads these kinds of file: {kinds}")
         note = f'<p class="footnote">{escape(said.format(kinds=kinds))}</p>'
     body = (
         f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
@@ -1126,11 +1128,13 @@ def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<div class="field"><label for="file">{escape(words.get("choose_a_file", "choose a file"))}</label>'
         f'<input type="file" id="file" name="file"{picker}>{note}</div>'
-        f'<div class="field"><label for="text">{escape(words.get("paste_the_text", "paste the text"))}</label>'
-        '<textarea id="text" name="text"></textarea></div>'
-        f'<div class="field"><label for="path">{escape(words.get("the_path_of_the_file", "the path of a file"))}</label>'
-        '<input type="text" id="path" name="path" placeholder="docs/DESIGN.md"></div>'
-        f'<div class="field"><label for="name">{escape(words.get("the_name_of_the_document", "the name of the document"))}</label>'
+        f'<div class="field"><label for="text">'
+        f"{escape(words.get('the_text_or_the_path', 'the text of the document, or the path of a file'))}"
+        "</label>"
+        '<textarea id="text" name="text" rows="3"></textarea></div>'
+        f'<div class="field"><label for="name">'
+        f"{escape(words.get('the_name_of_the_document', 'the name of a pasted text'))}"
+        "</label>"
         '<input type="text" id="name" name="name"></div>'
         f'<p><button type="submit">{escape(words.get("parse", "parse"))}</button></p>'
         "</form>"

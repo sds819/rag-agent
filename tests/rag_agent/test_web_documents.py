@@ -1,8 +1,8 @@
 """The page of the documents: what the user brings, and what it becomes.
 
-The documents come in three ways — a file, a text, a path — and the page
-shows the same two things for all of them: the original, and the pieces the
-document was cut into.
+The documents come in two ways — a file, or words (a text that was pasted, or
+the path of a file of this machine) — and the page shows the same two things
+for all of them: the original, and the pieces the document was cut into.
 """
 
 from __future__ import annotations
@@ -115,14 +115,16 @@ def test_the_home_page_links_to_the_documents(served):
     assert "the documents" in page
 
 
-def test_the_documents_page_has_the_three_ways_in(served):
-    """The document comes in as a file, as a text, or as a path."""
+def test_the_documents_page_has_two_ways_in(served):
+    """The document comes in as a file, or as words — a text or a path."""
     _, address = served
     page = _get(address, "/documents")
     assert 'enctype="multipart/form-data"' in page
     assert 'type="file"' in page
     assert 'name="text"' in page
-    assert 'name="path"' in page
+    assert "the text of the document, or the path of a file" in page
+    assert 'name="path"' not in page
+    assert '<textarea id="text" name="text" rows="3">' in page
 
 
 def test_the_picker_offers_only_the_kinds_the_agent_reads(served):
@@ -132,7 +134,9 @@ def test_the_picker_offers_only_the_kinds_the_agent_reads(served):
     assert 'accept="' in page
     for suffix in (".md", ".txt", ".pdf", ".doc", ".xls", ".ppt", ".csv"):
         assert suffix in page
-    assert "the agent reads these" in page
+    assert "the agent reads these kinds of file" in page
+    assert "pdf" in page
+    assert "powerpoint" in page
 
 
 def test_a_file_that_was_chosen_is_shown_and_cut(served):
@@ -159,7 +163,7 @@ def test_a_path_of_this_machine_is_shown_and_cut(served, tmp_path):
     _, address = served
     path = tmp_path / "notes.md"
     path.write_text(DOCUMENT, encoding="utf-8")
-    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    page = _post(address, "the-token", "/documents", fields={"text": str(path)})
     assert "The cat sleeps in the room of the context." in page
     assert "the document after the cut" in page
 
@@ -170,7 +174,7 @@ def test_a_scan_that_was_not_read_is_said_on_the_page(served, tmp_path):
     _, address = served
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
-    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    page = _post(address, "the-token", "/documents", fields={"text": str(path)})
     assert "scan pages: 1" in page
     assert "tesseract" in page
 
@@ -184,7 +188,7 @@ def test_a_scan_that_the_ocr_program_read_is_said_on_the_page(served, tmp_path, 
     on_the_path(monkeypatch, tmp_path)
     path = tmp_path / "a.pdf"
     path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
-    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    page = _post(address, "the-token", "/documents", fields={"text": str(path)})
     assert "read by the OCR program" in page
     assert "the words of the scan" in page
 
@@ -208,7 +212,7 @@ def test_a_file_that_is_brought_again_is_found_by_its_name(served):
 def test_a_path_that_is_not_there_is_not_invented(served, tmp_path):
     """A file that is not there says so, and shows nothing of its own."""
     _, address = served
-    page = _post(address, "the-token", "/documents", fields={"path": str(tmp_path / "ghost.md")})
+    page = _post(address, "the-token", "/documents", fields={"text": str(tmp_path / "ghost.md")})
     assert "is not there" in page
     assert "The cat sleeps" not in page
 
@@ -218,7 +222,7 @@ def test_a_kind_that_is_not_known_says_which_file(served, tmp_path):
     _, address = served
     path = tmp_path / "notes.unknown"
     path.write_text(DOCUMENT, encoding="utf-8")
-    page = _post(address, "the-token", "/documents", fields={"path": str(path)})
+    page = _post(address, "the-token", "/documents", fields={"text": str(path)})
     assert "the document was not read" in page
     assert "notes.unknown" in page
 
@@ -418,7 +422,7 @@ def test_the_document_is_not_read_again_when_it_is_written_into_the_index(served
     source = tmp_path / "a.md"
     source.write_text(DOCUMENT, encoding="utf-8")
 
-    _post(address, "the-token", "/documents", fields={"path": str(source)})
+    _post(address, "the-token", "/documents", fields={"text": str(source)})
 
     read: list[Path] = []
     original = index.read_file
@@ -448,7 +452,7 @@ def test_a_document_that_changed_after_the_parse_is_read_again(served, monkeypat
     source = tmp_path / "a.md"
     source.write_text(DOCUMENT, encoding="utf-8")
 
-    _post(address, "the-token", "/documents", fields={"path": str(source)})
+    _post(address, "the-token", "/documents", fields={"text": str(source)})
 
     read: list[Path] = []
     original = index.read_file

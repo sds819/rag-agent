@@ -131,6 +131,15 @@ def _escape(text: str) -> str:
     return page.escape(text)
 
 
+def _the_kinds() -> str:
+    """The kinds of file the agent reads, said in one line.
+
+    The page tells the user what the agent can read, so that the boundary is
+    seen and not guessed: the kinds are few, the suffixes are many.
+    """
+    return ", ".join(loader.kind_names())
+
+
 def _size_of(count: int) -> str:
     """How big a number of bytes is said to be."""
     if count % (1 << 20) == 0:
@@ -1108,8 +1117,7 @@ class Handler(BaseHTTPRequestHandler):
             "bring_a_document",
             "choose_a_file",
             "the_kinds_it_reads",
-            "paste_the_text",
-            "the_path_of_the_file",
+            "the_text_or_the_path",
             "the_name_of_the_document",
             "parse",
             "the_original",
@@ -1165,7 +1173,7 @@ class Handler(BaseHTTPRequestHandler):
             language=self.language,
             collection=self._collection_chip(),
             notice=trouble or notice,
-            form=page.upload_form(self.token, said, loader.accept()),
+            form=page.upload_form(self.token, said, loader.accept(), _the_kinds()),
             original=original,
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"]),
@@ -1277,7 +1285,7 @@ class Handler(BaseHTTPRequestHandler):
             language=self.language,
             collection=self._collection_chip(),
             notice="",
-            form=page.upload_form(self.token, said, loader.accept()),
+            form=page.upload_form(self.token, said, loader.accept(), _the_kinds()),
             uploads=page.files(self._uploads(), said["the_uploads"]),
             sources=page.files(self._recent_documents(), said["documents"]),
             placeholders=said,
@@ -1310,11 +1318,12 @@ class Handler(BaseHTTPRequestHandler):
         return str(candidate) if candidate.is_file() else shown
 
     def _bring(self, parts: dict[str, tuple[str, bytes]]) -> tuple[str, str]:
-        """The document the user brought: a file, a text, or the path of a file.
+        """The document the user brought: a file, or words.
 
-        The three ways end the same way: the words of the document are on the
-        disk, so that the original can be shown again and the index can read
-        it later.
+        The words are one box in the page: a text that was pasted is a
+        document of its own, and a path of this machine is read where it is.
+        The server tells them apart — what the user has and where it is are
+        one thing to them, and two things to the agent.
         """
         language = self.language
         name = upload.text_of(parts.get("name")).strip()
@@ -1325,18 +1334,22 @@ class Handler(BaseHTTPRequestHandler):
             return str(path), ""
         text = upload.text_of(parts.get("text")).strip()
         if text:
+            if Path(text).is_file():
+                """A file of this machine is read where it is: it is not copied."""
+                return text, ""
+            if Path(text).suffix in loader.kinds():
+                """The words are the path of a document that is not there.
+
+                The agent does not invent a document: it says which file is
+                missing, and the reader goes to look for it.
+                """
+                return "", page.note(
+                    _escape(words.text("the_file_is_not_there", language).format(name=text)),
+                    "bad",
+                )
             """A text that was pasted is a document of its own."""
             path = upload.save(name or upload.DEFAULT_NAME, text.encode("utf-8"))
             return str(path), ""
-        where = upload.text_of(parts.get("path")).strip()
-        if where:
-            """A file of this machine is read where it is: it is not copied."""
-            if not Path(where).is_file():
-                return "", page.note(
-                    _escape(words.text("the_file_is_not_there", language).format(name=where)),
-                    "bad",
-                )
-            return where, ""
         return "", page.note(_escape(words.text("nothing_to_read", language)), "bad")
 
     def _parse(
