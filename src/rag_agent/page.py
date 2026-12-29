@@ -1179,10 +1179,12 @@ def page_script(watch: str) -> str:
 
     It does two things. It watches the progress of a read over a stream and
     writes the newest line into the box of it; when the read is over it asks
-    for the page again — once, and not every two seconds. And it watches the
-    writing of a document into the index without moving the page: the reader
-    sees the work behind a mask, the page stays where it is, and the document
-    is marked as indexed when the work is over.
+    for the page again — once, and not every two seconds — and it takes only
+    the parts that changed: the words of the document and the pieces it was
+    cut into. The page is not drawn again: the reader keeps the place they
+    were at. And it watches the writing of a document into the index without
+    moving the page: the reader sees the work behind a mask, the page stays
+    where it is, and the document is marked as indexed when the work is over.
 
     The words of the page are the words of the server: the script writes them
     into the page and writes none of its own. The line of the progress is
@@ -1197,12 +1199,27 @@ def page_script(watch: str) -> str:
         "if(box&&watch){"
         "var stream=new EventSource(watch);"
         "stream.onmessage=function(event){"
-        'if(event.data==="done"){stream.close();location.reload();return;}'
+        'if(event.data==="done"){stream.close();refresh();return;}'
         'var line=document.createElement("div");'
         'line.className="progress-line";'
         "line.textContent=event.data;"
         "box.replaceChildren(line);"
         "};"
+        "}"
+        "function swap(selector,other){"
+        "var mine=document.querySelector(selector);"
+        "if(!mine||!other){return;}"
+        "var nodes=[];"
+        "other.childNodes.forEach(function(node){nodes.push(document.importNode(node,true));});"
+        "mine.replaceChildren.apply(mine,nodes);"
+        "}"
+        "function refresh(){"
+        "fetch(location.href).then(function(response){return response.text();}).then(function(html){"
+        "var doc=new DOMParser().parseFromString(html,'text/html');"
+        'swap(".col.center",doc.querySelector(".col.center"));'
+        'swap(".col.right",doc.querySelector(".col.right"));'
+        'swap(".toasts",doc.querySelector(".toasts"));'
+        "}).catch(function(){});"
         "}"
         'var veil=document.querySelector(".veil");'
         'var form=document.querySelector("form.ingest");'

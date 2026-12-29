@@ -568,6 +568,21 @@ def test_the_progress_comes_over_a_stream(served, monkeypatch, tmp_path):
     assert rest.rstrip().endswith("data: done")
 
 
+def test_the_page_updates_the_parts_that_changed_and_not_the_page(served):
+    """When the read is over, only the words of the document come in.
+
+    The page is not drawn again: the reader keeps the place they were at,
+    and only the two columns and the message change.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert "location.reload()" not in page
+    assert "fetch(location.href)" in page
+    assert 'swap(".col.center"' in page
+    assert 'swap(".col.right"' in page
+    assert 'swap(".toasts"' in page
+
+
 def test_a_stream_of_a_document_that_is_not_read_is_over_at_once(served):
     """A document that is not being read has nothing to say: it says so at once.
 
