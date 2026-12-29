@@ -344,9 +344,9 @@ button:active { transform: scale(.98); }
 .documents-list .ids { color: var(--muted); }
 .documents-list a { color: var(--ink); text-decoration: none; }
 .documents-list a:hover { text-decoration: underline; }
-/* The head of a card: the name of it, and what one may do with it.
-   The name stands on a line of its own, at the left — it keeps the whole
-   width of the card and does not break in the middle of a word. */
+/* The head of a card: what one may do with it, and the name of it.
+   The two stand on lines of their own — the button on the first one, at the
+   left, the name of the card on the second one, at the right. */
 .card-head {
   display: flex;
   flex-direction: column;
@@ -354,12 +354,13 @@ button:active { transform: scale(.98); }
   gap: .5rem;
   margin-bottom: .85rem;
 }
-.card-head h2 { margin: 0; }
+.card-head h2 { margin: 0; align-self: flex-end; }
 /* A new conversation: the button of it is a link, because the page has no
-   script — the server makes the talk, and the browser follows it. The
-   button stands on the line under the name, at the right of the card. */
+   script — the server makes the talk, and the browser follows it. It stands
+   first in the head of the card, at the left. */
 .new-talk {
-  align-self: flex-end;
+  order: -1;
+  align-self: flex-start;
   font-size: .78rem;
   color: var(--ink);
   text-decoration: none;

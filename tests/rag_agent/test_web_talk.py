@@ -357,9 +357,9 @@ def test_the_history_has_a_button_that_starts_a_new_conversation(answered):
     """A new conversation is one click away: the button beside the history.
 
     The button is a link, because the page has no script: the server makes
-    the talk, and the browser follows it. The name of the card and the
-    button stand on lines of their own — the name at the left, the button
-    at the right — so the name keeps the whole width of the card.
+    the talk, and the browser follows it. The button and the name of the
+    card stand on lines of their own — the button on the first one, at the
+    left, the name on the second one, at the right.
     """
     _, address = answered
 
@@ -368,7 +368,8 @@ def test_the_history_has_a_button_that_starts_a_new_conversation(answered):
     assert '<a class="new-talk" href="/?new=1">' in page
     assert "+ a new conversation" in page
     assert ".card-head {\n  display: flex;\n  flex-direction: column;" in page
-    assert ".new-talk {\n  align-self: flex-end;" in page
+    assert ".new-talk {\n  order: -1;\n  align-self: flex-start;" in page
+    assert ".card-head h2 { margin: 0; align-self: flex-end; }" in page
 
 
 def test_the_button_beside_the_history_gives_a_new_talk(answered):
