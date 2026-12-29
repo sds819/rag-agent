@@ -493,6 +493,13 @@ button:active { transform: scale(.98); }
   .docs .raw { max-height: 34rem; }
 }
 .field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .85rem; }
+/* The way in is one line: the label, the picker and the button stand side by
+   side, and the name of the chosen file follows the picker. The line wraps
+   when the column is narrow, so that the button never leaves the card. */
+.field.inline { flex-direction: row; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.field.inline label { flex: 0 0 auto; }
+.field.inline input[type=file] { flex: 1 1 12rem; min-width: 0; }
+.field.inline button { flex: 0 0 auto; }
 .field label { font-size: .82rem; color: var(--muted); }
 input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width: 100%; }
 .raw {
@@ -1094,7 +1101,12 @@ def progress_line(text: str) -> str:
 def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
     """The way a document comes in: a file, and the button that reads it.
 
-    One box, one button: the reader brings a file, and the agent reads it.
+    One box, one line: the reader brings a file, and the agent reads it.
+    The label, the picker and the button stand side by side, so that the
+    name of the file the browser has chosen follows the label of it and
+    the reader sees what they chose before they read it. The browser
+    writes that name itself: the page has no script to write it with.
+
     The other ways in — a text that was pasted, the path of a file of this
     machine — are gone from the page: the picker of the browser reaches
     every file of the disk anyway, and a name is what the file already has.
@@ -1108,9 +1120,9 @@ def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
         f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
         f'<form method="post" action="/documents" enctype="multipart/form-data">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
-        f'<div class="field"><label for="file">{escape(words.get("choose_a_file", "choose a file"))}</label>'
-        f'<input type="file" id="file" name="file"{picker}></div>'
-        f'<p><button type="submit">{escape(words.get("parse", "parse"))}</button></p>'
+        f'<div class="field inline"><label for="file">{escape(words.get("the_document", "the document"))}</label>'
+        f'<input type="file" id="file" name="file"{picker}>'
+        f'<button type="submit">{escape(words.get("parse", "parse"))}</button></div>'
         "</form>"
     )
     return card(body)

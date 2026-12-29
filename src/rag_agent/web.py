@@ -1106,7 +1106,7 @@ class Handler(BaseHTTPRequestHandler):
         language = self.language
         said = [
             "bring_a_document",
-            "choose_a_file",
+            "the_document",
             "parse",
             "the_original",
             "the_original_waits",

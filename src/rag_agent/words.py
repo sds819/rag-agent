@@ -887,10 +887,6 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "bring a document",
         "zh": "拿一份文档进来",
     },
-    "choose_a_file": {
-        "en": "choose a file",
-        "zh": "选一个文件",
-    },
     "parse": {
         "en": "parse",
         "zh": "解析",
