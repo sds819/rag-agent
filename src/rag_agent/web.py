@@ -452,7 +452,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._documents_page(
                     notice=question,
                     acts=ways,
-                    about=words.text("about_the_deletion", self.language),
+                    about=words.text("delete_this_document", self.language),
                 )
             )
             return
@@ -1209,6 +1209,7 @@ class Handler(BaseHTTPRequestHandler):
             "about_the_index",
             "about_the_deletion",
             "about_the_document",
+            "the_document_is_being_deleted",
             "close",
             "delete",
             "delete_it",

@@ -252,7 +252,7 @@ button {
 button:hover { filter: brightness(1.07); }
 button:active { transform: scale(.98); }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { transition: none !important; animation: none !important; }
 }
 .state {
   margin-top: .8rem;
@@ -507,22 +507,19 @@ button:active { transform: scale(.98); }
 }
 .toasts-box .notice + .progress { margin-top: .7rem; }
 /* The question that asks whether a document is deleted is a warning, and it
-   looks like one: the title is in the colour of the bad, the name of the
-   document is a chip, and the two ways stand side by side — the one that
-   keeps it and the one that takes it away. The ways stand in the row of the
-   actions, on the right. */
+   looks like one: the question is the first row of the box and it is in the
+   colour of the bad, the name of the document is a chip under it, and the
+   two ways stand on the right of the row of the actions — the one that
+   keeps it and the one that takes it away. */
 .toasts-box:has(.ask) { width: min(27rem, 92vw); }
-.toasts-box .ask { text-align: left; }
-.toasts-box .ask h2 {
-  margin: 0;
+.toasts-box:has(.ask) .msg-about {
   font-size: 1.06rem;
   font-weight: 640;
   color: var(--bad);
 }
-.toasts-box .ask .what { margin: .45rem 0 0; font-size: .88rem; color: var(--muted); }
+.toasts-box .ask { display: block; text-align: left; }
 .toasts-box .ask .name {
   display: inline-block;
-  margin-top: .85rem;
   padding: .28rem .75rem;
   border-radius: 999px;
   background: rgba(122,122,140,.14);
@@ -531,6 +528,7 @@ button:active { transform: scale(.98); }
   font-size: .84rem;
   word-break: break-all;
 }
+.toasts-box .ask .what { margin: .6rem 0 0; font-size: .88rem; color: var(--muted); }
 .toasts-box .ask .ways {
   display: flex;
   justify-content: flex-end;
@@ -552,6 +550,32 @@ button:active { transform: scale(.98); }
   background: linear-gradient(180deg, #e0574f, var(--bad));
   box-shadow: 0 6px 18px rgba(198,47,39,.28);
 }
+.toasts-box .ask .ways .danger:disabled {
+  filter: grayscale(.5);
+  opacity: .55;
+  box-shadow: none;
+}
+/* The work of the deletion is said in the row of the actions: the ring that
+   turns stands before the button, and the words of it say what is going on.
+   A reader without a script waits: the page is quiet and the work is done
+   anyway. */
+.working {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  font-size: .86rem;
+  color: var(--muted);
+}
+.working[hidden] { display: none; }
+.spin {
+  width: .9rem;
+  height: .9rem;
+  border-radius: 999px;
+  border: 2px solid var(--line);
+  border-top-color: var(--bad);
+  animation: spin .7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
 /* The way out of the box is a button in the corner of the first row: the
    reader closes the box with it, and the words behind it go away. */
 .toasts-close {
@@ -1391,6 +1415,29 @@ def page_script(watch: str) -> str:
         ".then(refresh)"
         ".catch(function(){});"
         "}"
+        "function shut_box(){"
+        "var toasts=document.querySelector('.toasts');"
+        "if(toasts){toasts.style.display='none';}"
+        "}"
+        "function remove(form,event){"
+        "event.preventDefault();"
+        "var working=form.querySelector('.working');"
+        "var button=form.querySelector('.danger');"
+        "var keep=form.querySelector('.quiet');"
+        "if(working){working.hidden=false;}"
+        "if(button){button.disabled=true;}"
+        "if(keep){keep.hidden=true;}"
+        "fetch(form.action,{method:'POST',body:new FormData(form)})"
+        ".then(function(response){return response.text();})"
+        ".then(function(html){"
+        "var doc=new DOMParser().parseFromString(html,'text/html');"
+        "swap('.col.left',doc.querySelector('.col.left'));"
+        "swap('.col.center',doc.querySelector('.col.center'));"
+        "swap('.col.right',doc.querySelector('.col.right'));"
+        "shut_box();"
+        "})"
+        ".catch(function(){});"
+        "}"
         "function question(url){"
         "fetch(url).then(function(response){return response.text();}).then(function(html){"
         "var doc=new DOMParser().parseFromString(html,'text/html');"
@@ -1406,8 +1453,7 @@ def page_script(watch: str) -> str:
         "if(shut){"
         "event.preventDefault();"
         "quiet=true;"
-        "var toasts=document.querySelector('.toasts');"
-        "if(toasts){toasts.style.display='none';}"
+        "shut_box();"
         "return;"
         "}"
         "var kill=target.closest('.kill');"
@@ -1417,7 +1463,7 @@ def page_script(watch: str) -> str:
         "var form=event.target;"
         "if(!form||!form.classList){return;}"
         "if(form.classList.contains('way-in')){post(form,event);return;}"
-        "if(form.classList.contains('delete')){post(form,event);return;}"
+        "if(form.classList.contains('delete')){remove(form,event);return;}"
         "if(form.classList.contains('ingest')){intoTheIndex(form,event);return;}"
         "});"
         "function intoTheIndex(form,event){"
@@ -1690,8 +1736,16 @@ def delete_form(
     """The question that asks whether a document is deleted.
 
     Two parts, and they stand in two rows of the box of the messages: the
-    question itself — what goes away, and the name of the document — and the
-    two ways out of it, which stand on the right of the row of the actions.
+    name of the document — and what goes away with it — and the two ways out
+    of it, which stand on the right of the row of the actions.
+
+    The question itself is the first row of the box: the server says it
+    there, and the page only writes it down.
+
+    The work of the deletion is said in the row of the actions: the ring
+    that turns and the words of it stand before the button, so that the
+    reader sees that the work is going on. The script shows them; a reader
+    without a script waits, and the work is done anyway.
 
     The deletion takes two things away: the file the user brought, and the
     pieces of it in the index. The question says both, the name of the
@@ -1707,7 +1761,6 @@ def delete_form(
     token of the page is with it: the deletion comes from the page of the
     user and not from anywhere.
     """
-    title = escape(said.get("delete_this_document", "delete this document?"))
     what = escape(
         said.get(
             "the_link_goes_and_its_pieces_leave" if link else "the_file_goes_and_its_pieces_leave",
@@ -1716,12 +1769,15 @@ def delete_form(
     )
     yes = escape(said.get("delete_it", "delete it"))
     no = escape(said.get("keep_it", "keep it"))
-    body = f'<div class="ask"><h2>{title}</h2><p class="what">{what}</p><div class="name">{escape(name)}</div></div>'
+    working = escape(said.get("the_document_is_being_deleted", "the document is being deleted"))
+    body = f'<div class="ask"><div class="name">{escape(name)}</div><p class="what">{what}</p></div>'
     ways = (
         f'<form class="delete" method="post" action="{escape(action)}">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<input type="hidden" name="document" value="{escape(name)}">'
         f'<input type="hidden" name="delete" value="1">'
+        '<span class="working" hidden><span class="spin" aria-hidden="true"></span>'
+        f"{working}</span>"
         '<div class="ways">'
         f'<a class="quiet" href="{escape(back or "/documents")}">{no}</a>'
         f'<button type="submit" class="danger">{yes}</button>'

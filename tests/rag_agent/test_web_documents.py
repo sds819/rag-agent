@@ -338,12 +338,72 @@ def test_the_box_of_the_messages_is_three_rows(served, tmp_path):
     assert page.index('<div class="msg-head">') < page.index('<div class="msg-body">')
     assert page.index('<div class="msg-body">') < page.index('<div class="msg-acts">')
     """The first row says what the message is about."""
-    assert '<span class="msg-about">the deletion of the document</span>' in page
+    assert '<span class="msg-about">delete this document?</span>' in page
     """The second row holds the words of the message."""
-    assert "delete this document?" in page
+    assert '<div class="name">a.md</div>' in page
     """The third row holds the ways of the message."""
     assert "delete it" in page
     assert "keep it" in page
+
+
+def test_the_question_of_a_deletion_is_the_first_row(served, tmp_path):
+    """The question stands in the first row, the name in the second, the button in the third.
+
+    The reader reads the question first, then the name of the document it
+    is about, and then the way to say yes.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    head = page[page.index('<div class="msg-head">') : page.index('<div class="msg-body">')]
+    body = page[page.index('<div class="msg-body">') : page.index('<div class="msg-acts">')]
+    acts = page[page.index('<div class="msg-acts">') :]
+    assert "delete this document?" in head
+    assert '<div class="name">a.md</div>' in body
+    assert "delete it" in acts
+
+
+def test_the_deletion_says_that_it_is_going_on(served, tmp_path):
+    """While the document is deleted, the box says so before the button.
+
+    The work of the deletion is not a moment the reader can see: a ring
+    that turns and the words of it stand before the button, and the button
+    cannot be pressed twice.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert '<span class="working" hidden>' in page
+    assert '<span class="spin"' in page
+    assert "the document is being deleted" in page
+    """The ring that turns is an animation of the page, and not a script."""
+    assert "@keyframes spin" in page
+    """The script shows the work and holds the button."""
+    assert "working.hidden=false;" in page
+    assert "button.disabled=true;" in page
+
+
+def test_the_box_closes_when_the_deletion_is_over(served, tmp_path):
+    """The box of the question closes by itself when the document is gone.
+
+    The reader asked for the deletion and the page says it is done: the box
+    goes, and the list of the documents is the one that is left.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    assert "function remove(form,event){" in page
+    assert "shut_box();" in page
+    assert "swap('.col.left'" in page
 
 
 def test_the_box_of_the_messages_has_a_close_button(served, tmp_path):

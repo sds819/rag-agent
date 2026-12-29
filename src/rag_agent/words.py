@@ -963,6 +963,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document",
         "zh": "文档",
     },
+    "the_document_is_being_deleted": {
+        "en": "the document is being deleted",
+        "zh": "文档正在删除",
+    },
     "close": {
         "en": "close",
         "zh": "关闭",
