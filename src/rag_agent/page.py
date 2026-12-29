@@ -557,9 +557,10 @@ input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width:
    a dash when it is not. The words of it are in the title of the mark. */
 .files .mark { margin-left: .45rem; font-size: .9rem; color: var(--muted); }
 .files .mark.on { color: var(--good); }
-/* The way out of the list: a link that asks first, and the file and the
-   pieces of it go when the reader says yes. */
-.files .kill { margin-left: .45rem; font-size: .8rem; color: var(--bad); text-decoration: none; }
+/* The way out of the list: a cross that asks first, and the file and the
+   pieces of it go when the reader says yes. The words of it are in the
+   title of the cross. */
+.files .kill { margin-left: .45rem; font-size: .9rem; color: var(--bad); text-decoration: none; }
 .files .kill:hover { text-decoration: underline; }
 /* The mask over the page while a document is written into the index: the page
    does not move, and the reader watches the work instead of a blank page. */

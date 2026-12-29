@@ -202,7 +202,7 @@ def test_every_document_the_user_brought_has_a_way_out_of_the_list(served, tmp_p
     _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
 
     page = _get(address, "/documents")
-    assert '<a class="kill" href="/documents/delete?document=a.md">delete</a>' in page
+    assert '<a class="kill" href="/documents/delete?document=a.md" title="delete">❌</a>' in page
 
 
 def test_the_page_asks_before_a_document_is_deleted(served, tmp_path):

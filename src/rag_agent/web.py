@@ -1643,8 +1643,8 @@ class Handler(BaseHTTPRequestHandler):
             rows.append(
                 f'<li><a href="/documents?document={_escape(quote(item.name, safe=""))}">{_escape(item.name)}</a>'
                 f"{page.mark(str(item) in indexed, said)}"
-                f'<a class="kill" href="/documents/delete?document={_escape(quote(item.name, safe=""))}">'
-                f"{_escape(said['delete'])}</a></li>"
+                f'<a class="kill" href="/documents/delete?document={_escape(quote(item.name, safe=""))}"'
+                f' title="{_escape(said["delete"])}">❌</a></li>'
             )
         if not rows:
             return f'<li class="empty">{_escape(words.text("nothing_uploaded", self.language))}</li>'
