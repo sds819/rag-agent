@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import http.client
 import threading
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -275,12 +276,12 @@ def test_the_body_that_is_refused_is_read_to_the_end():
     assert body.taken >= 100 << 20
 
 
-def test_the_page_shows_the_progress_of_the_parse(served, monkeypatch, tmp_path):
-    """The user waits for the document, and the page says where the reader is.
+def test_the_page_says_the_document_is_being_parsed(served, monkeypatch, tmp_path):
+    """The user does not wait for the document: the page says it is being parsed.
 
-    The answer comes in pieces: the head of the page at once, and the
-    progress of the read while the document is still being read. A minute of
-    nothing on the screen is a minute of not knowing.
+    A book of pictures takes a minute to be read, and a page that waits for
+    it looks frozen. So the read runs in the background, and the page says
+    where the read is — and it comes back for the words by itself.
     """
     _, address = served
     release = threading.Event()
@@ -292,33 +293,26 @@ def test_the_page_shows_the_progress_of_the_parse(served, monkeypatch, tmp_path)
         return document.Document(DOCUMENT)
 
     monkeypatch.setattr(web.loader, "read", slow_read)
-    path = tmp_path / "a.pdf"
+    path = tmp_path / "a-parse.pdf"
     path.write_bytes(pdf_placed([[]]))
-    content_type, body = _body({"token": "the-token"}, {"file": ("a.pdf", path.read_bytes())})
+    page = _post(address, "the-token", "/documents", files={"file": ("a-parse.pdf", path.read_bytes())})
 
-    port = int(address.rsplit(":", 1)[1])
-    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
-    try:
-        connection.request("POST", "/documents", body=body, headers={"Content-Type": content_type})
-        response = connection.getresponse()
-        assert response.status == 200
-        first = ""
-        while "the page is being read" not in first:
-            chunk = response.read1(4096).decode("utf-8")
-            if not chunk:
-                break
-            first += chunk
-        """The head of the page is at once, and the progress is in it."""
-        assert "the page is being read: page 1 of 79" in first
-        release.set()
-        rest = response.read().decode("utf-8")
-    finally:
-        release.set()
-        connection.close()
+    """The page is at once, and it says that the document is being parsed."""
+    assert "the document is being parsed" in page
+    assert "the page is being read: page 1 of 79" in page
+    assert '<meta http-equiv="refresh"' in page
 
-    """The page is still the whole page when the document is read."""
-    assert "The cat sleeps in the room of the context." in rest
-    assert "the document after the cut" in rest
+    release.set()
+    for _ in range(50):
+        page = _get(address, "/documents?document=" + quote("a-parse.pdf", safe=""))
+        if "The cat sleeps in the room of the context." in page:
+            break
+        time.sleep(0.1)
+
+    """The words of the document are there when the read is over."""
+    assert "The cat sleeps in the room of the context." in page
+    assert "the document after the cut" in page
+    assert '<meta http-equiv="refresh"' not in page
 
 
 def test_a_document_that_cannot_be_read_at_all_is_said(served, monkeypatch):

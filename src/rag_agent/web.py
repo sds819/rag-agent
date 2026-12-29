@@ -31,10 +31,10 @@ from datetime import datetime
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, quote, urlsplit
 
-from rag_agent import compat, config, document, fusion, kept, loader, memory, page, upload, words
+from rag_agent import compat, config, document, fusion, kept, loader, memory, page, parsing, upload, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, mirror_of, models_of
@@ -103,6 +103,14 @@ user is still there when the browser comes back."""
 
 DOCUMENTS = 5
 """How many documents the page names. The newest first."""
+
+REFRESH = 2
+"""How many seconds the page waits before it asks for itself again.
+
+The document is read in the background, and the page that is waiting for it
+comes back in a moment: the reader sees the read move on, and the page is
+never stuck on a document that takes a minute to be read.
+"""
 
 
 def _number(value: Any) -> float | None:
@@ -225,6 +233,11 @@ class Handler(BaseHTTPRequestHandler):
     def language(self) -> str:
         """The language of the words of the page."""
         return str(getattr(self.server, "language", "en"))
+
+    @property
+    def parses(self) -> parsing.Parses | None:
+        """The parses of the documents, if the server keeps them."""
+        return cast("parsing.Parses | None", getattr(self.server, "parses", None))
 
     @property
     def collection(self) -> str:
@@ -397,10 +410,10 @@ class Handler(BaseHTTPRequestHandler):
             self._start_a_new_talk()
             return
         if path == "/documents":
-            """The page of the documents is written while the document is read:
-            a document that was brought before is read again, and that takes
-            a moment."""
-            self._stream_the_documents(shown=self._wanted_document())
+            """The page of the documents: what the user brought, and what it
+            became. The document that is asked for is read in the background,
+            so that the page is not kept waiting for it."""
+            self._send(self._documents_page(shown=self._wanted_document()))
             return
         if path.startswith("/piece/"):
             """The piece behind a citation: the words of it, and what is around it."""
@@ -518,7 +531,15 @@ class Handler(BaseHTTPRequestHandler):
                     )
                 )
                 return
-            self._stream_the_documents(notice=notice, shown=source)
+            if not source:
+                """There was nothing to read: the page says so."""
+                self._send(self._documents_page(notice=notice))
+                return
+            """The document is read in the background, and the browser is sent
+            to it: the page there says where the read is, and it comes back
+            for the words by itself."""
+            self._start_a_parse(source)
+            self._redirect(f"/documents?document={quote(self._name_of(source), safe='')}")
             return
         if path == "/documents/ingest":
             self._stream_the_ingest(upload.text_of(parts.get("source")))
@@ -1110,12 +1131,35 @@ class Handler(BaseHTTPRequestHandler):
         The document that is shown is shown twice: the words of it, and the
         pieces it was cut into. The two are the same document, and the page
         says so.
+
+        A document that is being read is not waited for: the page says where
+        the read is, and it asks again by itself until the document is read.
         """
         said = self._words_of_the_documents_page()
-        original, parsed, trouble = ("", "", "")
+        original, parsed, trouble, progress, refresh = ("", "", "", "", "")
         if shown:
             shown = self._where(shown)
-            original, parsed, trouble = self._parse(shown, said, wanted=self._wanted_piece())
+            wanted = self._wanted_piece()
+            parse = self._parse_of(shown)
+            if parse is None:
+                """The document has not been read here yet: it is read now."""
+                parse = self._start_a_parse(shown, wanted)
+            elif self.parses is not None:
+                """The piece the reader came for is marked among the pieces."""
+                self.parses.want(shown, wanted)
+            if parse is not None:
+                parse.wait(parsing.WAIT)
+                """The page waits a moment for the read, and goes on without it
+                when the document is a long one."""
+            if parse is not None and parse.state == "running":
+                progress = page.progress_line(parse.progress) if parse.progress else ""
+                refresh = str(REFRESH)
+                trouble = page.note(
+                    _escape(words.text("the_document_is_being_parsed", self.language)),
+                    "good",
+                )
+            elif parse is not None:
+                original, parsed, trouble = parse.original, parse.parsed, parse.trouble
         view = page.Documents(
             token=self.token,
             language=self.language,
@@ -1126,54 +1170,99 @@ class Handler(BaseHTTPRequestHandler):
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"]),
             sources=page.files(self._recent_documents(), said["documents"]),
+            refresh=refresh,
+            progress=progress,
             placeholders=said,
         )
         return page.render_documents(view)
 
-    def _stream_the_documents(self, notice: str = "", shown: str = "") -> None:
-        """The page of the documents, written while the document is read.
+    def _parse_of(self, source: str) -> parsing.Parse | None:
+        """The parse of the document, if the page has read it.
 
-        The user brought a document and waits: a pdf of a hundred pages of
-        pictures takes a minute, and a minute of nothing on the screen is a
-        minute of not knowing. So the page is written in pieces — the head of
-        it at once, the progress of the read as it goes, and the pieces of
-        the document at the end.
+        The words of a parse are the words of the file as it was read: a
+        file that has changed since is not the file that was read, and the
+        document is read again.
         """
+        parses = self.parses
+        if parses is None:
+            return None
+        found = parses.get(source)
+        if found is None:
+            return None
+        if found.state == "running" or found.is_fresh(source):
+            return found
+        return None
+
+    def _start_a_parse(self, source: str, wanted: str = "") -> parsing.Parse | None:
+        """The document is read in the background, and the page is not kept waiting.
+
+        The read of a book of pictures takes a minute, and the page of the
+        user must not stand still for a minute. So the read runs in a thread
+        of its own, and the page is told where the read is.
+        """
+        parses = self.parses
+        if parses is None:
+            return None
+        parse, begun = parses.start(source, wanted)
+        if not begun:
+            """The document is being read already: it is not read twice."""
+            return parse
+        thread = threading.Thread(target=self._read_in_the_background, args=(source,), daemon=True)
+        thread.start()
+        return parse
+
+    def _read_in_the_background(self, source: str) -> None:
+        """The document is read, and the words of it are kept for the page.
+
+        The thread of the read holds the handler of the request that began
+        it: it reads nothing of the connection and writes nothing to it. The
+        words of the read go to the table of the parses, and the page comes
+        for them.
+        """
+        parses = self.parses
         said = self._words_of_the_documents_page()
-        view = page.Documents(
-            token=self.token,
-            language=self.language,
-            collection=self._collection_chip(),
-            notice=notice,
-            form=page.upload_form(self.token, said, loader.accept()),
-            uploads=page.files(self._uploads(), said["the_uploads"]),
-            sources=page.files(self._recent_documents(), said["documents"]),
-            placeholders=said,
-        )
-        self._send_the_head_of_a_page()
-        self._say(page.documents_head(view))
-        if shown:
-            try:
-                shown = self._where(shown)
-                original, parsed, trouble = self._parse(shown, said, say=self._progress, wanted=self._wanted_piece())
-            except Exception as error:  # noqa: BLE001 - the page must not fall over
-                """The page has already begun, so it has to end: the notice
-                says what happened, and the page is still a page."""
-                original, parsed = "", ""
-                trouble = page.note(
-                    _escape(
-                        words.text("cannot_read", self.language).format(
-                            what=str(error) or type(error).__name__,
-                        )
-                    ),
-                    "bad",
-                )
-            view.original = original
-            view.parsed = parsed
-            view.notice = trouble or notice
-        else:
-            view.notice = notice
-        self._say(page.documents_tail(view))
+        try:
+            original, parsed, trouble = self._parse(source, said, say=self._say_to_the_parse(source))
+        except Exception as error:  # noqa: BLE001 - the page must not fall over
+            """A reader that breaks is a document that was not read: the page
+            says what happened, and the page is still a page."""
+            original, parsed = "", ""
+            trouble = page.note(
+                _escape(
+                    words.text("cannot_read", self.language).format(
+                        what=str(error) or type(error).__name__,
+                    )
+                ),
+                "bad",
+            )
+        if parses is not None:
+            parses.finish(source, original, parsed, trouble)
+
+    def _say_to_the_parse(self, source: str) -> Callable[[str], None]:
+        """The progress of the read goes to the table of the parses."""
+        parses = self.parses
+
+        def say(text: str) -> None:
+            """The read says where it is."""
+            if parses is not None:
+                parses.say(source, text)
+
+        return say
+
+    def _name_of(self, source: str) -> str:
+        """The name the page carries of the document: its name, or its path.
+
+        A document of the home of the agent is named by its name; a document
+        of elsewhere is named by where it is, because that is what the page
+        can find it by.
+        """
+        path = Path(source)
+        try:
+            if path.parent == upload.uploads_dir():
+                return path.name
+        except OSError:
+            pass
+        return source
 
     def _stream_the_ingest(self, source: str) -> None:
         """The document goes into the index, and the page is written while it goes.
@@ -1267,7 +1356,9 @@ class Handler(BaseHTTPRequestHandler):
         is read, and while it is cut.
 
         The wanted is the piece the reader came for: it is marked among the
-        pieces, so that the eye finds it without a search.
+        pieces, so that the eye finds it without a search. The piece is
+        asked of the table of the parses when the document is cut: the
+        reader may have come from a citation after the read had begun.
         """
         language = self.language
         path = Path(source)
@@ -1314,6 +1405,7 @@ class Handler(BaseHTTPRequestHandler):
         into the index, and the document is not read again for that."""
         if say is not None:
             say(words.text("the_document_is_being_cut", language))
+        wanted = wanted or self._wanted_piece_of(source)
         items = []
         for piece in chunk_document(text, str(path)):
             for child in piece.children:
@@ -1336,6 +1428,14 @@ class Handler(BaseHTTPRequestHandler):
             page.parsed("".join(items), said["the_parsed"], said["the_ingest_costs"], action),
             _notices_of(read, language),
         )
+
+    def _wanted_piece_of(self, source: str) -> str:
+        """The piece the reader came for, if the page knows of one."""
+        parses = self.parses
+        if parses is None:
+            return ""
+        parse = parses.get(source)
+        return parse.wanted if parse is not None else ""
 
     def _documents_of(
         self,
@@ -1838,12 +1938,16 @@ class Server(ThreadingHTTPServer):
     kept: kept.Kept
     """The words of the documents that were read, kept for the writing into
     the index: two requests of two threads share them too."""
+    parses: parsing.Parses
+    """The parses of the documents that are being read, and the words of the
+    ones that were read: two requests of two threads share them too."""
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """The server is started, and the words of the documents it read are
         kept by it: every server has its own."""
         super().__init__(*args, **kwargs)
         self.kept = kept.Kept()
+        self.parses = parsing.Parses()
 
 
 def _port_is_taken(host: str, port: int) -> bool:

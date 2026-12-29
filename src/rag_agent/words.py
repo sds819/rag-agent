@@ -464,6 +464,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document is being read",
         "zh": "文档正在读",
     },
+    "the_document_is_being_parsed": {
+        "en": "the document is being parsed — the page comes back for it by itself",
+        "zh": "文档正在解析——页面会自己回来取",
+    },
     "the_page_is_being_read": {
         "en": "the page is being read: page {done} of {total}",
         "zh": "正在读第 {done} 页，共 {total} 页",

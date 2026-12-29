@@ -963,6 +963,7 @@ DOCUMENTS_HEAD = Template(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>rag-agent</title>
+$refresh
 <style>$style</style>
 </head>
 <body>
@@ -975,6 +976,7 @@ DOCUMENTS_HEAD = Template(
     <a href="/">$back_to_the_talk</a>
   </header>
   <div class="progress">
+$progress
 """
 )
 """The page of the documents, up to the place where the progress stands.
@@ -982,6 +984,10 @@ DOCUMENTS_HEAD = Template(
 The page is written in two pieces: the head comes first, and the browser
 paints it while the document is still being read. The progress is written
 between the two pieces.
+
+The refresh is there when the document is being read in the background: the
+page asks for itself again in a moment, and the reader sees the read move
+on. It is a tag of the page and not a script: the house has no JavaScript.
 """
 
 DOCUMENTS_TAIL = Template(
@@ -1023,6 +1029,10 @@ class Documents:
     parsed: str = ""
     uploads: str = ""
     sources: str = ""
+    refresh: str = ""
+    """The seconds the page waits before it asks for itself again."""
+    progress: str = ""
+    """The last line of the progress of the read."""
     placeholders: dict[str, str] = field(default_factory=dict)
     """The words of the page, in the language of the page."""
 
@@ -1037,6 +1047,8 @@ def documents_head(view: Documents) -> str:
         style=STYLE,
         lang=escape(view.language),
         collection=view.collection,
+        refresh=f'<meta http-equiv="refresh" content="{escape(view.refresh)}">' if view.refresh else "",
+        progress=view.progress,
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
     )
 
