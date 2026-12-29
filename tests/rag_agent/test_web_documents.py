@@ -205,6 +205,29 @@ def test_every_document_the_user_brought_has_a_way_out_of_the_list(served, tmp_p
     assert '<a class="kill" href="/documents/delete?document=a.md" title="delete">❌</a>' in page
 
 
+def test_the_messages_of_the_documents_are_popups(served, tmp_path):
+    """The messages of the page float over it: they do not stand in the middle.
+
+    A message never pushes the columns around: the page keeps its shape, and
+    the message is a box at the top right, under the head.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert '<div class="toasts">' in page
+    assert ".toasts {" in page
+    assert "position: fixed;" in page
+
+    """The message is inside the box of the popups, and the columns are after it."""
+    start = page.index('<div class="toasts">')
+    end = page.index('<div class="docs">')
+    assert "delete this document?" in page[start:end]
+    assert page.index('<div class="toasts">') < page.index('<div class="docs">')
+
+
 def test_the_page_asks_before_a_document_is_deleted(served, tmp_path):
     """Nothing is deleted by the asking: the card is the way out of the list.
 

@@ -438,6 +438,32 @@ button:active { transform: scale(.98); }
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
+/* The messages of the page of the documents are popups: they float over the
+   page and they do not take its shape, so a message never stands in the
+   middle of the page and pushes the columns around. The progress and the
+   notice are one column of them, at the top right, under the head. */
+.toasts {
+  position: fixed;
+  top: 5.6rem;
+  right: 1.4rem;
+  z-index: 15;
+  width: min(32rem, 42vw);
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+.toasts .progress { margin-top: 0; }
+.toasts .progress-line {
+  padding: .5rem .7rem;
+  border-radius: 14px;
+  background: rgba(122,122,140,.13);
+  border: 1px solid var(--line);
+}
+.toasts .progress-line:last-child { display: block; }
+.toasts .notice { margin-top: 0; }
+@media (max-width: 48rem) {
+  .toasts { width: calc(100vw - 2rem); right: 1rem; }
+}
 .progress-line { display: none; }
 .progress-line:last-child { display: block; }
 /* The cost of the newest answer stands under it: it is the bill of that
@@ -1034,8 +1060,7 @@ DOCUMENTS_HEAD = Template(
     $collection
     <a href="/">$back_to_the_talk</a>
   </header>
-  <div class="progress">
-$progress
+  <div class="toasts"><div class="progress">$progress
 """
 )
 """The page of the documents, up to the place where the progress stands.
@@ -1043,6 +1068,10 @@ $progress
 The page is written in two pieces: the head comes first, and the browser
 paints it while the document is still being read. The progress is written
 between the two pieces.
+
+The messages of the page are popups: the box of them is opened here and
+closed at the end of the page, and the progress and the notice stand in it
+as one column of popups over the page.
 
 The page does not ask for itself again: the read says where it is over a
 stream, and the script at the end of the page writes it into the box above.
@@ -1052,6 +1081,7 @@ DOCUMENTS_TAIL = Template(
     """
   </div>
   $notice
+  </div>
 
   <div class="docs">
     <div class="col left">
