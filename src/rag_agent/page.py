@@ -1,9 +1,11 @@
 """The page of the agent: the glass, the form, and what the last question brought.
 
-The page is HTML written here. There is no JavaScript in it: the server sends
-the page, the browser sends the question back, the server sends the page
-again. A page that needs a script to be read is a page that a reader without
-a script cannot read.
+The page is HTML written here, and there is **one** script in it: the page of
+the documents watches the progress of a read over a stream, and a stream is
+read by a script and by nothing else. Every other page is HTML alone — the
+server sends the page, the browser sends the question back, the server sends
+the page again. A page that needs a script to be read is a page that a reader
+without a script cannot read, and only the page of the documents asks for one.
 
 This module knows nothing of the agent's types: it takes strings and gives
 HTML. The server (`web.py`) knows the answer, the pieces and the models, and
@@ -17,6 +19,7 @@ blur has nothing to blur.
 from __future__ import annotations
 
 import html
+import json
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
@@ -966,7 +969,6 @@ DOCUMENTS_HEAD = Template(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>rag-agent</title>
-$refresh
 <style>$style</style>
 </head>
 <body>
@@ -988,9 +990,8 @@ The page is written in two pieces: the head comes first, and the browser
 paints it while the document is still being read. The progress is written
 between the two pieces.
 
-The refresh is there when the document is being read in the background: the
-page asks for itself again in a moment, and the reader sees the read move
-on. It is a tag of the page and not a script: the house has no JavaScript.
+The page does not ask for itself again: the read says where it is over a
+stream, and the script at the end of the page writes it into the box above.
 """
 
 DOCUMENTS_TAIL = Template(
@@ -1008,6 +1009,7 @@ DOCUMENTS_TAIL = Template(
   </div>
   </div>
 </main>
+$watch
 </body>
 </html>
 """
@@ -1016,6 +1018,9 @@ DOCUMENTS_TAIL = Template(
 
 The notice is here and not in the head: what was not read of the document
 is known only when the document has been read.
+
+The script is at the end of the page: it looks for the box of the progress,
+and the box is there by then.
 """
 
 
@@ -1032,8 +1037,8 @@ class Documents:
     parsed: str = ""
     uploads: str = ""
     sources: str = ""
-    refresh: str = ""
-    """The seconds the page waits before it asks for itself again."""
+    watch: str = ""
+    """The address of the stream of the progress, when a document is read."""
     progress: str = ""
     """The last line of the progress of the read."""
     placeholders: dict[str, str] = field(default_factory=dict)
@@ -1050,7 +1055,6 @@ def documents_head(view: Documents) -> str:
         style=STYLE,
         lang=escape(view.language),
         collection=view.collection,
-        refresh=f'<meta http-equiv="refresh" content="{escape(view.refresh)}">' if view.refresh else "",
         progress=view.progress,
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
     )
@@ -1083,6 +1087,38 @@ def documents_tail(view: Documents) -> str:
         panes=panes,
         uploads=view.uploads,
         sources=view.sources,
+        watch=watch_script(view.watch),
+    )
+
+
+def watch_script(url: str) -> str:
+    """The script that watches the progress of a read: the page's one script.
+
+    The progress comes over a stream, and a stream is read by a script and by
+    nothing else. The script does one thing: it writes the newest line of the
+    progress into the box of it, and when the read is over it asks for the
+    page again — once, and not every two seconds.
+
+    The line is written as text and not as markup: what the reader of the
+    document says is not markup of the page.
+    """
+    if not url:
+        return ""
+    return (
+        "<script>"
+        "(function(){"
+        'var box=document.querySelector(".progress");'
+        "if(!box){return;}"
+        f"var stream=new EventSource({json.dumps(url)});"
+        "stream.onmessage=function(event){"
+        'if(event.data==="done"){stream.close();location.reload();return;}'
+        'var line=document.createElement("div");'
+        'line.className="progress-line";'
+        "line.textContent=event.data;"
+        "box.replaceChildren(line);"
+        "};"
+        "})();"
+        "</script>"
     )
 
 

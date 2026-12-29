@@ -291,7 +291,8 @@ def test_the_page_says_the_document_is_being_parsed(served, monkeypatch, tmp_pat
     """The page is at once, and it says that the document is being parsed."""
     assert "the document is being parsed" in page
     assert "the page is being read: page 1 of 79" in page
-    assert '<meta http-equiv="refresh"' in page
+    assert '<meta http-equiv="refresh"' not in page
+    assert "/documents/progress?document=" in page
 
     release.set()
     for _ in range(50):
@@ -304,6 +305,56 @@ def test_the_page_says_the_document_is_being_parsed(served, monkeypatch, tmp_pat
     assert "The cat sleeps in the room of the context." in page
     assert "the document after the cut" in page
     assert '<meta http-equiv="refresh"' not in page
+
+
+def test_the_progress_comes_over_a_stream(served, monkeypatch, tmp_path):
+    """The read says where it is, and the stream says it to the page.
+
+    The page does not ask for itself again every two seconds: it watches a
+    stream, and the stream ends when the read is over.
+    """
+    _, address = served
+    release = threading.Event()
+
+    def slow_read(path, model=None, root="", progress=None):
+        if progress is not None:
+            progress(1, 79)
+        release.wait(10)
+        return document.Document(DOCUMENT)
+
+    monkeypatch.setattr(web.loader, "read", slow_read)
+    path = tmp_path / "a-stream.pdf"
+    path.write_bytes(pdf_placed([[]]))
+    _post(address, "the-token", "/documents", files={"file": ("a-stream.pdf", path.read_bytes())})
+
+    response = urllib.request.urlopen(
+        address + "/documents/progress?document=" + quote("a-stream.pdf", safe=""), timeout=10
+    )
+    try:
+        kind = response.headers.get("Content-Type", "")
+        first = response.readline().decode("utf-8")
+        release.set()
+        rest = response.read().decode("utf-8")
+    finally:
+        response.close()
+
+    assert kind.startswith("text/event-stream")
+    assert "data: the page is being read: page 1 of 79" in first
+    assert rest.rstrip().endswith("data: done")
+
+
+def test_a_stream_of_a_document_that_is_not_read_is_over_at_once(served):
+    """A document that is not being read has nothing to say: it says so at once.
+
+    The browser opens the stream again by itself when it ends, so the stream
+    must be able to say "done" as many times as the browser asks.
+    """
+    _, address = served
+
+    with urllib.request.urlopen(address + "/documents/progress?document=nothing.pdf", timeout=10) as response:
+        body = response.read().decode("utf-8")
+
+    assert body.strip() == "data: done"
 
 
 def test_a_document_that_cannot_be_read_at_all_is_said(served, monkeypatch):

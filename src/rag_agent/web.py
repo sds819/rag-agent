@@ -23,6 +23,7 @@ import shutil
 import signal
 import socket
 import threading
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -104,12 +105,18 @@ user is still there when the browser comes back."""
 DOCUMENTS = 5
 """How many documents the page names. The newest first."""
 
-REFRESH = 2
-"""How many seconds the page waits before it asks for itself again.
+STREAM_WAIT = 0.2
+"""How many seconds the stream waits before it looks at the read again.
 
-The document is read in the background, and the page that is waiting for it
-comes back in a moment: the reader sees the read move on, and the page is
-never stuck on a document that takes a minute to be read.
+The read says where it is every now and then, and the stream looks at that
+now and then too: the page sees the read move on without being asked again.
+"""
+
+STREAM_LIMIT = 600
+"""How many seconds a stream may hold itself open.
+
+A read that takes longer than ten minutes is a read that is broken: the
+stream says that it is over, and the page asks for itself again.
 """
 
 
@@ -414,6 +421,10 @@ class Handler(BaseHTTPRequestHandler):
             became. The document that is asked for is read in the background,
             so that the page is not kept waiting for it."""
             self._send(self._documents_page(shown=self._wanted_document()))
+            return
+        if path == "/documents/progress":
+            """The progress of a read comes over a stream: the page watches it."""
+            self._stream_the_progress(self._wanted_document())
             return
         if path.startswith("/piece/"):
             """The piece behind a citation: the words of it, and what is around it."""
@@ -1132,7 +1143,7 @@ class Handler(BaseHTTPRequestHandler):
         the read is, and it asks again by itself until the document is read.
         """
         said = self._words_of_the_documents_page()
-        original, parsed, trouble, progress, refresh = ("", "", "", "", "")
+        original, parsed, trouble, progress, watch = ("", "", "", "", "")
         if shown:
             shown = self._where(shown)
             wanted = self._wanted_piece()
@@ -1149,7 +1160,9 @@ class Handler(BaseHTTPRequestHandler):
                 when the document is a long one."""
             if parse is not None and parse.state == "running":
                 progress = page.progress_line(parse.progress) if parse.progress else ""
-                refresh = str(REFRESH)
+                watch = f"/documents/progress?document={quote(self._name_of(shown), safe='')}"
+                """The page watches the read over a stream: the read says where
+                it is, and the stream says it to the page."""
                 trouble = page.note(
                     _escape(words.text("the_document_is_being_parsed", self.language)),
                     "good",
@@ -1166,11 +1179,62 @@ class Handler(BaseHTTPRequestHandler):
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"]),
             sources=page.files(self._recent_documents(), said["documents"]),
-            refresh=refresh,
+            watch=watch,
             progress=progress,
             placeholders=said,
         )
         return page.render_documents(view)
+
+    def _stream_the_progress(self, name: str) -> None:
+        """The progress of a read, pushed to the page as the read moves on.
+
+        The stream is `text/event-stream`: the page reads it with a script,
+        and the script writes the newest line into the box of the progress.
+        When the read is over the stream says "done", and the page asks for
+        itself once more — once, and not every two seconds.
+
+        A document that is not being read has nothing to say: the stream says
+        that it is over at once. The browser opens the stream again by itself
+        when it ends, so the stream must be able to say "done" many times.
+        """
+        source = self._where(name) if name else ""
+        parse = self._parse_of(source) if source else None
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
+        self.end_headers()
+        self.close_connection = True
+        """The stream ends when the read is over: the browser reads it until then."""
+        if parse is None:
+            self._say_event("done")
+            return
+        said = ""
+        waited = 0.0
+        try:
+            while waited < STREAM_LIMIT:
+                if parse.progress and parse.progress != said:
+                    said = parse.progress
+                    self._say_event(said)
+                if parse.state != "running":
+                    break
+                time.sleep(STREAM_WAIT)
+                waited += STREAM_WAIT
+        except OSError:
+            """The reader has gone: the stream is closed, and that is all."""
+            return
+        self._say_event("done")
+
+    def _say_event(self, text: str) -> None:
+        """One piece of the stream: the data, and the blank line that ends it.
+
+        A piece of data is one line: the progress of a read is one line, and
+        a line that is broken would end the piece early and confuse the
+        browser that reads it.
+        """
+        line = str(text).replace("\r", " ").replace("\n", " ")
+        self.wfile.write(f"data: {line}\n\n".encode())
+        self.wfile.flush()
 
     def _parse_of(self, source: str) -> parsing.Parse | None:
         """The parse of the document, if the page has read it.
