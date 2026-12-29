@@ -1124,7 +1124,8 @@ class Handler(BaseHTTPRequestHandler):
             "the_parsed",
             "the_parsed_waits",
             "the_uploads",
-            "documents",
+            "in_the_index",
+            "not_in_the_index",
             "back_to_the_talk",
             "tokens",
             "write_into_the_index",
@@ -1178,7 +1179,6 @@ class Handler(BaseHTTPRequestHandler):
             original=original,
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"]),
-            sources=page.files(self._recent_documents(), said["documents"]),
             watch=watch,
             progress=progress,
             placeholders=said,
@@ -1339,7 +1339,6 @@ class Handler(BaseHTTPRequestHandler):
             notice="",
             form=page.upload_form(self.token, said, loader.accept()),
             uploads=page.files(self._uploads(), said["the_uploads"]),
-            sources=page.files(self._recent_documents(), said["documents"]),
             placeholders=said,
         )
         self._send_the_head_of_a_page()
@@ -1594,32 +1593,43 @@ class Handler(BaseHTTPRequestHandler):
         return [name] if not mirror or mirror == name else [name, mirror]
 
     def _uploads(self) -> str:
-        """The documents the user brought, the newest first."""
+        """The documents the user brought, the newest first, and the state of each.
+
+        The mark of a document says whether it is in the index of this
+        collection: a document that was written into it is ticked, and one
+        that was not is a dash.
+        """
         rows = []
         try:
             found = sorted(upload.uploads_dir().iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
         except OSError:
             found = []
-        for item in found[:DOCUMENTS]:
-            if not item.is_file():
-                continue
+        files = [item for item in found[:DOCUMENTS] if item.is_file()]
+        indexed = self._in_the_index(files)
+        said = self._words_of_the_documents_page()
+        for item in files:
             rows.append(
-                f'<li><a href="/documents?document={_escape(quote(item.name, safe=""))}">{_escape(item.name)}</a></li>'
+                f'<li><a href="/documents?document={_escape(quote(item.name, safe=""))}">{_escape(item.name)}</a>'
+                f"{page.mark(str(item) in indexed, said)}</li>"
             )
         if not rows:
             return f'<li class="empty">{_escape(words.text("nothing_uploaded", self.language))}</li>'
         return "".join(rows)
 
-    def _recent_documents(self) -> str:
-        """The documents of the index that came in last, the newest first."""
+    def _in_the_index(self, files: list[Path]) -> set[str]:
+        """The documents of these files that are in the index of this collection.
+
+        The index knows a document by where it came from, and the place of a
+        document the user brought is the path of the file: the file that was
+        written into the index is the one the mark ticks.
+        """
+        if not files:
+            return set()
         try:
             with closing(Store(self.db or config.index_path(), self.collection)) as store:
-                rows = store.recent_documents(DOCUMENTS)
+                return {str(item) for item in files if store.document(str(item)) is not None}
         except Exception:  # noqa: BLE001 - an index that cannot be opened is an empty page
-            rows = []
-        if not rows:
-            return f'<li class="empty">{_escape(words.text("nothing_indexed", self.language))}</li>'
-        return "".join(f"<li>{_escape(str(row['source']))} — {int(row['chunks'])}</li>" for row in rows)
+            return set()
 
     # -- the piece behind a citation -------------------------------------------
 

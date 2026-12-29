@@ -533,6 +533,10 @@ input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width:
 .files li { padding: .2rem 0; }
 .files a { color: var(--ink); text-decoration: none; }
 .files a:hover { text-decoration: underline; }
+/* The mark of a document: a tick when it is in the index of the collection,
+   a dash when it is not. The words of it are in the title of the mark. */
+.files .mark { margin-left: .45rem; font-size: .9rem; color: var(--muted); }
+.files .mark.on { color: var(--good); }
 /* A name of a piece is a link: the reader who doubts the answer follows it
    and sees the words behind the claim. */
 .cite { color: var(--accent); text-decoration: none; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
@@ -746,7 +750,6 @@ def _fields(view: View, answer: str = "", cost: str = "") -> dict[str, str]:
         "the_models": escape(words.get("the_models_of_the_page", "the models of the page")),
         "the_history": escape(words.get("the_history", "the history of the answers")),
         "the_new_conversation": escape(words.get("the_new_conversation", "a new conversation")),
-        "documents": escape(words.get("documents", "documents")),
         "the_documents_page": escape(words.get("the_documents_page", "the documents")),
         "collection": view.collection,
         "session": view.session,
@@ -1003,7 +1006,6 @@ DOCUMENTS_TAIL = Template(
     <div class="col left">
       $form
       $uploads
-      $sources
     </div>
     $panes
   </div>
@@ -1036,7 +1038,6 @@ class Documents:
     original: str = ""
     parsed: str = ""
     uploads: str = ""
-    sources: str = ""
     watch: str = ""
     """The address of the stream of the progress, when a document is read."""
     progress: str = ""
@@ -1086,7 +1087,6 @@ def documents_tail(view: Documents) -> str:
         form=view.form,
         panes=panes,
         uploads=view.uploads,
-        sources=view.sources,
         watch=watch_script(view.watch),
     )
 
@@ -1227,6 +1227,20 @@ def files(items: str, title: str) -> str:
     if not items:
         return ""
     return card(f'<h2>{escape(title)}</h2><ul class="files">{items}</ul>')
+
+
+def mark(indexed: bool, said: dict[str, str]) -> str:
+    """The state of a document in the index: a tick, or a dash.
+
+    The tick says that the document is in the index and the dash says that it
+    is not. The words of it are in the title of the mark, so that the mark
+    says what it is and not only how it looks.
+    """
+    if indexed:
+        said_word = said.get("in_the_index", "in the index")
+        return f'<span class="mark on" title="{escape(said_word)}">☑</span>'
+    said_word = said.get("not_in_the_index", "not in the index")
+    return f'<span class="mark" title="{escape(said_word)}">-</span>'
 
 
 def ingest_form(token: str, source: str, label: str) -> str:

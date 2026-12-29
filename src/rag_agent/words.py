@@ -92,17 +92,17 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the answer is degraded: {what}",
         "zh": "回答已降级：{what}",
     },
-    "documents": {
-        "en": "the documents of the index",
-        "zh": "索引里的文档",
-    },
     "pieces": {
         "en": "pieces",
         "zh": "块数",
     },
-    "nothing_indexed": {
-        "en": "nothing is indexed yet",
-        "zh": "还没有索引任何文档",
+    "in_the_index": {
+        "en": "in the index",
+        "zh": "已经进了索引",
+    },
+    "not_in_the_index": {
+        "en": "not in the index",
+        "zh": "还没有进索引",
     },
     "the_page_is_at": {
         "en": "the page is at",

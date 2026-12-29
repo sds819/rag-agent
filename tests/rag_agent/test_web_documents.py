@@ -152,6 +152,39 @@ def test_the_picker_offers_only_the_kinds_the_agent_reads(served):
         assert suffix in page
 
 
+def test_the_documents_the_user_brought_say_whether_they_are_in_the_index(served, monkeypatch, tmp_path):
+    """The mark of a document: a tick when it is in the index, a dash when it is not.
+
+    The list of the documents the user brought is the list of the index too:
+    the mark says where each document stands.
+    """
+    _, address = served
+    monkeypatch.setattr(web, "models_of", lambda db, name: _FakeModels(FakeEmbedder()))
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    brought = _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    assert '<span class="mark" title="not in the index">-</span>' in page
+
+    _post(address, "the-token", "/documents/ingest", fields={"source": page_source(brought)})
+
+    page = _get(address, "/documents")
+    assert '<span class="mark on" title="in the index">☑</span>' in page
+
+
+def test_the_documents_of_the_index_are_not_a_list_of_their_own(served):
+    """The list of the index is gone: the mark of a document says it.
+
+    A list of the documents of the index was a second list of the same
+    things, and the reader had to look in two places to know a document.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert "the documents of the index" not in page
+    assert "nothing is indexed yet" not in page
+
+
 def test_a_file_that_was_chosen_is_shown_and_cut(served):
     """The file is shown as it was, and as it was cut."""
     _, address = served
