@@ -472,23 +472,47 @@ button:active { transform: scale(.98); }
   box-shadow: 0 20px 60px rgba(0,0,0,.34);
 }
 .toasts-box .progress { margin-top: 0; }
+/* The box of the messages is three rows: the kind of the message on the left
+   and the way out on the right, the words of the message under them — flush
+   to the left, and they may take more than one line — and the ways of the
+   message on the right, on a row of their own. */
+.msg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+}
+.msg-about {
+  font-size: .8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.msg-body { margin-top: .6rem; }
+.msg-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: .55rem;
+  margin-top: 1rem;
+  flex-wrap: nowrap;
+}
+.msg-acts form { display: flex; gap: .55rem; flex-wrap: nowrap; }
+.msg-acts a, .msg-acts button { white-space: nowrap; }
 .toasts-box .notice {
   margin-top: 0;
-  padding: 0 3.4rem 0 0;
+  padding: 0;
   border: none;
   background: none;
   font-size: .92rem;
-  text-align: center;
+  text-align: left;
 }
 .toasts-box .notice + .progress { margin-top: .7rem; }
 /* The question that asks whether a document is deleted is a warning, and it
    looks like one: the title is in the colour of the bad, the name of the
    document is a chip, and the two ways stand side by side — the one that
-   keeps it and the one that takes it away. The close of the box is not there:
-   "keep it" is the way out of it. */
+   keeps it and the one that takes it away. The ways stand in the row of the
+   actions, on the right. */
 .toasts-box:has(.ask) { width: min(27rem, 92vw); }
-.toasts-box:has(.ask) .toasts-close { display: none; }
-.toasts-box .ask { text-align: center; }
+.toasts-box .ask { text-align: left; }
 .toasts-box .ask h2 {
   margin: 0;
   font-size: 1.06rem;
@@ -509,9 +533,8 @@ button:active { transform: scale(.98); }
 }
 .toasts-box .ask .ways {
   display: flex;
-  justify-content: center;
+  justify-content: flex-end;
   gap: .55rem;
-  margin-top: 1.15rem;
 }
 .toasts-box .ask .ways .quiet {
   padding: .58rem 1.15rem;
@@ -529,15 +552,24 @@ button:active { transform: scale(.98); }
   background: linear-gradient(180deg, #e0574f, var(--bad));
   box-shadow: 0 6px 18px rgba(198,47,39,.28);
 }
+/* The way out of the box is a button in the corner of the first row: the
+   reader closes the box with it, and the words behind it go away. */
 .toasts-close {
-  position: absolute;
-  top: .6rem;
-  right: .9rem;
-  font-size: .82rem;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.7rem;
+  height: 1.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(122,122,140,.13);
   color: var(--muted);
   text-decoration: none;
+  font-size: 1rem;
+  line-height: 1;
 }
-.toasts-close:hover { text-decoration: underline; }
+.toasts-close:hover { background: rgba(122,122,140,.24); color: var(--ink); }
 @media (max-width: 48rem) {
   .toasts-box { width: calc(100vw - 2rem); }
 }
@@ -1161,7 +1193,9 @@ DOCUMENTS_HEAD = Template(
     $collection
     <a href="/">$back_to_the_talk</a>
   </header>
-  <div class="toasts"><div class="toasts-box glass"><div class="progress">$progress
+  <div class="toasts"><div class="toasts-box glass">
+  <div class="msg-head"><span class="msg-about">$about</span>$close</div>
+  <div class="msg-body"><div class="progress">$progress
 """
 )
 """The page of the documents, up to the place where the progress stands.
@@ -1172,8 +1206,9 @@ between the two pieces.
 
 The messages of the page are a popup in the middle of the screen, over a
 mask: the box of them is opened here and closed at the end of the page,
-and the progress and the notice stand in it. The mask is there only when
-there is something to say.
+and the progress and the notice stand in it. The box is three rows — the
+kind of the message and the way out, the words of the message, and the ways
+of the message. The mask is there only when there is something to say.
 
 The page does not ask for itself again: the read says where it is over a
 stream, and the script at the end of the page writes it into the box above.
@@ -1183,7 +1218,8 @@ DOCUMENTS_TAIL = Template(
     """
       </div>
       $notice
-      $close
+      </div>
+      $acts
     </div>
   </div>
 
@@ -1205,7 +1241,9 @@ $watch
 """The page of the documents, from the notice to the end.
 
 The notice is here and not in the head: what was not read of the document
-is known only when the document has been read.
+is known only when the document has been read. The ways of the message
+stand under it, on the right: they are the actions of the reader, and they
+are the last row of the box.
 
 The mask and the script are at the end of the page: they look for the things
 they work on, and those things are there by then.
@@ -1220,6 +1258,10 @@ class Documents:
     language: str = "en"
     collection: str = ""
     notice: str = ""
+    about: str = ""
+    """The kind of the message: what the box of the messages is about."""
+    acts: str = ""
+    """The ways of the message: the actions of the reader, on the right."""
     form: str = ""
     original: str = ""
     parsed: str = ""
@@ -1246,6 +1288,8 @@ def documents_head(view: Documents) -> str:
         collection=view.collection,
         progress=view.progress,
         watch=escape(view.watch),
+        about=escape(view.about),
+        close=close_of_the_box(view.close, view.placeholders),
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
     )
 
@@ -1271,9 +1315,10 @@ def documents_tail(view: Documents) -> str:
         words.get("the_parsed_waits", "the pieces of the document will be here"),
     )
     panes = f'<div class="col center">{center}</div><div class="col right">{right}</div>'
+    acts = f'<div class="msg-acts">{view.acts}</div>' if view.acts else ""
     return DOCUMENTS_TAIL.substitute(
         notice=view.notice,
-        close=close_of_the_box(view.close, view.placeholders),
+        acts=acts,
         form=view.form,
         panes=panes,
         uploads=view.uploads,
@@ -1641,8 +1686,12 @@ def delete_form(
     back: str = "",
     action: str = "/documents",
     link: bool = False,
-) -> str:
+) -> tuple[str, str]:
     """The question that asks whether a document is deleted.
+
+    Two parts, and they stand in two rows of the box of the messages: the
+    question itself — what goes away, and the name of the document — and the
+    two ways out of it, which stand on the right of the row of the actions.
 
     The deletion takes two things away: the file the user brought, and the
     pieces of it in the index. The question says both, the name of the
@@ -1667,11 +1716,8 @@ def delete_form(
     )
     yes = escape(said.get("delete_it", "delete it"))
     no = escape(said.get("keep_it", "keep it"))
-    return (
-        '<div class="ask">'
-        f"<h2>{title}</h2>"
-        f'<p class="what">{what}</p>'
-        f'<div class="name">{escape(name)}</div>'
+    body = f'<div class="ask"><h2>{title}</h2><p class="what">{what}</p><div class="name">{escape(name)}</div></div>'
+    ways = (
         f'<form class="delete" method="post" action="{escape(action)}">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<input type="hidden" name="document" value="{escape(name)}">'
@@ -1681,21 +1727,24 @@ def delete_form(
         f'<button type="submit" class="danger">{yes}</button>'
         "</div>"
         "</form>"
-        "</div>"
     )
+    return body, ways
 
 
 def close_of_the_box(url: str, said: dict[str, str]) -> str:
-    """The way out of the box of the messages: a link that leaves the words behind.
+    """The way out of the box of the messages: a button that leaves the words behind.
 
     The reader closes the box with it: the page comes back with the same
-    document and without the message that was said. The link is a link and
-    not a button, because the page has no script for the reader who has none.
+    document and without the message that was said. The button is a sign and
+    not a word — the reader knows it — and the word of it is in the title,
+    for the reader who reads the titles. With a script it shuts the box in
+    place; without one it is a link, and the page has no script for the
+    reader who has none.
     """
     if not url:
         return ""
     word = escape(said.get("close", "close"))
-    return f'<a class="toasts-close" href="{escape(url)}">{word}</a>'
+    return f'<a class="toasts-close" href="{escape(url)}" title="{word}" aria-label="{word}">×</a>'
 
 
 def veil(said: dict[str, str]) -> str:

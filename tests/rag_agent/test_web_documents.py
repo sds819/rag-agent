@@ -318,6 +318,83 @@ def test_the_question_of_the_deletion_looks_like_a_warning(served, tmp_path):
     assert "quiet=1" in page
 
 
+def test_the_box_of_the_messages_is_three_rows(served, tmp_path):
+    """The popup is three rows: what it is about, what it says, and what can be done.
+
+    The first row says what the message is about and holds the way out, the
+    second row holds the words of the message, and the third row holds the
+    ways of the message on the right.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert '<div class="msg-head">' in page
+    assert '<div class="msg-body">' in page
+    assert '<div class="msg-acts">' in page
+    """The rows stand in the order they are read: the head, the body, the ways."""
+    assert page.index('<div class="msg-head">') < page.index('<div class="msg-body">')
+    assert page.index('<div class="msg-body">') < page.index('<div class="msg-acts">')
+    """The first row says what the message is about."""
+    assert '<span class="msg-about">the deletion of the document</span>' in page
+    """The second row holds the words of the message."""
+    assert "delete this document?" in page
+    """The third row holds the ways of the message."""
+    assert "delete it" in page
+    assert "keep it" in page
+
+
+def test_the_box_of_the_messages_has_a_close_button(served, tmp_path):
+    """The popup has a way out: a button in the corner of the first row.
+
+    The reader closes the box with it, and the words behind it go away. The
+    question of a deletion has it too: the reader may close the box and keep
+    the document.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents/delete?document=a.md")
+    assert '<a class="toasts-close" href="/documents?document=a.md&amp;quiet=1"' in page
+    assert 'title="close"' in page
+    """The button is in the first row, beside the kind of the message."""
+    head = page[page.index('<div class="msg-head">') : page.index('<div class="msg-body">')]
+    assert "toasts-close" in head
+    assert "msg-about" in head
+
+
+def test_the_words_of_the_message_stand_on_the_left(served, tmp_path):
+    """The words of the message are flush to the left, and they may wrap.
+
+    A message that is centred reads like a title; a message that is said
+    like a sentence stands at the left of its row, and a long one takes the
+    lines it needs.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert ".toasts-box .notice {" in page
+    assert "text-align: left;" in page
+    assert "text-align: center;" not in page[page.index(".toasts-box .notice {") :][:300]
+
+
+def test_the_actions_of_the_message_do_not_span_the_rows(served):
+    """The ways of the message stand on one row, on the right.
+
+    A button that wraps over two lines is a button that is hard to hit, and
+    the ways of the message are the actions of the reader.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert ".msg-acts {" in page
+    assert "justify-content: flex-end;" in page
+    assert "flex-wrap: nowrap;" in page
+    assert ".msg-acts a, .msg-acts button { white-space: nowrap; }" in page
+
+
 def test_a_document_is_deleted_with_its_pieces(served, monkeypatch, tmp_path):
     """The file goes from the disk, and the pieces go from the index.
 

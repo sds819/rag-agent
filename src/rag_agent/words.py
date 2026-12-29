@@ -947,6 +947,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the document goes into the index",
         "zh": "文档正在写进索引",
     },
+    "about_the_read": {
+        "en": "the read of the document",
+        "zh": "文档的读取",
+    },
+    "about_the_index": {
+        "en": "the write into the index",
+        "zh": "写进索引",
+    },
+    "about_the_deletion": {
+        "en": "the deletion of the document",
+        "zh": "文档的删除",
+    },
+    "about_the_document": {
+        "en": "the document",
+        "zh": "文档",
+    },
     "close": {
         "en": "close",
         "zh": "关闭",

@@ -447,7 +447,14 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/documents/delete":
             """A document is deleted only if the reader says so: the page asks first."""
-            self._send(self._documents_page(notice=self._delete_card(self._wanted_document())))
+            question, ways = self._delete_card(self._wanted_document())
+            self._send(
+                self._documents_page(
+                    notice=question,
+                    acts=ways,
+                    about=words.text("about_the_deletion", self.language),
+                )
+            )
             return
         if path == "/documents/progress":
             """The progress of a read comes over a stream: the page watches it."""
@@ -598,13 +605,19 @@ class Handler(BaseHTTPRequestHandler):
                                 )
                             ),
                             "bad",
-                        )
+                        ),
+                        about=words.text("about_the_document", self.language),
                     )
                 )
                 return
             if not source:
                 """There was nothing to read: the page says so."""
-                self._send(self._documents_page(notice=notice))
+                self._send(
+                    self._documents_page(
+                        notice=notice,
+                        about=words.text("about_the_document", self.language),
+                    )
+                )
                 return
             """The document is read in the background, and the page says where
             the read is: it comes back for the words by itself. The answer is
@@ -1192,6 +1205,10 @@ class Handler(BaseHTTPRequestHandler):
             "write_into_the_index",
             "the_ingest_costs",
             "the_document_goes_into_the_index",
+            "about_the_read",
+            "about_the_index",
+            "about_the_deletion",
+            "about_the_document",
             "close",
             "delete",
             "delete_it",
@@ -1204,7 +1221,7 @@ class Handler(BaseHTTPRequestHandler):
         ]
         return {name: words.text(name, language) for name in said}
 
-    def _documents_page(self, notice: str = "", shown: str = "") -> str:
+    def _documents_page(self, notice: str = "", shown: str = "", about: str = "", acts: str = "") -> str:
         """The page of the documents: what the user brought, and what it became.
 
         The document that is shown is shown twice: the words of it, and the
@@ -1213,12 +1230,18 @@ class Handler(BaseHTTPRequestHandler):
 
         A document that is being read is not waited for: the page says where
         the read is, and it asks again by itself until the document is read.
+
+        The box of the messages is three rows: the kind of the message, the
+        words of it, and the ways of it. The kind is said here, because the
+        server is the one that knows what the message is about.
         """
         said = self._words_of_the_documents_page()
         original, parsed, trouble, progress, watch = ("", "", "", "", "")
         quiet = self._quiet()
         if not notice and not quiet:
             notice = self._notice_of_a_deletion()
+            if notice:
+                about = about or words.text("about_the_deletion", self.language)
         name = shown
         if shown:
             shown = self._where(shown)
@@ -1234,6 +1257,7 @@ class Handler(BaseHTTPRequestHandler):
                 parse.wait(parsing.WAIT)
                 """The page waits a moment for the read, and goes on without it
                 when the document is a long one."""
+                about = about or words.text("about_the_read", self.language)
             if parse is not None and parse.state == "running":
                 progress = page.progress_line(parse.progress) if parse.progress else ""
                 watch = f"/documents/progress?document={quote(self._name_of(shown), safe='')}"
@@ -1249,11 +1273,14 @@ class Handler(BaseHTTPRequestHandler):
             """The reader closed the box of the messages: the page comes without them."""
             trouble = ""
             notice = ""
+            acts = ""
         view = page.Documents(
             token=self.token,
             language=self.language,
             collection=self._collection_chip(),
             notice=trouble or notice,
+            about=about,
+            acts=acts,
             close=self._quiet_url(name),
             form=page.upload_form(self.token, said, loader.accept(), self._address_of_the_page()),
             original=original,
@@ -1417,6 +1444,7 @@ class Handler(BaseHTTPRequestHandler):
             language=self.language,
             collection=self._collection_chip(),
             notice="",
+            about=words.text("about_the_index", self.language),
             form=page.upload_form(self.token, said, loader.accept(), self._address_of_the_page()),
             uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
             close=self._quiet_url(self._name_of(source)),
@@ -1790,8 +1818,12 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return None
 
-    def _delete_card(self, name: str) -> str:
+    def _delete_card(self, name: str) -> tuple[str, str]:
         """The card that asks whether a document is deleted.
+
+        Two parts: the question, and the two ways out of it. They stand in
+        two rows of the box of the messages — the question in the row of the
+        words, and the ways on the right of the row of the actions.
 
         Nothing is deleted by the asking: the card is the page of the
         reader, and the button on it is the way out of the list.
@@ -1829,7 +1861,8 @@ class Handler(BaseHTTPRequestHandler):
                     notice=page.note(
                         _escape(words.text("the_file_is_not_there", self.language).format(name=name)),
                         "bad",
-                    )
+                    ),
+                    about=words.text("about_the_deletion", self.language),
                 )
             )
             return
@@ -1846,11 +1879,17 @@ class Handler(BaseHTTPRequestHandler):
                     notice=page.note(
                         _escape(words.text("cannot_read", self.language).format(what=str(error))),
                         "bad",
-                    )
+                    ),
+                    about=words.text("about_the_deletion", self.language),
                 )
             )
             return
-        self._send(self._documents_page(notice=self._the_notice_of_a_deletion(name, link)))
+        self._send(
+            self._documents_page(
+                notice=self._the_notice_of_a_deletion(name, link),
+                about=words.text("about_the_deletion", self.language),
+            )
+        )
 
     def _notice_of_a_deletion(self) -> str:
         """The notice of a document that was deleted: the page says what went."""
