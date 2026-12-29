@@ -493,13 +493,22 @@ button:active { transform: scale(.98); }
   .docs .raw { max-height: 34rem; }
 }
 .field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .85rem; }
-/* The way in is one line: the label, the picker and the button stand side by
-   side, and the name of the chosen file follows the picker. The line wraps
-   when the column is narrow, so that the button never leaves the card. */
-.field.inline { flex-direction: row; align-items: center; gap: .5rem; flex-wrap: wrap; }
-.field.inline label { flex: 0 0 auto; }
-.field.inline input[type=file] { flex: 1 1 12rem; min-width: 0; }
-.field.inline button { flex: 0 0 auto; }
+/* The way in: the picker takes the line and the button stands at the bottom
+   right of the card — the last thing the eye reaches. The label of the picker
+   is quiet: the button of the browser already says what the picker is for,
+   and the name of the chosen file stands beside it. */
+.quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.way-in { display: flex; flex-direction: column; }
+.way-in .act { display: flex; justify-content: flex-end; margin-top: auto; }
 .field label { font-size: .82rem; color: var(--muted); }
 input[type=file] { font: inherit; font-size: .85rem; color: var(--muted); width: 100%; }
 .raw {
@@ -1101,11 +1110,11 @@ def progress_line(text: str) -> str:
 def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
     """The way a document comes in: a file, and the button that reads it.
 
-    One box, one line: the reader brings a file, and the agent reads it.
-    The label, the picker and the button stand side by side, so that the
-    name of the file the browser has chosen follows the label of it and
-    the reader sees what they chose before they read it. The browser
-    writes that name itself: the page has no script to write it with.
+    One box, one button: the reader brings a file, and the agent reads it.
+    The picker takes the line and the button stands at the bottom right of
+    the card — the last thing the eye reaches. The label of the picker is
+    quiet: the button of the browser already says what the picker is for,
+    and the name of the file the browser has chosen stands beside it.
 
     The other ways in — a text that was pasted, the path of a file of this
     machine — are gone from the page: the picker of the browser reaches
@@ -1118,11 +1127,11 @@ def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
     picker = f' accept="{escape(accept)}"' if accept else ""
     body = (
         f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
-        f'<form method="post" action="/documents" enctype="multipart/form-data">'
+        f'<form class="way-in" method="post" action="/documents" enctype="multipart/form-data">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
-        f'<div class="field inline"><label for="file">{escape(words.get("the_document", "the document"))}</label>'
-        f'<input type="file" id="file" name="file"{picker}>'
-        f'<button type="submit">{escape(words.get("parse", "parse"))}</button></div>'
+        f'<div class="field"><label class="quiet" for="file">{escape(words.get("the_document", "the document"))}</label>'
+        f'<input type="file" id="file" name="file"{picker}></div>'
+        f'<div class="act"><button type="submit">{escape(words.get("parse", "parse"))}</button></div>'
         "</form>"
     )
     return card(body)

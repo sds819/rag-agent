@@ -128,19 +128,19 @@ def test_the_documents_page_has_one_way_in(served):
     assert "textarea" not in page
 
 
-def test_the_picker_and_the_button_stand_on_one_line(served):
-    """The way in is one line: the label, the picker, and the button.
+def test_the_picker_takes_the_line_and_the_button_stands_at_the_right(served):
+    """The way in: the picker takes the line, the button the bottom right.
 
-    The name of the chosen file follows the picker, and the browser writes
-    that name itself: the page has no script to write it with.
+    The label of the picker is quiet: the button of the browser already says
+    what the picker is for, and the name of the chosen file stands beside it.
     """
     _, address = served
     page = _get(address, "/documents")
-    row = page.split('class="field inline"')[1].split("</div>")[0]
-    assert "the document" in row
-    assert 'type="file"' in row
-    assert "<button" in row
-    assert "parse" in row
+    form = page.split('class="way-in"')[1].split("</form>")[0]
+    assert 'type="file"' in form
+    assert '<label class="quiet" for="file">' in form
+    assert '<div class="act">' in form
+    assert "justify-content: flex-end" in page
 
 
 def test_the_picker_offers_only_the_kinds_the_agent_reads(served):
