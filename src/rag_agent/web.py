@@ -102,7 +102,8 @@ SESSION_AGE = 365 * 24 * 3600
 """How long the cookie of a session lives: a year, so that the talk of the
 user is still there when the browser comes back."""
 
-DOCUMENTS = 5
+PER_PAGE = 10
+"""The documents of a page of the list: ten at a time, the newest first."""
 """How many documents the page names. The newest first."""
 
 STREAM_WAIT = 0.2
@@ -1157,6 +1158,9 @@ class Handler(BaseHTTPRequestHandler):
             "the_parsed",
             "the_parsed_waits",
             "the_uploads",
+            "the_page_before",
+            "the_next_page",
+            "the_page_of_the_list",
             "in_the_index",
             "not_in_the_index",
             "back_to_the_talk",
@@ -1227,7 +1231,7 @@ class Handler(BaseHTTPRequestHandler):
             form=page.upload_form(self.token, said, loader.accept()),
             original=original,
             parsed=parsed,
-            uploads=page.files(self._uploads(), said["the_uploads"]),
+            uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
             watch=watch,
             progress=progress,
             placeholders=said,
@@ -1387,7 +1391,7 @@ class Handler(BaseHTTPRequestHandler):
             collection=self._collection_chip(),
             notice="",
             form=page.upload_form(self.token, said, loader.accept()),
-            uploads=page.files(self._uploads(), said["the_uploads"]),
+            uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
             close=self._quiet_url(self._name_of(source)),
             placeholders=said,
         )
@@ -1646,8 +1650,30 @@ class Handler(BaseHTTPRequestHandler):
         mirror = mirror_of(self.db, name)
         return [name] if not mirror or mirror == name else [name, mirror]
 
+    def _the_files_of_the_user(self) -> list[Path]:
+        """The files the user brought, the newest first.
+
+        The order is the order of the bringing: the file that came last is
+        the first one of the list.
+        """
+        try:
+            found = sorted(upload.uploads_dir().iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
+        except OSError:
+            return []
+        files = []
+        for item in found:
+            try:
+                if item.is_file():
+                    files.append(item)
+            except OSError:
+                continue
+        return files
+
     def _uploads(self) -> str:
         """The documents the user brought, the newest first, and the state of each.
+
+        The list is paged: ten documents at a time, and the page that is
+        asked for is the page that is shown.
 
         The mark of a document says whether it is in the index of this
         collection: a document that was written into it is ticked, and one
@@ -1657,11 +1683,10 @@ class Handler(BaseHTTPRequestHandler):
         and the file and the pieces of it go when the reader says yes.
         """
         rows = []
-        try:
-            found = sorted(upload.uploads_dir().iterdir(), key=lambda item: item.stat().st_mtime, reverse=True)
-        except OSError:
-            found = []
-        files = [item for item in found[:DOCUMENTS] if item.is_file()]
+        files = self._the_files_of_the_user()
+        page_number = min(self._wanted_page(), self._pages_of_the_list())
+        start = (page_number - 1) * PER_PAGE
+        files = files[start : start + PER_PAGE]
         indexed = self._in_the_index(files)
         said = self._words_of_the_documents_page()
         for item in files:
@@ -1674,6 +1699,40 @@ class Handler(BaseHTTPRequestHandler):
         if not rows:
             return f'<li class="empty">{_escape(words.text("nothing_uploaded", self.language))}</li>'
         return "".join(rows)
+
+    def _pages_of_the_list(self) -> int:
+        """How many pages the list of the documents has."""
+        files = self._the_files_of_the_user()
+        return max(1, -(-len(files) // PER_PAGE))
+
+    def _pages_of_the_documents(self) -> str:
+        """The pages of the list of the documents: the way to the others.
+
+        The document the reader is looking at stays with them: the address
+        of a page keeps it.
+        """
+        total = self._pages_of_the_list()
+        current = min(self._wanted_page(), total)
+        links = {number: self._address_of_a_page(number) for number in range(1, total + 1)}
+        return page.pages_of_the_list(current, total, links, self._words_of_the_documents_page())
+
+    def _address_of_a_page(self, number: int) -> str:
+        """The address of a page of the list of the documents."""
+        parts = []
+        document = self._wanted_document()
+        if document:
+            parts.append(f"document={quote(document, safe='')}")
+        parts.append(f"page={number}")
+        return "/documents?" + "&".join(parts)
+
+    def _wanted_page(self) -> int:
+        """The page of the list the reader asked for."""
+        query = parse_qs(urlsplit(self.path).query)
+        try:
+            number = int(str(query.get("page", ["1"])[0]))
+        except ValueError:
+            return 1
+        return number if number > 0 else 1
 
     def _upload_of(self, name: str) -> Path | None:
         """The file of the uploads with this name, if the user brought it.

@@ -943,6 +943,18 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the documents you brought",
         "zh": "你拿进来的文档",
     },
+    "the_page_before": {
+        "en": "the page before",
+        "zh": "上一页",
+    },
+    "the_next_page": {
+        "en": "the next page",
+        "zh": "下一页",
+    },
+    "the_page_of_the_list": {
+        "en": "page {n} of {m}",
+        "zh": "第 {n} 页，共 {m} 页",
+    },
     "nothing_uploaded": {
         "en": "no document was brought yet",
         "zh": "还没有拿进来过文档",

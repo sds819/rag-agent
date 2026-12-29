@@ -547,6 +547,30 @@ button:active { transform: scale(.98); }
   overflow-y: auto;
   overflow-x: hidden;
 }
+/* The pages of the list of the documents: they stand under the list, and the
+   page that is being read is a word and not a link. */
+.docs .card.uploads > .pages {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .3rem;
+  margin-top: .55rem;
+  padding-top: .55rem;
+  border-top: 1px solid var(--line);
+  font-size: .8rem;
+}
+.pages .count { color: var(--muted); margin-right: .3rem; }
+.pages .number {
+  padding: .15rem .45rem;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+.pages .number:hover { background: var(--glass-strong); }
+.pages .number.on { color: var(--accent); border-color: var(--accent); }
+.pages .number.before, .pages .number.after { border: none; color: var(--accent); }
 @media (max-width: 68rem) {
   .docs {
     display: flex;
@@ -1434,16 +1458,48 @@ def parsed(items: str, title: str, footer: str = "", action: str = "") -> str:
     return card(body)
 
 
-def files(items: str, title: str) -> str:
+def files(items: str, title: str, pages: str = "") -> str:
     """The documents that are on the disk: the ones the user brought.
 
     The card takes the room that is left in the column of it: the list of the
     documents is the tall part of the column, and it scrolls when there are
-    more documents than the column can hold.
+    more documents than the column can hold. The pages of the list are under
+    it: ten documents at a time, the newest first.
     """
     if not items:
         return ""
-    return card(f'<h2>{escape(title)}</h2><ul class="files">{items}</ul>', "uploads")
+    return card(f'<h2>{escape(title)}</h2><ul class="files">{items}</ul>{pages}', "uploads")
+
+
+def pages_of_the_list(current: int, total: int, links: dict[int, str], said: dict[str, str]) -> str:
+    """The pages of the list of the documents: ten at a time, the newest first.
+
+    The reader walks the list a page at a time: the page before, the page
+    after, and the numbers of the pages in between. The page that is being
+    read is not a link: it is where the reader is.
+
+    The numbers are a window and not the whole list: a long list would be a
+    long row of numbers, and the way forward is the way forward and the way
+    back.
+    """
+    if total <= 1:
+        return ""
+    before = escape(said.get("the_page_before", "the page before"))
+    after = escape(said.get("the_next_page", "the next page"))
+    count = escape(said.get("the_page_of_the_list", "page {n} of {m}").format(n=current, m=total))
+    rows = [f'<span class="count">{count}</span>']
+    if current > 1:
+        rows.append(f'<a class="number before" href="{escape(links[current - 1])}">{before}</a>')
+    start = max(1, min(current - 4, total - 8))
+    end = min(total, start + 8)
+    for number in range(start, end + 1):
+        if number == current:
+            rows.append(f'<span class="number on">{number}</span>')
+        else:
+            rows.append(f'<a class="number" href="{escape(links[number])}">{number}</a>')
+    if current < total:
+        rows.append(f'<a class="number after" href="{escape(links[current + 1])}">{after}</a>')
+    return f'<div class="pages">{"".join(rows)}</div>'
 
 
 def mark(indexed: bool, said: dict[str, str]) -> str:

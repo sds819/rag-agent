@@ -8,6 +8,8 @@ for all of them: the original, and the pieces the document was cut into.
 from __future__ import annotations
 
 import http.client
+import os
+import re
 import threading
 import time
 import urllib.error
@@ -566,6 +568,41 @@ def test_the_progress_comes_over_a_stream(served, monkeypatch, tmp_path):
     assert kind.startswith("text/event-stream")
     assert "data: the page is being read: page 1 of 79" in first
     assert rest.rstrip().endswith("data: done")
+
+
+def test_the_list_of_the_documents_is_paged_and_the_newest_first(served):
+    """The list shows ten documents at a time, the newest first.
+
+    The pages of the list are under it, and the page that is asked for is
+    the page that is shown.
+    """
+    _, address = served
+    home = upload.uploads_dir()
+    home.mkdir(parents=True, exist_ok=True)
+    for number in range(11):
+        path = home / f"document-{number:02d}.md"
+        path.write_text(DOCUMENT, encoding="utf-8")
+        os.utime(path, (1_600_000_000 + number, 1_600_000_000 + number))
+
+    page = _get(address, "/documents")
+    names = re.findall(r"/documents\?document=([^\"]+)", page)
+    assert len(names) == 10
+    """The newest is the first one of the list."""
+    assert names[0] == "document-10.md"
+    assert "document-01.md" in names
+    assert "document-00.md" not in names
+    """The pages of the list are there."""
+    assert "page 1 of 2" in page
+    assert "the next page" in page
+    assert "the page before" not in page
+
+    """The second page holds the rest, and the way back is there."""
+    page = _get(address, "/documents?page=2")
+    names = re.findall(r"/documents\?document=([^\"]+)", page)
+    assert names == ["document-00.md"]
+    assert "page 2 of 2" in page
+    assert "the page before" in page
+    assert "the next page" not in page
 
 
 def test_the_messages_of_the_documents_are_a_popup_in_the_middle(served, tmp_path):
