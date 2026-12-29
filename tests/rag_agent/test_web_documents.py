@@ -204,7 +204,7 @@ def test_every_document_the_user_brought_has_a_way_out_of_the_list(served, tmp_p
     _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
 
     page = _get(address, "/documents")
-    assert '<a class="kill" href="/documents/delete?document=a.md" title="delete">❌</a>' in page
+    assert '<a class="kill" href="/documents/delete?document=a.md" data-name="a.md" title="delete">❌</a>' in page
 
 
 def test_the_messages_of_the_documents_are_popups(served, tmp_path):
@@ -261,7 +261,7 @@ def test_the_script_of_the_page_never_moves_the_address(served):
     assert "location.href=" not in page
     assert "document.addEventListener('submit'" in page
     assert "post(form,event)" in page
-    assert "question(kill.getAttribute('href'))" in page
+    assert "question(kill.getAttribute('data-name'))" in page
 
 
 def test_the_upload_answers_with_the_page_and_not_with_a_move(served, tmp_path):
@@ -440,7 +440,7 @@ def test_the_page_asks_for_the_document_again_when_the_read_is_over(served, tmp_
     _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
 
     page = _get(address, "/documents")
-    assert '<body data-watch="" data-document="">' in page
+    assert '<body data-watch="" data-document="" data-header="X-Rag-Document">' in page
     """The script carries the name of the document over to the live page."""
     assert "document.body.setAttribute('data-document',name);" in page
     """And it asks for that document when the read is over."""
@@ -459,7 +459,52 @@ def test_the_page_says_which_document_it_is_about(served, tmp_path):
     _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
 
     page = _get(address, "/documents?document=a.md")
-    assert '<body data-watch="" data-document="a.md">' in page
+    assert '<body data-watch="" data-document="a.md" data-header="X-Rag-Document">' in page
+
+
+def test_the_name_of_a_document_travels_in_a_header(served, tmp_path):
+    """The name of a document does not go into the address of the reader.
+
+    The page asks for the document it is about, and the name travels in the
+    header the server named. The address of the reader stays the address of
+    the reader.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    request = urllib.request.Request(address + "/documents")
+    request.add_header("X-Rag-Document", "a.md")
+    with urllib.request.urlopen(request, timeout=10) as response:
+        page = response.read().decode("utf-8")
+
+    """The document that was asked for is the one that is shown."""
+    assert '<body data-watch="" data-document="a.md"' in page
+    assert "The cat sleeps in the room of the context." in page
+
+
+def test_the_list_of_the_documents_opens_without_moving_the_address(served, tmp_path):
+    """A click on a document of the list asks for it and changes that part only.
+
+    The reader's address does not move, and the page is not drawn again:
+    the two columns of the document and the message are what change.
+    """
+    _, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+
+    page = _get(address, "/documents")
+    """The name of the document stands in the link, for the script to pick up."""
+    assert 'data-name="a.md"' in page
+    """The script asks with a header and swaps the two columns of the document."""
+    assert "fetch('/documents',{headers:header(name)})" in page
+    assert "swap('.col.center'" in page
+    assert "swap('.col.right'" in page
+    """The list of the documents is not touched: it did not change."""
+    opened = page.split("function open(name){")[1].split("document.addEventListener")[0]
+    assert "'.col.left'" not in opened
 
 
 def test_the_box_of_the_messages_has_a_close_button(served, tmp_path):

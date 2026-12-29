@@ -1208,7 +1208,7 @@ DOCUMENTS_HEAD = Template(
 <title>rag-agent</title>
 <style>$style</style>
 </head>
-<body data-watch="$watch" data-document="$document">
+<body data-watch="$watch" data-document="$document" data-header="$header">
 <main class="page wide">
   <div class="aurora"></div>
   <div class="sheet">
@@ -1294,6 +1294,8 @@ class Documents:
     """The address of the stream of the progress, when a document is read."""
     document: str = ""
     """The name of the document the page is about: the page asks for it again."""
+    header: str = ""
+    """The header that carries the name of the document: not in the address."""
     progress: str = ""
     """The last line of the progress of the read."""
     close: str = ""
@@ -1315,6 +1317,7 @@ def documents_head(view: Documents) -> str:
         progress=view.progress,
         watch=escape(view.watch),
         document=escape(view.document),
+        header=escape(view.header),
         about=escape(view.about),
         close=close_of_the_box(view.close, view.placeholders),
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
@@ -1367,6 +1370,13 @@ def page_script(watch: str) -> str:
     carries it, so it is taken from the page that is new. The name of the
     document comes with it too: the page asks for that document again, and
     the words of it come back to the reader.
+
+    The name of a document does not go into the address of the reader: it
+    travels in a request, in the header the server named, and only the parts
+    of the page that change are swapped — the two columns of the document
+    and the message. The address of the reader stays the address of the
+    reader, and the page is not drawn again.
+
     It brings a document in, it asks whether a document is deleted and it
     deletes it, and it writes a document into the index behind a mask.
 
@@ -1461,12 +1471,30 @@ def page_script(watch: str) -> str:
         "})"
         ".catch(function(){});"
         "}"
-        "function question(url){"
-        "fetch(url).then(function(response){return response.text();}).then(function(html){"
+        "function question(name){"
+        "fetch('/documents/delete',{headers:header(name)})."
+        "then(function(response){return response.text();}).then(function(html){"
         "var doc=new DOMParser().parseFromString(html,'text/html');"
         "swap('.toasts-box',doc.querySelector('.toasts-box'));"
         "var toasts=document.querySelector('.toasts');"
         "if(toasts){toasts.style.display='';}"
+        "}).catch(function(){});"
+        "}"
+        "function header(name){"
+        "var key=document.body.getAttribute('data-header')||'';"
+        "var headers={};"
+        "if(key){headers[key]=encodeURIComponent(name);}"
+        "return headers;"
+        "}"
+        "function open(name){"
+        "fetch('/documents',{headers:header(name)})."
+        "then(function(response){return response.text();}).then(function(html){"
+        "var doc=new DOMParser().parseFromString(html,'text/html');"
+        "swap('.col.center',doc.querySelector('.col.center'));"
+        "swap('.col.right',doc.querySelector('.col.right'));"
+        "if(!quiet){swap('.toasts',doc.querySelector('.toasts'));}"
+        "carry(doc);"
+        "listen();"
         "}).catch(function(){});"
         "}"
         "document.addEventListener('click',function(event){"
@@ -1480,7 +1508,9 @@ def page_script(watch: str) -> str:
         "return;"
         "}"
         "var kill=target.closest('.kill');"
-        "if(kill){event.preventDefault();question(kill.getAttribute('href'));return;}"
+        "if(kill){event.preventDefault();question(kill.getAttribute('data-name'));return;}"
+        "var name=target.closest('[data-name]');"
+        "if(name){event.preventDefault();open(name.getAttribute('data-name'));return;}"
         "});"
         "document.addEventListener('submit',function(event){"
         "var form=event.target;"

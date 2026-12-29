@@ -33,7 +33,7 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, cast
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from rag_agent import compat, config, document, fusion, kept, loader, memory, page, parsing, upload, words
 from rag_agent.agent import RagAgent
@@ -105,6 +105,14 @@ user is still there when the browser comes back."""
 PER_PAGE = 10
 """The documents of a page of the list: ten at a time, the newest first."""
 """How many documents the page names. The newest first."""
+
+DOCUMENT_HEADER = "X-Rag-Document"
+"""The header that carries the name of the document.
+
+The name of a document does not go into the address of the reader: the page
+asks for the document it is about, and the name travels in the request. The
+address of the reader stays the address of the reader.
+"""
 
 STREAM_WAIT = 0.2
 """How many seconds the stream waits before it looks at the read again.
@@ -493,7 +501,18 @@ class Handler(BaseHTTPRequestHandler):
         return str(getattr(self, "path", "") or "/documents")
 
     def _wanted_document(self) -> str:
-        """The document that the page of the documents is asked to show."""
+        """The document that the page of the documents is asked to show.
+
+        The name comes in a header and not in the address: the address of the
+        reader stays clean, and the page asks for the document it is about.
+        The name is written down in a way a header can carry — the letters of
+        it are plain, and the rest is written as numbers — and it is read
+        back here. The address is still read, for the reader whose page has
+        no script.
+        """
+        name = str(self.headers.get(DOCUMENT_HEADER, "") or "").strip()
+        if name:
+            return unquote(name)
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("document", [""])[0]).strip()
 
@@ -1289,6 +1308,7 @@ class Handler(BaseHTTPRequestHandler):
             uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
             watch=watch,
             document=name,
+            header=DOCUMENT_HEADER,
             progress=progress,
             placeholders=said,
         )
@@ -1754,10 +1774,12 @@ class Handler(BaseHTTPRequestHandler):
         indexed = self._in_the_index(files)
         said = self._words_of_the_documents_page()
         for item in files:
+            name = _escape(item.name)
+            quoted = _escape(quote(item.name, safe=""))
             rows.append(
-                f'<li><a href="/documents?document={_escape(quote(item.name, safe=""))}">{_escape(item.name)}</a>'
+                f'<li><a href="/documents?document={quoted}" data-name="{name}">{name}</a>'
                 f"{page.mark(str(item) in indexed, said)}"
-                f'<a class="kill" href="/documents/delete?document={_escape(quote(item.name, safe=""))}"'
+                f'<a class="kill" href="/documents/delete?document={quoted}" data-name="{name}"'
                 f' title="{_escape(said["delete"])}">❌</a></li>'
             )
         if not rows:
