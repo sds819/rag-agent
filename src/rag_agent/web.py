@@ -464,6 +464,14 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(urlsplit(self.path).query)
         return str(query.get("run", [""])[0]).strip()
 
+    def _address_of_the_page(self) -> str:
+        """The address of the page as the reader stands on it.
+
+        The forms of the page go there: the address of the reader does not
+        move when the reader does something on the page.
+        """
+        return str(getattr(self, "path", "") or "/documents")
+
     def _wanted_document(self) -> str:
         """The document that the page of the documents is asked to show."""
         query = parse_qs(urlsplit(self.path).query)
@@ -554,6 +562,14 @@ class Handler(BaseHTTPRequestHandler):
             """The request does not come from the page of the user."""
             self._refuse()
             return
+        if path == "/documents/ingest" or parts.get("ingest"):
+            """The document goes into the index: the page is written while it goes."""
+            self._stream_the_ingest(upload.text_of(parts.get("source")))
+            return
+        if path == "/documents/delete" or parts.get("delete"):
+            """The document the user brought is deleted, and its pieces go with it."""
+            self._delete_the_document(upload.text_of(parts.get("document")))
+            return
         if path == "/documents":
             try:
                 source, notice = self._bring(parts)
@@ -577,17 +593,12 @@ class Handler(BaseHTTPRequestHandler):
                 """There was nothing to read: the page says so."""
                 self._send(self._documents_page(notice=notice))
                 return
-            """The document is read in the background, and the browser is sent
-            to it: the page there says where the read is, and it comes back
-            for the words by itself."""
+            """The document is read in the background, and the page says where
+            the read is: it comes back for the words by itself. The answer is
+            the page and not a move of the address: the reader stays where
+            they are."""
             self._start_a_parse(source)
-            self._redirect(f"/documents?document={quote(self._name_of(source), safe='')}")
-            return
-        if path == "/documents/ingest":
-            self._stream_the_ingest(upload.text_of(parts.get("source")))
-            return
-        if path == "/documents/delete":
-            self._delete_the_document(upload.text_of(parts.get("document")))
+            self._send(self._documents_page(shown=self._name_of(source)))
             return
         form = {name: [upload.text_of(part)] for name, part in parts.items()}
         if path == "/settings":
@@ -1229,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
             collection=self._collection_chip(),
             notice=trouble or notice,
             close=self._quiet_url(name),
-            form=page.upload_form(self.token, said, loader.accept()),
+            form=page.upload_form(self.token, said, loader.accept(), self._address_of_the_page()),
             original=original,
             parsed=parsed,
             uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
@@ -1391,7 +1402,7 @@ class Handler(BaseHTTPRequestHandler):
             language=self.language,
             collection=self._collection_chip(),
             notice="",
-            form=page.upload_form(self.token, said, loader.accept()),
+            form=page.upload_form(self.token, said, loader.accept(), self._address_of_the_page()),
             uploads=page.files(self._uploads(), said["the_uploads"], self._pages_of_the_documents()),
             close=self._quiet_url(self._name_of(source)),
             placeholders=said,
@@ -1523,7 +1534,7 @@ class Handler(BaseHTTPRequestHandler):
                 )
         if say is not None:
             say(words.text("the_document_is_read", language).format(count=len(items)), 0, 0)
-        action = page.ingest_form(self.token, str(path), said["write_into_the_index"])
+        action = page.ingest_form(self.token, str(path), said["write_into_the_index"], self._address_of_the_page())
         return (
             page.original(text, said["the_original"]),
             page.parsed("".join(items), said["the_parsed"], said["the_ingest_costs"], action),
@@ -1760,7 +1771,7 @@ class Handler(BaseHTTPRequestHandler):
         reader, and the button on it is the way out of the list.
         """
         said = self._words_of_the_documents_page()
-        return page.delete_form(self.token, name, said, self._quiet_url(name))
+        return page.delete_form(self.token, name, said, self._quiet_url(name), self._address_of_the_page())
 
     def _delete_the_document(self, name: str) -> None:
         """The document the user brought is deleted, and its pieces go with it.
@@ -1797,12 +1808,16 @@ class Handler(BaseHTTPRequestHandler):
                 )
             )
             return
-        self._redirect(f"/documents?deleted={quote(name, safe='')}")
+        self._send(self._documents_page(notice=self._the_notice_of_a_deletion(name)))
 
     def _notice_of_a_deletion(self) -> str:
         """The notice of a document that was deleted: the page says what went."""
         query = parse_qs(urlsplit(self.path).query)
         name = str(query.get("deleted", [""])[0]).strip()
+        return self._the_notice_of_a_deletion(name)
+
+    def _the_notice_of_a_deletion(self, name: str) -> str:
+        """The notice of a document that is gone: the file and its pieces are away."""
         if not name:
             return ""
         return page.note(

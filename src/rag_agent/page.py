@@ -20,7 +20,6 @@ blur has nothing to blur.
 from __future__ import annotations
 
 import html
-import json
 import re
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
@@ -1153,7 +1152,7 @@ DOCUMENTS_HEAD = Template(
 <title>rag-agent</title>
 <style>$style</style>
 </head>
-<body>
+<body data-watch="$watch">
 <main class="page wide">
   <div class="aurora"></div>
   <div class="sheet">
@@ -1246,6 +1245,7 @@ def documents_head(view: Documents) -> str:
         lang=escape(view.language),
         collection=view.collection,
         progress=view.progress,
+        watch=escape(view.watch),
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
     )
 
@@ -1285,14 +1285,17 @@ def documents_tail(view: Documents) -> str:
 def page_script(watch: str) -> str:
     """The one script of the page of the documents.
 
-    It does two things. It watches the progress of a read over a stream and
-    writes the newest line into the box of it; when the read is over it asks
-    for the page again — once, and not every two seconds — and it takes only
-    the parts that changed: the words of the document and the pieces it was
-    cut into. The page is not drawn again: the reader keeps the place they
-    were at. And it watches the writing of a document into the index without
-    moving the page: the reader sees the work behind a mask, the page stays
-    where it is, and the document is marked as indexed when the work is over.
+    It keeps the reader where they are. It watches the progress of a read
+    over a stream and writes the newest line into the box of it; when the
+    read is over it asks for the page again — once, and not every two
+    seconds — and it takes only the parts that changed: the words of the
+    document, the pieces it was cut into, and the list of the documents.
+    It brings a document in, it asks whether a document is deleted and it
+    deletes it, and it writes a document into the index behind a mask.
+
+    None of that moves the address of the page: the reader sees the same
+    address before and after, and a refresh does not bring the document in
+    again.
 
     The words of the page are the words of the server: the script writes them
     into the page and writes none of its own. The line of the progress is
@@ -1302,18 +1305,8 @@ def page_script(watch: str) -> str:
     return (
         "<script>"
         "(function(){"
-        'var box=document.querySelector(".progress");'
-        f"var watch={json.dumps(watch)};"
-        "if(box&&watch){"
-        "var stream=new EventSource(watch);"
-        "stream.onmessage=function(event){"
-        'if(event.data==="done"){stream.close();refresh();return;}'
-        'var line=document.createElement("div");'
-        'line.className="progress-line";'
-        "line.textContent=event.data;"
-        "box.replaceChildren(line);"
-        "};"
-        "}"
+        "var quiet=false;"
+        "var stream=null;"
         "function swap(selector,other){"
         "var mine=document.querySelector(selector);"
         "if(!mine||!other){return;}"
@@ -1321,34 +1314,80 @@ def page_script(watch: str) -> str:
         "other.childNodes.forEach(function(node){nodes.push(document.importNode(node,true));});"
         "mine.replaceChildren.apply(mine,nodes);"
         "}"
-        "function refresh(){"
-        "fetch(location.href).then(function(response){return response.text();}).then(function(html){"
+        "function refresh(html){"
         "var doc=new DOMParser().parseFromString(html,'text/html');"
-        'swap(".col.center",doc.querySelector(".col.center"));'
-        'swap(".col.right",doc.querySelector(".col.right"));'
+        "swap('.col.left',doc.querySelector('.col.left'));"
+        "swap('.col.center',doc.querySelector('.col.center'));"
+        "swap('.col.right',doc.querySelector('.col.right'));"
         "if(!quiet){swap('.toasts',doc.querySelector('.toasts'));}"
+        "listen();"
+        "}"
+        "function ask(){"
+        "return fetch(location.href).then(function(response){return response.text();}).then(refresh).catch(function(){});"
+        "}"
+        "function listen(){"
+        "var url=document.body.getAttribute('data-watch')||'';"
+        "if(!url){return;}"
+        "if(stream){stream.close();stream=null;}"
+        "stream=new EventSource(url);"
+        "stream.onmessage=function(event){"
+        'if(event.data==="done"){stream.close();stream=null;ask();return;}'
+        "var line=document.createElement('div');"
+        "line.className='progress-line';"
+        "line.textContent=event.data;"
+        "var box=document.querySelector('.progress');"
+        "if(box){box.replaceChildren(line);}"
+        "};"
+        "}"
+        "function post(form,event){"
+        "event.preventDefault();"
+        "fetch(form.action,{method:'POST',body:new FormData(form)})"
+        ".then(function(response){return response.text();})"
+        ".then(refresh)"
+        ".catch(function(){});"
+        "}"
+        "function question(url){"
+        "fetch(url).then(function(response){return response.text();}).then(function(html){"
+        "var doc=new DOMParser().parseFromString(html,'text/html');"
+        "swap('.toasts-box',doc.querySelector('.toasts-box'));"
+        "var toasts=document.querySelector('.toasts');"
+        "if(toasts){toasts.style.display='';}"
         "}).catch(function(){});"
         "}"
-        "var quiet=false;"
         "document.addEventListener('click',function(event){"
         "var target=event.target;"
         "if(!target||!target.closest){return;}"
         "var shut=target.closest('.toasts-close');"
-        "if(!shut){return;}"
+        "if(shut){"
         "event.preventDefault();"
         "quiet=true;"
-        'var toasts=document.querySelector(".toasts");'
+        "var toasts=document.querySelector('.toasts');"
         "if(toasts){toasts.style.display='none';}"
+        "return;"
+        "}"
+        "var kill=target.closest('.kill');"
+        "if(kill){event.preventDefault();question(kill.getAttribute('href'));return;}"
         "});"
-        'var veil=document.querySelector(".veil");'
-        'var form=document.querySelector("form.ingest");'
-        "if(!veil||!form){return;}"
+        "document.addEventListener('submit',function(event){"
+        "var form=event.target;"
+        "if(!form||!form.classList){return;}"
+        "if(form.classList.contains('way-in')){post(form,event);return;}"
+        "if(form.classList.contains('delete')){post(form,event);return;}"
+        "if(form.classList.contains('ingest')){intoTheIndex(form,event);return;}"
+        "});"
+        "function intoTheIndex(form,event){"
+        "event.preventDefault();"
+        "var veil=document.querySelector('.veil');"
+        "if(!veil){return;}"
         'var said=veil.querySelector(".veil-text");'
         'var fill=veil.querySelector(".fill");'
         'var done=veil.querySelector(".veil-done");'
         'var close=veil.querySelector(".veil-close");'
         'var tick=veil.getAttribute("data-tick")||"";'
         "close.addEventListener('click',function(){veil.hidden=true;});"
+        "veil.hidden=false;"
+        "done.hidden=true;"
+        "fill.style.width='0%';"
         "function show(html){"
         'var doc=new DOMParser().parseFromString(html,"text/html");'
         'var lines=doc.querySelectorAll(".progress-line");'
@@ -1380,11 +1419,6 @@ def page_script(watch: str) -> str:
         "mark.title=tick;"
         "}"
         "}"
-        'form.addEventListener("submit",function(event){'
-        "event.preventDefault();"
-        "veil.hidden=false;"
-        "done.hidden=true;"
-        "fill.style.width='0%';"
         "fetch(form.action,{method:'POST',body:new FormData(form)})"
         ".then(function(response){"
         "if(!response.body){return response.text().then(show);}"
@@ -1402,7 +1436,8 @@ def page_script(watch: str) -> str:
         "return pump();"
         "})"
         ".catch(function(error){said.textContent=String(error);});"
-        "});"
+        "}"
+        "listen();"
         "})();"
         "</script>"
     )
@@ -1434,7 +1469,7 @@ def progress_line(text: str, done: int = 0, total: int = 0) -> str:
     return f'<div class="progress-line"{numbers}>{escape(text)}</div>'
 
 
-def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
+def upload_form(token: str, words: dict[str, str], accept: str = "", action: str = "/documents") -> str:
     """The way a document comes in: a file, and the button that reads it.
 
     One box, one button: the reader brings a file, and the agent reads it.
@@ -1450,11 +1485,14 @@ def upload_form(token: str, words: dict[str, str], accept: str = "") -> str:
     The `accept` is the list of the kinds the agent reads: the browser offers
     only those files, so the user chooses a document that can be read instead
     of finding out afterwards that it cannot. The picker is the boundary.
+
+    The form goes to the page it stands on: the address of the reader does
+    not move when a document comes in.
     """
     picker = f' accept="{escape(accept)}"' if accept else ""
     body = (
         f"<h2>{escape(words.get('bring_a_document', 'bring a document'))}</h2>"
-        f'<form class="way-in" method="post" action="/documents" enctype="multipart/form-data">'
+        f'<form class="way-in" method="post" action="{escape(action)}" enctype="multipart/form-data">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<div class="field"><label class="quiet" for="file">{escape(words.get("the_document", "the document"))}</label>'
         f'<input type="file" id="file" name="file"{picker}></div>'
@@ -1571,7 +1609,7 @@ def mark(indexed: bool, said: dict[str, str]) -> str:
     return f'<span class="mark" title="{escape(said_word)}">-</span>'
 
 
-def ingest_form(token: str, source: str, label: str) -> str:
+def ingest_form(token: str, source: str, label: str, action: str = "/documents") -> str:
     """The button that writes a parsed document into the index.
 
     The button says what it costs: the embedding model is asked, and the
@@ -1581,18 +1619,22 @@ def ingest_form(token: str, source: str, label: str) -> str:
     the reader does with a document, and the eye goes there last. The form
     carries a name of its own, so that the script of the page knows which
     form is the one that writes a document into the index.
+
+    The form goes to the page it stands on: the address of the reader does
+    not move when the document goes into the index.
     """
     body = (
-        f'<form class="ingest" method="post" action="/documents/ingest">'
+        f'<form class="ingest" method="post" action="{escape(action)}">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<input type="hidden" name="source" value="{escape(source)}">'
+        f'<input type="hidden" name="ingest" value="1">'
         f'<button type="submit">{escape(label)}</button>'
         "</form>"
     )
     return f'<div class="act">{body}</div>'
 
 
-def delete_form(token: str, name: str, said: dict[str, str], back: str = "") -> str:
+def delete_form(token: str, name: str, said: dict[str, str], back: str = "", action: str = "/documents") -> str:
     """The question that asks whether a document is deleted.
 
     The deletion takes two things away: the file the user brought, and the
@@ -1614,9 +1656,10 @@ def delete_form(token: str, name: str, said: dict[str, str], back: str = "") -> 
         f"<h2>{title}</h2>"
         f'<p class="what">{what}</p>'
         f'<div class="name">{escape(name)}</div>'
-        '<form method="post" action="/documents/delete">'
+        f'<form class="delete" method="post" action="{escape(action)}">'
         f'<input type="hidden" name="token" value="{escape(token)}">'
         f'<input type="hidden" name="document" value="{escape(name)}">'
+        f'<input type="hidden" name="delete" value="1">'
         '<div class="ways">'
         f'<a class="quiet" href="{escape(back or "/documents")}">{no}</a>'
         f'<button type="submit" class="danger">{yes}</button>'

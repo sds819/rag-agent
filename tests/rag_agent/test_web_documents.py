@@ -243,11 +243,56 @@ def test_the_page_asks_before_a_document_is_deleted(served, tmp_path):
 
     page = _get(address, "/documents/delete?document=a.md")
     assert "delete this document?" in page
-    assert 'action="/documents/delete"' in page
+    assert '<form class="delete" method="post"' in page
     assert "keep it" in page
 
     """The document is still there: the asking deleted nothing."""
     assert "a.md" in _get(address, "/documents")
+
+
+def test_the_script_of_the_page_never_moves_the_address(served):
+    """The script asks for the page and takes the parts that changed.
+
+    The reader stays where they are: the browser is not sent anywhere.
+    """
+    _, address = served
+    page = _get(address, "/documents")
+    assert "location.reload()" not in page
+    assert "location.href=" not in page
+    assert "document.addEventListener('submit'" in page
+    assert "post(form,event)" in page
+    assert "question(kill.getAttribute('href'))" in page
+
+
+def test_the_upload_answers_with_the_page_and_not_with_a_move(served, tmp_path):
+    """Bringing a document in answers with the page: the address stays."""
+    server, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    content_type, body = _body({"token": "the-token"}, {"file": (source.name, source.read_bytes())})
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+    connection.request("POST", "/documents", body=body, headers={"Content-Type": content_type})
+    response = connection.getresponse()
+    page = response.read().decode("utf-8")
+    assert response.status == 200
+    assert "Location" not in response.getheaders()
+    assert "a.md" in page
+
+
+def test_the_deletion_answers_with_the_page_and_not_with_a_move(served, tmp_path):
+    """The deletion answers with the page: the address stays."""
+    server, address = served
+    source = tmp_path / "a.md"
+    source.write_text(DOCUMENT, encoding="utf-8")
+    _post(address, "the-token", "/documents", files={"file": (source.name, source.read_bytes())})
+    connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+    body = urlencode({"token": "the-token", "document": "a.md", "delete": "1"}).encode()
+    connection.request("POST", "/documents", body=body, headers={"Content-Type": "application/x-www-form-urlencoded"})
+    response = connection.getresponse()
+    page = response.read().decode("utf-8")
+    assert response.status == 200
+    assert "Location" not in response.getheaders()
+    assert "the document is gone" in page
 
 
 def test_the_question_of_the_deletion_looks_like_a_warning(served, tmp_path):
@@ -354,7 +399,7 @@ def test_the_button_that_writes_into_the_index_stands_at_the_bottom_right(served
     """
     _, address = served
     page = _post(address, "the-token", "/documents", files={"file": ("notes.md", DOCUMENT.encode())})
-    assert '<div class="act"><form class="ingest" method="post" action="/documents/ingest">' in page
+    assert '<div class="act"><form class="ingest" method="post" action="/documents">' in page
     assert ".act { display: flex; justify-content: flex-end; margin-top: auto; }" in page
 
 
@@ -380,7 +425,7 @@ def test_the_script_of_the_page_does_not_move_the_page(served):
     """
     _, address = served
     page = _get(address, "/documents")
-    assert 'form.addEventListener("submit"' in page
+    assert "document.addEventListener('submit'" in page
     assert "event.preventDefault();" in page
     assert "fetch(form.action,{method:'POST'" in page
     assert "fill.style.width=(100*now/all)" in page
@@ -670,8 +715,8 @@ def test_the_page_updates_the_parts_that_changed_and_not_the_page(served):
     page = _get(address, "/documents")
     assert "location.reload()" not in page
     assert "fetch(location.href)" in page
-    assert 'swap(".col.center"' in page
-    assert 'swap(".col.right"' in page
+    assert "swap('.col.center'" in page
+    assert "swap('.col.right'" in page
     assert "swap('.toasts'" in page
 
 
