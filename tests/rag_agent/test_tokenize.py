@@ -57,4 +57,4 @@ def test_the_agent_counts_with_the_tokenizer():
 def test_the_fingerprint_of_the_cut_names_the_encoding():
     """A cut that counts with another tokenizer cuts the same words differently."""
     assert chunk.CHUNKER.startswith(f"token-{chunk.CHILD}-{chunk.PARENT}-{chunk.OVERLAP}-")
-    assert chunk.CHUNKER.endswith(f"-sentence-fit-{ENCODING}")
+    assert chunk.CHUNKER.endswith(f"-sentence-fit-tree-{ENCODING}")

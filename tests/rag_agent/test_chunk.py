@@ -212,6 +212,67 @@ def test_the_last_parent_is_not_a_scrap():
     assert all(piece.parent.token_count > PARENT // 2 for piece in pieces)
 
 
+def test_a_piece_never_crosses_a_heading():
+    """The words of a section stay in the section they are in."""
+    text = "# One\n\n" + "\n\n".join(f"paragraph {at} " + "x" * 300 for at in range(10)) + "\n\n# Two\n\nsecond\n"
+
+    pieces = _children(text)
+
+    assert any(piece.title == "One" for piece in pieces)
+    assert any(piece.title == "Two" for piece in pieces)
+    assert all("second" not in piece.text for piece in pieces if piece.title == "One")
+
+
+def test_a_section_that_fits_in_a_piece_is_one_piece():
+    """A small section is one piece: it is not cut in two to make room for the overlap."""
+    text = "# One\n\n## Small\n\n" + "alpha " * 80 + "\n\n## Big\n\n" + "beta " * 300
+
+    pieces = _children(text)
+
+    small = [piece for piece in pieces if piece.title == "One > Small"]
+    assert len(small) == 1
+
+
+def test_the_context_of_a_piece_is_the_section_it_is_in():
+    """The big piece that goes into the answer is the section of the piece."""
+    text = "# One\n\n" + "\n\n".join(f"paragraph {at} " + "x" * 300 for at in range(10)) + "\n\n# Two\n\nsecond\n"
+
+    pieces = chunk_document(text, "doc.md")
+
+    for piece in pieces:
+        if piece.parent.title == "Two":
+            assert "second" in piece.parent.text
+            assert "paragraph" not in piece.parent.text
+
+
+def test_the_title_of_a_plain_text_is_a_heading():
+    """A file of plain text has its titles in the book marks of the Chinese."""
+    text = "第一段。\n\n《预训练数据》\n\n这里说的是预训练。\n\n《强化学习》\n\n这里说的是强化学习。\n"
+
+    found = outline(text)
+
+    assert [section.path for section in found] == ["", "预训练数据", "强化学习"]
+
+
+def test_a_line_of_dashes_is_not_in_the_words():
+    """The line of dashes ends a part of the document: it is not a part of the text."""
+    text = "# One\n\nthe words\n\n--------\n\n# Two\n\nthe other words\n"
+
+    pieces = _children(text)
+
+    assert pieces
+    assert all("----" not in piece.text for piece in pieces)
+
+
+def test_a_heading_in_a_code_block_is_not_a_heading():
+    """A heading in a code block is a comment: the shape of the document is not in it."""
+    text = "# One\n\n```python\n# not a heading\nprint(1)\n```\n\nthe words\n"
+
+    found = outline(text)
+
+    assert [section.title for section in found] == ["One"]
+
+
 def test_the_pieces_of_a_section_are_even():
     """No piece is a scrap of a few words at the end of a section."""
     text = "\n\n".join(f"第{at}段话，这一段话有五十个字左右。" for at in range(12))
