@@ -53,14 +53,16 @@ PARENT = 800
 OVERLAP = 40
 """How many tokens two children that follow each other have in common."""
 
-CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence-fit-tree-{ENCODING}"
+CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence-fit-tree-cohesion-{ENCODING}"
 """The fingerprint of the cut. A collection is bound to it: it changes when the cut does.
 
 The name of the encoding is in it, because the tokens of the cut are the
 tokens of the tokenizer of the industry: a cut that counts with another
 tokenizer cuts the same words differently. The word "fit" says that the
 pieces are as full as the budget allows, and the word "tree" says that the
-cut walks the tree of the headings."""
+cut walks the tree of the headings, and the word "cohesion" says that the
+boundary of a piece falls where the words of the two sides share the
+least."""
 
 SENTENCE = "。！？…!?"
 """The end of a sentence, in the Chinese and in the Latin."""
@@ -574,6 +576,44 @@ def _broken(text: str, counter: Callable[[str], int], budget: int) -> list[str]:
     return out
 
 
+def _cohesion(left: str, right: str) -> float:
+    """How much the words of two neighbours say the same thing.
+
+    The words are the words of the index: the pairs of two characters of the
+    Chinese and the words of the Latin. Two sentences that talk about the
+    same thing have many words in common, and a sentence that starts
+    another thing has few.
+    """
+    one = set(tokenize.terms(left))
+    two = set(tokenize.terms(right))
+    if not one or not two:
+        return 0.0
+    return len(one & two) / len(one | two)
+
+
+def _weakest_joint(units: list[Unit], counter: Callable[[str], int], following: Unit) -> int:
+    """The place inside a piece where the words share the least.
+
+    It is the place where the subject changes: the boundary of a piece falls
+    there, so that a piece holds one thing and not two. The piece stays
+    worth more than half of the budget, or the boundary does not move.
+    """
+    if not units:
+        return -1
+    score = _cohesion(units[-1].text, following.text)
+    best = -1
+    size = 0
+    for at, unit in enumerate(units[:-1]):
+        size += _weight(counter, unit.text)
+        if size <= CHILD // 2:
+            continue
+        here = _cohesion(unit.text, units[at + 1].text)
+        if here < score:
+            score = here
+            best = at
+    return best
+
+
 def _child_of(units: list[Unit]) -> Unit:
     """The piece made of the units: their words, and the section they are in."""
     return Unit(text="".join(unit.text for unit in units).strip(), path=units[0].path)
@@ -613,6 +653,17 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
             continue
         if current and (size + weight > limit or unit.path != current[-1].path):
             """The child is full, or the section changed: it is closed."""
+            if unit.path == current[-1].path:
+                """The boundary may fall where the words share the least."""
+                joint = _weakest_joint(current, counter, unit)
+                if joint >= 0:
+                    moved = current[joint + 1 :]
+                    current = current[: joint + 1]
+                    units[at:at] = moved
+                    children.append(_child_of(current))
+                    current = []
+                    size = 0
+                    continue
             children.append(_child_of(current))
             tail = _tail_units(current, counter, OVERLAP)
             room = limit - sum(_weight(counter, one.text) for one in tail)

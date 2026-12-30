@@ -273,6 +273,19 @@ def test_a_heading_in_a_code_block_is_not_a_heading():
     assert [section.title for section in found] == ["One"]
 
 
+def test_the_boundary_falls_where_the_words_share_the_least():
+    """A piece holds one thing: the boundary falls where the subject changes."""
+    first = "".join(f"第{at}句说的是苹果，红色的苹果在秋天成熟。" for at in range(8))
+    second = "".join(f"第{at}句说的是汽车，红色的汽车停在门口。" for at in range(8))
+    text = f"# 水果和车\n\n{first}\n\n{second}\n"
+
+    pieces = _children(text)
+
+    assert len(pieces) > 1
+    for piece in pieces:
+        assert not ("苹果" in piece.text and "汽车" in piece.text)
+
+
 def test_the_pieces_of_a_section_are_even():
     """No piece is a scrap of a few words at the end of a section."""
     text = "\n\n".join(f"第{at}段话，这一段话有五十个字左右。" for at in range(12))
