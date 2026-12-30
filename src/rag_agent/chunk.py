@@ -1,13 +1,21 @@
 """The text of a document is cut into the pieces that are read one by one.
 
-The cut follows the shape of the document: a heading opens a section, a
-paragraph is the smallest block, and a code block or a table is never cut.
+The cut follows the shape of the document, and it falls back one level at a
+time: a heading opens a section, a paragraph is a block, a sentence is a
+place a boundary may fall, and a word is the last place. A code block and a
+table are never cut: half a table is not a table.
 
 The pieces come in two sizes, and the sizes have different jobs. The child is
 small — a hundred and sixty tokens — and it is the child that is embedded and
 found. The parent is big — eight hundred tokens — and it is the parent that
 goes into the answer: a small piece finds the right place, a big piece gives
 the context around it.
+
+The pieces of a section are as even as the section allows: their number is
+the size of the section divided by the size of a piece, so that no piece is
+a scrap of a few words at the end of a section. Two pieces that follow each
+other have the words of the sentence on the border in common, so that a
+question about it finds the piece on either side of the border.
 
 Every piece carries the path of the headings above it, and a header that says
 where the piece came from. The header is embedded with the piece, so that the
@@ -33,8 +41,15 @@ PARENT = 800
 OVERLAP = 40
 """How many tokens two children that follow each other have in common."""
 
-CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}"
+CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence"
 """The fingerprint of the cut. A collection is bound to it: it changes when the cut does."""
+
+SENTENCE = "。！？…!?"
+"""The end of a sentence, in the Chinese and in the Latin."""
+
+CLOSER = "」』】》\"'）)]"
+"""The marks that close a sentence and go with it: the quote of a sentence is
+not the head of the next one."""
 
 ATX = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 """A heading of Markdown: the hashes say how deep it is."""
@@ -248,26 +263,134 @@ def _chars_for(counter: Callable[[str], int], text: str, tokens: int) -> int:
     return max(1, int(len(text) * tokens / weight))
 
 
-def _tail(counter: Callable[[str], int], text: str, tokens: int) -> str:
-    """The end of a text, about so many tokens worth of it.
+def sentences(text: str) -> list[str]:
+    """The sentences of a text, each with the white space that follows it.
 
-    It is the overlap: the child that follows begins with the words the child
-    before it ended with, so that a sentence on the border is in two children.
+    The white space goes with the sentence before it, so that the pieces cut
+    from a text can be put back together and a piece is a piece of the text
+    and not a copy of it.
+
+    A Latin full stop needs a space after it, so that a number or a short
+    name is not the end of a sentence.
     """
-    size = _chars_for(counter, text, tokens)
+    out: list[str] = []
+    start = 0
+    at = 0
+    while at < len(text):
+        char = text[at]
+        if char in SENTENCE or (char == "." and (at + 1 == len(text) or text[at + 1].isspace())):
+            at += 1
+            while at < len(text) and text[at] in CLOSER:
+                at += 1
+            while at < len(text) and text[at].isspace():
+                at += 1
+            out.append(text[start:at])
+            start = at
+            continue
+        at += 1
+    if start < len(text):
+        out.append(text[start:])
+    return [piece for piece in out if piece.strip()]
+
+
+def _parts_of(block: Block, counter: Callable[[str], int]) -> list[str]:
+    """The units of a block: the sentences of a paragraph, the items of a list.
+
+    A code block and a table have one unit each: they are never cut.
+    """
+    if block.kind == "code" or block.kind == "table":
+        return [block.text]
+    if block.kind == "list":
+        out: list[str] = []
+        lines = block.text.split("\n")
+        for at, line in enumerate(lines):
+            tail = "\n" if at + 1 < len(lines) else ""
+            if _weight(counter, line) > CHILD:
+                parts = sentences(line)
+                if parts and tail:
+                    parts[-1] += tail
+                out += parts
+                continue
+            out.append(line + tail)
+        return out
+    return sentences(block.text)
+
+
+def _units_of(group: list[Block], counter: Callable[[str], int]) -> list[str]:
+    """The text of a parent, cut into the places a boundary may fall.
+
+    The white space between two blocks goes with the unit before it, so that
+    the text of a child is a piece of the text of its parent.
+    """
+    units: list[str] = []
+    for at, block in enumerate(group):
+        if units and at:
+            units[-1] += "\n\n"
+        units += _parts_of(block, counter)
+    return units
+
+
+def _tail_units(units: list[str], counter: Callable[[str], int], tokens: int) -> list[str]:
+    """The units at the end of a piece, about so many tokens worth of them.
+
+    The whole units go: the overlap is made of whole sentences, so that the
+    sentence on the border is in two pieces and both of them are whole.
+    """
+    out: list[str] = []
+    size = 0
+    for unit in reversed(units):
+        weight = _weight(counter, unit)
+        if size + weight > tokens and out:
+            break
+        out.insert(0, unit)
+        size += weight
+        if size >= tokens:
+            break
+    return out
+
+
+def _broken(text: str, counter: Callable[[str], int], budget: int) -> list[str]:
+    """A sentence that is longer than a piece, broken at its words.
+
+    The Chinese has no spaces, so its words are its characters. The pieces
+    follow each other without a gap: the words on the border are in the piece
+    before and in the piece after, and no word is lost.
+    """
+    size = _chars_for(counter, text, budget)
     if size <= 0 or not text:
-        return ""
-    return text[-size:].strip()
+        return [text]
+    out: list[str] = []
+    at = 0
+    while at < len(text):
+        piece = text[at : at + size]
+        cut = piece.rfind(" ")
+        if cut > size // 2:
+            piece = piece[: cut + 1]
+        out.append(piece)
+        if at + len(piece) >= len(text):
+            break
+        at += len(piece)
+    return out
 
 
 def groups_of(blocks: list[Block], counter: Callable[[str], int]) -> list[list[Block]]:
-    """The blocks gathered into the parents: pieces of at most PARENT tokens."""
+    """The blocks gathered into the parents: pieces of at most PARENT tokens.
+
+    The parents are as even as the section allows: their number is the size
+    of the section divided by the size of a parent, so that the last parent
+    is not a scrap of a few words.
+    """
+    total = sum(_weight(counter, block.text) for block in blocks)
+    if not total:
+        return []
+    count = max(1, -(-total // PARENT))
+    share = total / count
     groups: list[list[Block]] = []
     current: list[Block] = []
     size = 0
     for block in blocks:
         weight = _weight(counter, block.text)
-        if current and size + weight > PARENT:
+        if current and size + weight > share:
             groups.append(current)
             current = []
             size = 0
@@ -278,53 +401,52 @@ def groups_of(blocks: list[Block], counter: Callable[[str], int]) -> list[list[B
     return groups
 
 
-def _split_block(block: Block, counter: Callable[[str], int]) -> list[str]:
-    """A block that is longer than a child is cut into pieces with an overlap.
-
-    A paragraph may be long; a code block and a table are never cut, because
-    half a table is not a table.
-    """
-    budget = _chars_for(counter, block.text, CHILD)
-    step = max(1, _chars_for(counter, block.text, CHILD - OVERLAP))
-    out: list[str] = []
-    at = 0
-    while at < len(block.text):
-        out.append(block.text[at : at + budget])
-        if at + budget >= len(block.text):
-            break
-        at += step
-    return out
-
-
 def children_of(group: list[Block], counter: Callable[[str], int]) -> list[str]:
-    """The text of a parent cut into the children that are found."""
+    """The text of a parent cut into the children that are found.
+
+    The children are as even as the parent allows: their number is the size
+    of the parent divided by the size of a child, and the boundaries fall
+    where the sentences end. Two children that follow each other have the
+    words of the sentence on the border in common, so that a question about
+    it finds the child on either side of the border.
+    """
+    units = _units_of(group, counter)
+    total = sum(_weight(counter, unit) for unit in units)
+    if not total:
+        return []
+    count = max(1, -(-total // (CHILD - OVERLAP)))
+    share = total / count + OVERLAP
     children: list[str] = []
     current: list[str] = []
     size = 0
-
-    def flush() -> None:
-        nonlocal current, size
-        if current:
-            children.append("\n\n".join(current).strip())
-        current = []
-        size = 0
-
-    for block in group:
-        weight = _weight(counter, block.text)
-        if weight > CHILD and block.kind in ("para", "list"):
-            """A long paragraph is cut; a long code block is not."""
-            flush()
-            children += _split_block(block, counter)
+    limit = min(CHILD, share)
+    while units:
+        unit = units.pop(0)
+        weight = _weight(counter, unit)
+        if weight > CHILD:
+            """A sentence that is longer than a child is broken at its words."""
+            for part in reversed(_broken(unit, counter, CHILD)):
+                units.insert(0, part)
             continue
-        if size and size + weight > CHILD:
-            flush()
-            tail = _tail(counter, children[-1] if children else "", OVERLAP)
-            if tail:
-                current = [tail]
-                size = _weight(counter, tail)
-        current.append(block.text)
+        if current and size + weight > limit:
+            """The child is full: it is closed and the next one begins with its tail."""
+            children.append("".join(current).strip())
+            tail = _tail_units(current, counter, OVERLAP)
+            room = min(CHILD, share) - sum(_weight(counter, one) for one in tail)
+            if room >= weight:
+                """The tail fits beside the unit: the border is in two children."""
+                current = list(tail)
+                size = 0
+                limit = room
+            else:
+                """The tail is too big: the child begins with the unit alone."""
+                current = []
+                size = 0
+                limit = min(CHILD, share)
+        current.append(unit)
         size += weight
-    flush()
+    if current:
+        children.append("".join(current).strip())
     return [child for child in children if child]
 
 

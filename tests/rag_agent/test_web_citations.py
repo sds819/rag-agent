@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 from rag_agent import web
-from rag_agent.chunk import Chunk, identifier
+from rag_agent.chunk import CHUNKER, Chunk, identifier
 from rag_agent.store import Run, Store
 
 SOURCE = "docs/a.md"
@@ -48,7 +48,7 @@ def a_piece(served, tmp_path):
     """An index with one piece in it, and the name of that piece."""
     server, _ = served
     store = Store(server.db, "default")
-    store.bind("openai/green", "token-160-800-40")
+    store.bind("openai/green", CHUNKER)
     document = store.put_document(SOURCE, "hash-a")
     store.add(
         document,
@@ -144,7 +144,7 @@ def test_the_names_follow_the_index_when_it_is_written_again(served):
     """A document that is taken away leaves its name behind in the cache."""
     server, _ = served
     store = Store(server.db, "default")
-    store.bind("openai/green", "token-160-800-40")
+    store.bind("openai/green", CHUNKER)
     one = store.put_document(SOURCE, "hash-a")
     store.add(
         one,
@@ -175,7 +175,7 @@ def test_the_document_page_marks_the_piece_the_reader_came_for(served, tmp_path)
     path = tmp_path / "a.md"
     path.write_text("# Title\n\nthe cat sleeps\n", encoding="utf-8")
     store = Store(server.db, "default")
-    store.bind("openai/green", "token-160-800-40")
+    store.bind("openai/green", CHUNKER)
     store.put_document(str(path), "hash-a")
     store.commit()
     store.close()

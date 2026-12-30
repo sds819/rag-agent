@@ -22,6 +22,7 @@ import pytest
 
 from rag_agent import document, index, upload, web
 from rag_agent import page as markup
+from rag_agent.chunk import CHUNKER
 from rag_agent.store import Store
 
 from .documents import pdf_placed
@@ -1261,7 +1262,7 @@ def test_the_mirror_of_the_collection_gets_the_document_too(served, monkeypatch,
     source = tmp_path / "a.md"
     source.write_text(DOCUMENT, encoding="utf-8")
     store = Store(server.db, "default")
-    store.bind("fake/embed", "token-160-800-40")
+    store.bind("fake/embed", CHUNKER)
     store.set_mirror("green")
     store.close()
 

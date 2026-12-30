@@ -19,7 +19,7 @@ import numpy as np
 import pytest
 
 from rag_agent import memory, web
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import CHUNKER, Chunk
 from rag_agent.protocols import Usage
 from rag_agent.store import Run, Store
 
@@ -106,7 +106,7 @@ def answered(served, monkeypatch):
     """The page, with a fake agent behind it, and an index to answer from."""
     server, address = served
     with closing(Store(server.db, "default")) as store:
-        store.bind("openai/green", "token-160-800-40")
+        store.bind("openai/green", CHUNKER)
         document = store.put_document("a.md", "hash-a")
         store.add(
             document,

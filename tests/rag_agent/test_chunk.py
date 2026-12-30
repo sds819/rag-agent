@@ -1,6 +1,6 @@
 """The cut of a document into pieces: the shape of the document is kept."""
 
-from rag_agent.chunk import CHILD, OVERLAP, chunk_document, outline
+from rag_agent.chunk import CHILD, OVERLAP, chunk_document, outline, sentences
 from rag_agent.tokenize import estimate
 
 
@@ -138,3 +138,58 @@ def test_a_list_keeps_its_own_kind():
     sections = outline(text)
 
     assert [block.kind for block in sections[0].blocks] == ["list"]
+
+
+def test_the_sentences_of_a_text_keep_their_white_space():
+    """The pieces of a text can be put back together."""
+    text = "第一句。第二句！ 第三句？"
+
+    found = sentences(text)
+
+    assert "".join(found) == text
+    assert found[0] == "第一句。"
+    assert found[1] == "第二句！ "
+
+
+def test_the_boundary_of_a_piece_falls_on_a_sentence():
+    """Half a sentence is not a piece of a document."""
+    text = "。".join(f"这是第{at}个句子" for at in range(80)) + "。"
+
+    pieces = _children(text)
+
+    assert len(pieces) > 1
+    for piece in pieces:
+        assert piece.text.startswith("这是第")
+        assert piece.text.endswith("。")
+
+
+def test_the_overlap_is_inside_the_child():
+    """The words on the border are in the child, and the child is still a child."""
+    text = "\n\n".join("这一段话有五十个字左右，长度是差不多的，讲的是同一件事。" * 6 for _ in range(20))
+
+    pieces = _children(text)
+
+    assert len(pieces) > 1
+    assert all(piece.token_count <= CHILD for piece in pieces)
+
+
+def test_the_pieces_of_a_section_are_even():
+    """No piece is a scrap of a few words at the end of a section."""
+    text = "\n\n".join(f"第{at}段话，这一段话有五十个字左右。" for at in range(12))
+
+    pieces = _children(text)
+
+    assert len(pieces) > 1
+    assert all(piece.token_count > CHILD // 2 for piece in pieces)
+
+
+def test_a_sentence_that_is_longer_than_a_child_is_broken_at_its_words():
+    """The last level of the cut: a word, when the sentence is too long."""
+    text = "。".join("这是一个没有标点的句子" * 20 for _ in range(4)) + "。"
+
+    pieces = _children(text)
+
+    assert len(pieces) > 1
+    assert all(piece.token_count <= CHILD for piece in pieces)
+    assert pieces[0].text.startswith("这是一个")
+    assert pieces[-1].text.endswith("。")

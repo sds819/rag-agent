@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from rag_agent import cli, config, evaluate, index, memory, words
+from rag_agent.chunk import CHUNKER
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 from tests.rag_agent.documents import pdf_bytes, pdf_placed, picture_of, slides_with_embedded_thing, word_bytes
@@ -333,7 +334,7 @@ def test_a_run_scored_again_keeps_the_subset_it_was_run_with(tmp_path):
         run,
         {
             "subset": "full",
-            "chunker": "token-160-800-40",
+            "chunker": CHUNKER,
             "golden": str(GOLDEN),
             "items": [
                 {
@@ -357,7 +358,7 @@ def test_a_run_scored_again_keeps_the_subset_it_was_run_with(tmp_path):
 
     data = json.loads(out.read_text(encoding="utf-8"))
     assert data["subset"] == "full"
-    assert data["chunker"] == "token-160-800-40"
+    assert data["chunker"] == CHUNKER
 
 
 def test_a_run_scored_again_keeps_the_judge_that_made_the_number(tmp_path):
@@ -435,7 +436,7 @@ def test_the_collections_of_the_index_are_listed_with_their_models(tmp_path, cap
     db = tmp_path / "index.db"
     for name, model in (("green", "openai/green"), ("blue", "openai/blue")):
         store = Store(db, name)
-        store.bind(model, "token-160-800-40")
+        store.bind(model, CHUNKER)
         store.close()
 
     code = cli.main(["collections", "--db", str(db)])
@@ -452,7 +453,7 @@ def test_the_collections_are_written_for_a_script(tmp_path, monkeypatch):
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
     db = tmp_path / "index.db"
     store = Store(db, "green")
-    store.bind("openai/green", "token-160-800-40")
+    store.bind("openai/green", CHUNKER)
     store.close()
     out = tmp_path / "collections.json"
 
@@ -536,7 +537,7 @@ def test_the_documents_go_into_two_collections_at_once(tmp_path, monkeypatch, ca
     document = tmp_path / "a.md"
     document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
     green = Store(db, "green")
-    green.bind("C_EMBED-model", "token-160-800-40")
+    green.bind("C_EMBED-model", CHUNKER)
     green.close()
 
     code = cli.main(
@@ -577,7 +578,7 @@ def _mirrored(tmp_path, monkeypatch, db, name="blue", other="green"):
     monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
     for collection, model in ((name, "B_EMBED-model"), (other, "C_EMBED-model")):
         store = Store(db, collection)
-        store.bind(model, "token-160-800-40")
+        store.bind(model, CHUNKER)
         store.close()
     assert cli.main(["mirror", other, "--db", str(db), "--collection", name]) == 0
 
@@ -587,7 +588,7 @@ def test_two_collections_are_mirrors_of_each_other(tmp_path, monkeypatch, capsys
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
     db = tmp_path / "index.db"
     store = Store(db, "blue")
-    store.bind("B_EMBED-model", "token-160-800-40")
+    store.bind("B_EMBED-model", CHUNKER)
     store.close()
 
     code = cli.main(["mirror", "green", "--db", str(db), "--collection", "blue"])
@@ -734,7 +735,7 @@ def test_a_collection_is_not_its_own_mirror(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
     db = tmp_path / "index.db"
     store = Store(db, "blue")
-    store.bind("B_EMBED-model", "token-160-800-40")
+    store.bind("B_EMBED-model", CHUNKER)
     store.close()
 
     code = cli.main(["mirror", "blue", "--db", str(db), "--collection", "blue"])
@@ -806,7 +807,7 @@ def test_a_collection_of_another_model_is_said_so(tmp_path, monkeypatch, capsys)
     monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
     db = tmp_path / "index.db"
     green = Store(db, "green")
-    green.bind("openai/green", "token-160-800-40")
+    green.bind("openai/green", CHUNKER)
     green.close()
     document = tmp_path / "a.md"
     document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
@@ -1230,7 +1231,7 @@ def test_the_documents_of_a_dual_write_are_read_once(tmp_path, monkeypatch):
     docs.mkdir()
     (docs / "a.md").write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
     green = Store(db, "green")
-    green.bind("C_EMBED-model", "token-160-800-40")
+    green.bind("C_EMBED-model", CHUNKER)
     green.close()
     reads: list[str] = []
     real = index.read_file
@@ -1447,7 +1448,7 @@ def test_the_documents_of_one_collection_go_into_the_other(tmp_path, monkeypatch
     docs.mkdir()
     (docs / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
     green = Store(db, "green")
-    green.bind("C_EMBED-model", "token-160-800-40")
+    green.bind("C_EMBED-model", CHUNKER)
     green.close()
 
     code = cli.main(["ingest", str(docs), "--db", str(db), "--collection", "blue", "--embedding", "B_EMBED"])
@@ -1476,7 +1477,7 @@ def test_a_document_that_is_there_already_is_not_read_again(tmp_path, monkeypatc
     docs.mkdir()
     (docs / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
     green = Store(db, "green")
-    green.bind("C_EMBED-model", "token-160-800-40")
+    green.bind("C_EMBED-model", CHUNKER)
     green.close()
     cli.main(["ingest", str(docs), "--db", str(db), "--collection", "blue", "--embedding", "B_EMBED"])
     cli.main(["sync", "--from", "blue", "--db", str(db), "--collection", "green"])
@@ -1535,7 +1536,7 @@ def test_the_file_that_is_gone_is_not_synced(tmp_path, monkeypatch, capsys):
     docs.mkdir()
     (docs / "a.md").write_text("# A\n\nthe words of the document\n", encoding="utf-8")
     green = Store(db, "green")
-    green.bind("C_EMBED-model", "token-160-800-40")
+    green.bind("C_EMBED-model", CHUNKER)
     green.close()
     cli.main(["ingest", str(docs), "--db", str(db), "--collection", "blue", "--embedding", "B_EMBED"])
     (docs / "a.md").unlink()

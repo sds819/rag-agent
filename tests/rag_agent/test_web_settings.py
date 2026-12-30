@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from rag_agent import compat, config, web
+from rag_agent.chunk import CHUNKER
 from rag_agent.store import Store
 
 REGISTRY = {
@@ -98,7 +99,7 @@ def _written() -> dict:
 def _collection(db: str, name: str, model: str) -> None:
     """A collection of the index, made by a model."""
     store = Store(db, name)
-    store.bind(model, "token-160-800-40")
+    store.bind(model, CHUNKER)
     store.commit()
     store.close()
 

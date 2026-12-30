@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from rag_agent import memory, web
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import CHUNKER, Chunk
 from rag_agent.store import Run, Store
 
 
@@ -40,7 +40,7 @@ def _get(address: str, path: str = "/") -> str:
 def _index(db: str) -> None:
     """An index with one piece in it."""
     store = Store(db, "default")
-    store.bind("openai/green", "token-160-800-40")
+    store.bind("openai/green", CHUNKER)
     document = store.put_document("docs/a.md", "hash-a")
     store.add(
         document,

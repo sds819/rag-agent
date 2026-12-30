@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from rag_agent import memory, web
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import CHUNKER, Chunk
 from rag_agent.protocols import Usage
 from rag_agent.store import Store
 
@@ -108,7 +108,7 @@ def test_the_words_of_the_user_are_escaped():
 def _index(path: str, model: str) -> None:
     """An index with one piece in it, made by a model."""
     store = Store(path, "default")
-    store.bind(model, "token-160-800-40")
+    store.bind(model, CHUNKER)
     document = store.put_document("a.md", "hash-a")
     store.add(
         document,

@@ -2,7 +2,7 @@
 
 import pytest
 
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import CHUNKER, Chunk
 from rag_agent.store import Store
 
 
@@ -76,11 +76,11 @@ def test_the_collections_of_the_file_are_listed_with_their_models(tmp_path):
     """A collection is bound to the model that made its vectors."""
     path = tmp_path / "index.db"
     green = Store(path, "green")
-    green.bind("openai/green", "token-160-800-40")
+    green.bind("openai/green", CHUNKER)
     green.put_document("a.md", "hash")
     green.close()
     blue = Store(path, "blue")
-    blue.bind("openai/blue", "token-160-800-40")
+    blue.bind("openai/blue", CHUNKER)
     blue.close()
 
     store = Store(path)
@@ -97,12 +97,12 @@ def test_two_collections_keep_their_vectors_apart(tmp_path):
     """The vectors of two models are not comparable, and they never meet."""
     path = tmp_path / "index.db"
     green = Store(path, "green")
-    green.bind("openai/green", "token-160-800-40")
+    green.bind("openai/green", CHUNKER)
     green.put_document("a.md", "hash")
     green.close()
 
     blue = Store(path, "blue")
-    blue.bind("openai/blue", "token-160-800-40")
+    blue.bind("openai/blue", CHUNKER)
     blue.put_document("b.md", "hash")
     blue.close()
 

@@ -9,14 +9,14 @@ from __future__ import annotations
 import numpy as np
 
 from rag_agent import collection
-from rag_agent.chunk import Chunk
+from rag_agent.chunk import CHUNKER, Chunk
 from rag_agent.store import Store
 
 
 def _collection(tmp_path, name: str, model: str) -> str:
     """A collection in an index, made by a model, with one piece in it."""
     store = Store(tmp_path / "index.db", name)
-    store.bind(model, "token-160-800-40")
+    store.bind(model, CHUNKER)
     document = store.put_document("a.md", "hash-a")
     store.add(
         document,
