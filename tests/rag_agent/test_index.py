@@ -309,7 +309,7 @@ def test_the_model_is_asked_for_a_few_groups_at_a_time(tmp_path):
     embedder = Together()
     indexer = Indexer(store, embedder)
 
-    indexer.add_batch([("a.md", "# A\n\n" + "\n\n".join(f"{at} " + "x" * 500 for at in range(200)))])
+    indexer.add_batch([("a.md", "# A\n\n" + "\n\n".join(f"{at} " + "x" * 500 for at in range(600)))])
 
     assert embedder.most == 4
     """Four calls were in the air at the same time."""

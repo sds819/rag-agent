@@ -28,7 +28,7 @@
 # either of them is right. When the file does not say it, every
 # `gold_sections` entry is a group of one place.
 
-chunker: token-160-800-40-sentence-fit-tree-cohesion-o200k_base
+chunker: token-level-1600/320-800/160-400/100-200/80-100/60-quarter-sentence-fit-tree-cohesion-o200k_base
 
 items:
   # ── factual：一个问题，一份资料 ─────────────────────────────

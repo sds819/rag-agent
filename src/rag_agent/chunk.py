@@ -11,6 +11,10 @@ found. The parent is big — eight hundred tokens — and it is the parent that
 goes into the answer: a small piece finds the right place, a big piece gives
 the context around it.
 
+The size follows the level of the heading: the deeper the heading, the
+smaller the pieces. A chapter is read in bigger pieces than a paragraph
+inside it, and a paragraph inside that is smaller again.
+
 The headings of a document are a tree, and the cut walks the tree. A section
 under a heading is cut as a section: it is not mixed with the words of the
 section above it, nor with the words of the sections under it, and a piece
@@ -46,24 +50,49 @@ from rag_agent import tokenize
 from rag_agent.compat import ENCODING
 
 CHILD = 160
-"""How many tokens a child is worth. The child is what the search finds."""
+"""How many tokens a child is worth. The child is what the search finds.
+
+The child of the second level. The level of a heading says how deep it is,
+and the deeper a heading is, the smaller its pieces are."""
 
 PARENT = 800
-"""How many tokens a parent is worth. The parent is what the answer reads."""
+"""How many tokens a parent is worth. The parent is what the answer reads.
+
+The parent of the second level."""
 
 OVERLAP = 40
-"""How many tokens two children that follow each other have in common."""
+"""How many tokens two children that follow each other have in common.
 
-CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence-fit-tree-cohesion-{ENCODING}"
+The most a child may share with its neighbour. A smaller child shares less:
+the overlap is a quarter of the child, and never more than this."""
+
+LEVELS: dict[int, tuple[int, int]] = {
+    1: (1600, 320),
+    2: (PARENT, CHILD),
+    3: (400, 100),
+    4: (200, 80),
+    5: (100, 60),
+}
+"""The sizes of the pieces of a section: the parent and the child, by the level.
+
+The deeper the heading, the smaller the pieces: a chapter is read in bigger
+pieces than a paragraph inside it. The last level is the size of every level
+below it, so a heading of the fifth level is as small as one of the sixth.
+"""
+
+CHUNKER = f"token-level-{'-'.join(f'{parent}/{child}' for parent, child in LEVELS.values())}"
+CHUNKER += f"-quarter-sentence-fit-tree-cohesion-{ENCODING}"
 """The fingerprint of the cut. A collection is bound to it: it changes when the cut does.
 
 The name of the encoding is in it, because the tokens of the cut are the
 tokens of the tokenizer of the industry: a cut that counts with another
-tokenizer cuts the same words differently. The word "fit" says that the
-pieces are as full as the budget allows, and the word "tree" says that the
-cut walks the tree of the headings, and the word "cohesion" says that the
-boundary of a piece falls where the words of the two sides share the
-least."""
+tokenizer cuts the same words differently. The sizes of every level are in
+it, because the level of a heading says how big its pieces are. The word
+"quarter" says that the overlap is a quarter of the child, the word "fit"
+says that the pieces are as full as the budget allows, the word "tree" says
+that the cut walks the tree of the headings, and the word "cohesion" says
+that the boundary of a piece falls where the words of the two sides share
+the least."""
 
 SENTENCE = "。！？…!?"
 """The end of a sentence, in the Chinese and in the Latin."""
@@ -243,7 +272,9 @@ def _titles(lines: list[str]) -> list[tuple[int, int, int, str]]:
 
     A file of plain text has no hashes in front of its titles, so the titles
     are looked for in the marks of the Chinese book. A file that has titles
-    of Markdown keeps them and is not read twice.
+    of Markdown keeps them and is not read twice. The titles of a plain text
+    are the second level: a plain text has no depth, and its sections are the
+    size that is used most.
     """
     marks: list[tuple[int, int, int, str]] = []
     inside = _fenced(lines)
@@ -252,7 +283,7 @@ def _titles(lines: list[str]) -> list[tuple[int, int, int, str]]:
             continue
         found = TITLE.match(line.strip())
         if found:
-            marks.append((at, at, 1, found.group(1).strip()))
+            marks.append((at, at, 2, found.group(1).strip()))
     return marks
 
 
@@ -417,6 +448,19 @@ def outline(text: str) -> list[Section]:
     return out
 
 
+def sizes_of(level: int) -> tuple[int, int, int]:
+    """The sizes of the pieces of a section: the parent, the child, the overlap.
+
+    The level of the heading says how deep the section is, and the deeper it
+    is, the smaller its pieces are. A section without a heading is the second
+    level: a document without a shape is read in the size that is used most.
+    """
+    if level <= 0:
+        level = 2
+    parent, child = LEVELS[min(level, max(LEVELS))]
+    return parent, child, min(OVERLAP, child // 4)
+
+
 def _weight(counter: Callable[[str], int], text: str) -> int:
     """How many tokens the text is worth."""
     return int(counter(text))
@@ -460,7 +504,7 @@ def sentences(text: str) -> list[str]:
     return [piece for piece in out if piece.strip()]
 
 
-def _units_of_block(block: Block, counter: Callable[[str], int]) -> list[str]:
+def _units_of_block(block: Block, counter: Callable[[str], int], child: int) -> list[str]:
     """The units of a block: the sentences of a paragraph, the items of a list.
 
     A code block and a table have one unit each: they are never cut.
@@ -472,7 +516,7 @@ def _units_of_block(block: Block, counter: Callable[[str], int]) -> list[str]:
         lines = block.text.split("\n")
         for at, line in enumerate(lines):
             tail = "\n" if at + 1 < len(lines) else ""
-            if _weight(counter, line) > CHILD:
+            if _weight(counter, line) > child:
                 parts = sentences(line)
                 if parts and tail:
                     parts[-1] += tail
@@ -483,7 +527,7 @@ def _units_of_block(block: Block, counter: Callable[[str], int]) -> list[str]:
     return sentences(block.text)
 
 
-def _units_of(blocks: list[Block], path: str, counter: Callable[[str], int]) -> list[Unit]:
+def _units_of(blocks: list[Block], path: str, counter: Callable[[str], int], child: int) -> list[Unit]:
     """The places where a boundary may fall: the sentences of the blocks.
 
     The white space between two blocks goes with the unit before it, so that
@@ -493,7 +537,7 @@ def _units_of(blocks: list[Block], path: str, counter: Callable[[str], int]) -> 
     for at, block in enumerate(blocks):
         if units and at:
             units[-1].text += "\n\n"
-        units += [Unit(one, path) for one in _units_of_block(block, counter)]
+        units += [Unit(one, path) for one in _units_of_block(block, counter, child)]
     return units
 
 
@@ -555,7 +599,7 @@ def _cohesion(left: str, right: str) -> float:
     return len(one & two) / len(one | two)
 
 
-def _weakest_joint(units: list[Unit], counter: Callable[[str], int], following: Unit) -> int:
+def _weakest_joint(units: list[Unit], counter: Callable[[str], int], following: Unit, child: int) -> int:
     """The place inside a piece where the words share the least.
 
     It is the place where the subject changes: the boundary of a piece falls
@@ -569,7 +613,7 @@ def _weakest_joint(units: list[Unit], counter: Callable[[str], int], following: 
     size = 0
     for at, unit in enumerate(units[:-1]):
         size += _weight(counter, unit.text)
-        if size <= CHILD // 2:
+        if size <= child // 2:
             continue
         here = _cohesion(unit.text, units[at + 1].text)
         if here < score:
@@ -583,7 +627,9 @@ def _child_of(units: list[Unit]) -> Unit:
     return Unit(text="".join(unit.text for unit in units).strip(), path=units[0].path)
 
 
-def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
+def children_of(
+    units: list[Unit], counter: Callable[[str], int], child: int = CHILD, overlap: int = OVERLAP
+) -> list[Unit]:
     """The text of a parent cut into the children that are found.
 
     The children are as even as the parent allows: their number is the size
@@ -597,13 +643,13 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
     total = sum(_weight(counter, unit.text) for unit in units)
     if not total:
         return []
-    count = max(1, -(-(total - OVERLAP) // (CHILD - OVERLAP)))
+    count = max(1, -(-(total - overlap) // (child - overlap)))
     """How many pieces the text takes: as many as are needed to cover it, and
     no more. A text that fits in a piece is one piece and is not cut, and a
     text that is twice as long is not cut into four pieces of half the size:
     the pieces are as full as the budget allows."""
-    share = total / count + OVERLAP
-    limit = min(CHILD, share)
+    share = total / count + overlap
+    limit = min(child, share)
     children: list[Unit] = []
     current: list[Unit] = []
     size = 0
@@ -611,14 +657,14 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
     while at < len(units):
         unit = units[at]
         weight = _weight(counter, unit.text)
-        if weight > CHILD:
+        if weight > child:
             """A sentence that is longer than a child is broken at its words."""
-            broken = [Unit(part, unit.path) for part in _broken(unit.text, counter, CHILD)]
+            broken = [Unit(part, unit.path) for part in _broken(unit.text, counter, child)]
             units[at : at + 1] = broken
             continue
         if current and size + weight > limit:
             """The child is full: it is closed."""
-            joint = _weakest_joint(current, counter, unit)
+            joint = _weakest_joint(current, counter, unit, child)
             if joint >= 0:
                 """The boundary may fall where the words share the least."""
                 moved = current[joint + 1 :]
@@ -629,7 +675,7 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
                 size = 0
                 continue
             children.append(_child_of(current))
-            tail = _tail_units(current, counter, OVERLAP)
+            tail = _tail_units(current, counter, overlap)
             room = limit - sum(_weight(counter, one.text) for one in tail)
             if tail and room >= weight:
                 """The tail fits beside the unit: the border is in two children."""
@@ -647,7 +693,7 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
     return [child for child in children if child.text.strip()]
 
 
-def _groups_of(node: Node, counter: Callable[[str], int]) -> list[list[Block]]:
+def _groups_of(node: Node, counter: Callable[[str], int], parent: int = PARENT) -> list[list[Block]]:
     """The blocks of a section gathered into the parents: at most PARENT tokens each.
 
     A section is gathered on its own: the words of the section above it do not
@@ -662,7 +708,7 @@ def _groups_of(node: Node, counter: Callable[[str], int]) -> list[list[Block]]:
     total = sum(_weight(counter, block.text) for block in blocks)
     if not total:
         return []
-    count = max(1, -(-total // PARENT))
+    count = max(1, -(-total // parent))
     share = total / count
     groups: list[list[Block]] = []
     current: list[Block] = []
@@ -682,7 +728,7 @@ def _groups_of(node: Node, counter: Callable[[str], int]) -> list[list[Block]]:
         last = groups[-1]
         tail = sum(_weight(counter, block.text) for block in last)
         before = sum(_weight(counter, block.text) for block in groups[-2])
-        if tail < share / 2 and before + tail <= PARENT:
+        if tail < share / 2 and before + tail <= parent:
             groups[-2] = groups[-2] + last
             groups.pop()
     return groups
@@ -702,7 +748,8 @@ def chunk_document(text: str, source: str, counter: Callable[[str], int] | None 
     parents = 0
     for node in _walk(tree(text)):
         path = node.section.path
-        for group in _groups_of(node, counter):
+        parent_limit, child_limit, overlap = sizes_of(node.section.level)
+        for group in _groups_of(node, counter, parent_limit):
             body = "\n\n".join(block.text for block in group)
             parent = Chunk(
                 source=source,
@@ -715,7 +762,7 @@ def chunk_document(text: str, source: str, counter: Callable[[str], int] | None 
                 header=header_of(source, path),
             )
             children = []
-            for child in children_of(_units_of(group, path, counter), counter):
+            for child in children_of(_units_of(group, path, counter, child_limit), counter, child_limit, overlap):
                 piece = Chunk(
                     source=source,
                     ordinal=ordinal,

@@ -1,6 +1,6 @@
 """The cut of a document into pieces: the shape of the document is kept."""
 
-from rag_agent.chunk import CHILD, OVERLAP, PARENT, chunk_document, outline, sentences
+from rag_agent.chunk import CHILD, OVERLAP, PARENT, chunk_document, outline, sentences, sizes_of
 from rag_agent.tokenize import counted
 
 
@@ -77,7 +77,7 @@ def test_a_code_block_is_never_cut():
 def test_a_code_block_bigger_than_a_piece_is_broken_at_its_words():
     """A code block that does not fit in a piece is broken, and no line of it is lost."""
     code = "\n".join(f"print({at})" for at in range(60))
-    text = f"# Title\n\n```python\n{code}\n```\n"
+    text = f"## Title\n\n```python\n{code}\n```\n"
 
     pieces = _children(text)
 
@@ -288,7 +288,7 @@ def test_the_boundary_falls_where_the_words_share_the_least():
     """A piece holds one thing: the boundary falls where the subject changes."""
     first = "".join(f"第{at}句说的是苹果，红色的苹果在秋天成熟。" for at in range(8))
     second = "".join(f"第{at}句说的是汽车，红色的汽车停在门口。" for at in range(8))
-    text = f"# 水果和车\n\n{first}\n\n{second}\n"
+    text = f"## 水果和车\n\n{first}\n\n{second}\n"
 
     pieces = _children(text)
 
@@ -317,3 +317,60 @@ def test_a_sentence_that_is_longer_than_a_child_is_broken_at_its_words():
     assert all(piece.token_count <= CHILD for piece in pieces)
     assert pieces[0].text.startswith("这是一个")
     assert pieces[-1].text.endswith("。")
+
+
+def test_the_size_of_a_piece_follows_the_level_of_its_heading():
+    """The deeper the heading, the smaller the pieces."""
+    words = "第一句话，第二句话。" * 30
+    text = f"# 一\n\n{words}\n\n## 二\n\n{words}\n\n### 三\n\n{words}\n"
+
+    pieces = chunk_document(text, "doc.md")
+    children = {piece.parent.title: [child.token_count for child in piece.children] for piece in pieces}
+
+    assert max(children["一"]) <= 320
+    assert max(children["一 > 二"]) <= 160
+    assert max(children["一 > 二 > 三"]) <= 100
+
+
+def test_the_parent_of_a_section_follows_the_level_of_its_heading():
+    """The context of a piece is as big as the level of the section says."""
+    words = "第一句话，第二句话。" * 30
+    text = f"# 一\n\n{words}\n\n## 二\n\n{words}\n"
+
+    pieces = chunk_document(text, "doc.md")
+    parents = {piece.parent.title: piece.parent.token_count for piece in pieces}
+
+    assert parents["一"] <= sizes_of(1)[0]
+    assert parents["一 > 二"] <= sizes_of(2)[0]
+
+
+def test_a_deeper_heading_has_smaller_pieces():
+    """The same words under a deeper heading are cut into more and smaller pieces."""
+    words = "第一句话，第二句话。" * 30
+
+    shallow = _children(f"# 一\n\n{words}\n")
+    deep = _children(f"# 一\n\n## 二\n\n{words}\n")
+
+    assert len(deep) > len(shallow)
+    assert max(child.token_count for child in shallow) <= 320
+    assert max(child.token_count for child in deep) <= 160
+
+
+def test_a_document_without_a_heading_is_the_second_level():
+    """A document without a shape is read in the size that is used most."""
+    words = "第一句话，第二句话。" * 30
+
+    pieces = chunk_document(words, "doc.md")
+
+    assert all(child.token_count <= CHILD for piece in pieces for child in piece.children)
+    assert all(piece.parent.token_count <= PARENT for piece in pieces)
+
+
+def test_the_titles_of_a_plain_text_are_the_second_level():
+    """A plain text has no depth: its sections are the size that is used most."""
+    words = "第一句话，第二句话。" * 30
+    text = f"《第一》\n\n{words}\n\n《第二》\n\n{words}\n"
+
+    pieces = chunk_document(text, "doc.txt")
+
+    assert all(child.token_count <= CHILD for piece in pieces for child in piece.children)

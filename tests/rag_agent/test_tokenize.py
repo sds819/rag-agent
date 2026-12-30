@@ -56,5 +56,15 @@ def test_the_agent_counts_with_the_tokenizer():
 
 def test_the_fingerprint_of_the_cut_names_the_encoding():
     """A cut that counts with another tokenizer cuts the same words differently."""
-    assert chunk.CHUNKER.startswith(f"token-{chunk.CHILD}-{chunk.PARENT}-{chunk.OVERLAP}-")
-    assert chunk.CHUNKER.endswith(f"-sentence-fit-tree-cohesion-{ENCODING}")
+    assert chunk.CHUNKER.startswith("token-level-")
+    assert chunk.CHUNKER.endswith(f"-quarter-sentence-fit-tree-cohesion-{ENCODING}")
+
+
+def test_the_fingerprint_of_the_cut_names_the_sizes_of_every_level():
+    """The level of a heading says how big its pieces are, and the name says so."""
+    for _level, (parent, child) in chunk.LEVELS.items():
+        assert f"{parent}/{child}" in chunk.CHUNKER
+    assert chunk.sizes_of(2) == (chunk.PARENT, chunk.CHILD, chunk.OVERLAP)
+    """The second level is the size that is used most."""
+    assert chunk.sizes_of(0) == chunk.sizes_of(2)
+    """A document without a heading is the second level."""
