@@ -25,8 +25,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+from rag_agent import tokenize
 from rag_agent.protocols import Usage
-from rag_agent.tokenize import estimate
 
 KEEP = 4
 """How many turns are kept as they are.
@@ -190,7 +190,7 @@ class Memory:
 
     def tokens(self) -> int:
         """How many tokens the talk takes of the window of the model."""
-        return estimate(self.talk())
+        return tokenize.ESTIMATOR(self.talk())
 
     def due(self) -> bool:
         """Whether it is time for a checkpoint: a compression of the older turns.
@@ -343,7 +343,7 @@ def _short(entries: list[Entry]) -> list[Entry]:
     for entry in entries:
         if len(out) >= ENTRIES:
             break
-        cost = estimate(entry.as_text())
+        cost = tokenize.ESTIMATOR(entry.as_text())
         if used + cost > LIMIT:
             break
         used += cost

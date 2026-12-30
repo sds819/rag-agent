@@ -13,7 +13,9 @@ layer:
 - a **price when the layer has none**: the layer says `priced=False`, and the
   agent says "unknown" instead of a zero;
 - **one call surface**: `embed`, `rerank` and `complete` all answer with the
-  same `Usage`.
+  same `Usage`;
+- **the count of the tokens**: the words of the tokenizer live in the layer, so
+  the count is asked at this door and not taken on the side.
 
 The layer is read, never written: this module never touches the settings file
 of the layer, and never changes the code of the layer.
@@ -22,12 +24,14 @@ of the layer, and never changes the code of the layer.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 from models_access.backends import LiteLLMBackend, has_price
@@ -36,6 +40,7 @@ from models_access.config import settings_path as layer_settings_path
 from models_access.dashscope import VENDOR, embed_face, rerank_face
 from models_access.env import load_env
 from models_access.gateway import ModelGateway
+from models_access.litellm import litellm_module
 from models_access.prices import mode_of
 from models_access.provider import family_of, provider_of
 from models_access.settings import effective_for
@@ -59,6 +64,38 @@ DEFAULT_BATCH = 32
 
 DEFAULT_TIMEOUT = 60.0
 """How long a call of a model may take before the agent gives up on it."""
+
+ENCODING = "o200k_base"
+"""The encoding the agent counts the tokens with.
+
+It is the encoding the models of OpenAI use, and the one the libraries of the
+trade count with. It is a standard and not a model: the same book is cut the
+same way in every room, whatever model reads it.
+"""
+
+
+@lru_cache(maxsize=1)
+def counter() -> Callable[[str], int]:
+    """The one who counts the tokens: the tokenizer of the industry.
+
+    The words of the tokenizer live in the layer — litellm ships the file of
+    the encoding — so the count needs no key and no network, and is the same
+    in every room.
+    """
+    litellm_module()
+    """The layer's way in: it silences litellm and keeps the price table local."""
+
+    tokenizer = cast(Any, importlib.import_module("litellm.rust_bridge.tokenizer"))
+    """The bridge of litellm where the encodings live. It is asked by name:
+    the agent does not import litellm on its own, the layer does."""
+
+    encoding = tokenizer.get_encoding(ENCODING)
+
+    def count(text: str) -> int:
+        """How many tokens the text is worth."""
+        return len(encoding.encode(text)) if text else 0
+
+    return count
 
 
 class MissingModelError(RuntimeError):

@@ -26,8 +26,8 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from rag_agent import tokenize
 from rag_agent.retrieve import Passage
-from rag_agent.tokenize import estimate, search_text
 
 HOPS = 3
 """How many times the loop may take a tool."""
@@ -148,7 +148,7 @@ def _content(text: str) -> set[str]:
     "is" are in every sentence of the world, and a piece that holds "the"
     says nothing about a question that holds "the".
     """
-    terms = set(search_text(text).split())
+    terms = set(tokenize.search_text(text).split())
     return {term for term in terms if term not in STOP_CJK and term not in STOP_LATIN}
 
 
@@ -309,7 +309,7 @@ def run(toolbox: Any, question: str, limits: Limits | None = None) -> Result:
                     continue
                 seen.add(name)
                 pieces.append(piece)
-            spent += sum(estimate(piece.text) for piece in found)
+            spent += sum(tokenize.ESTIMATOR(piece.text) for piece in found)
             steps[-1] = replace(steps[-1], enough=enough(ask, found))
             if steps[-1].enough:
                 break

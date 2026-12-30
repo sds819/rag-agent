@@ -1,9 +1,10 @@
 """How a text is measured, and how the full-text index reads it.
 
-Two words live here and they are the same words in the whole project:
-`estimate` says how big a text is, and `terms` says how the index reads it.
-The document and the question are cut by the **same** function, or the words of
-a question would not be the words of the documents.
+Three words live here and they are the same words in the whole project:
+`counted` says how big a text is, `estimate` says how big it looks without
+asking anybody, and `terms` says how the index reads it. The document and the
+question are cut by the **same** function, or the words of a question would
+not be the words of the documents.
 
 The index of SQLite knows how to cut a Latin word, but not a Chinese one:
 `unicode61` leaves a Chinese sentence whole, and a question about two
@@ -24,11 +25,12 @@ CJK = re.compile("[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]+")
 
 
 def estimate(text: str) -> int:
-    """How many tokens the text is worth.
+    """How many tokens the text is worth, by the guess of the agent.
 
-    The agent has no tokenizer of the model, and does not want one: this is an
-    estimate, and it is an estimate on purpose. A letter of Latin is worth a
-    quarter of a token, and a character of Chinese is worth one.
+    A letter of Latin is worth a quarter of a token, and a character of
+    Chinese is worth one. The guess is kept for the tests and for the words
+    that are counted before the layer is asked; the agent counts with
+    `counted`.
     """
     if not text.strip():
         return 0
@@ -37,10 +39,22 @@ def estimate(text: str) -> int:
     return max(1, round(latin / 4) + cjk)
 
 
-ESTIMATOR: Callable[[str], int] = estimate
-"""The one who counts the tokens. It may be replaced: the estimate is a guess,
-and a user with a real tokenizer may put it here. The cut of a document
-changes with it, so the fingerprint of the cut changes too."""
+def counted(text: str) -> int:
+    """How many tokens the text is worth, by the tokenizer of the industry.
+
+    The words of the tokenizer live in the layer, so the count is asked at the
+    door. The encoding is a standard and not a model: the same book is counted
+    the same way in every room, whatever model reads it.
+    """
+    from rag_agent.compat import counter  # the door: the layer holds the words
+
+    return counter()(text)
+
+
+ESTIMATOR: Callable[[str], int] = counted
+"""The one who counts the tokens. It may be replaced: a user with another
+tokenizer may put it here. The cut of a document changes with it, so the
+fingerprint of the cut changes too."""
 
 
 def terms(text: str) -> list[str]:

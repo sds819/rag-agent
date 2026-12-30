@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from rag_agent import tokenize
+from rag_agent.compat import ENCODING
 
 CHILD = 160
 """How many tokens a child is worth. The child is what the search finds."""
@@ -41,8 +42,12 @@ PARENT = 800
 OVERLAP = 40
 """How many tokens two children that follow each other have in common."""
 
-CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence"
-"""The fingerprint of the cut. A collection is bound to it: it changes when the cut does."""
+CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence-{ENCODING}"
+"""The fingerprint of the cut. A collection is bound to it: it changes when the cut does.
+
+The name of the encoding is in it, because the tokens of the cut are the
+tokens of the tokenizer of the industry: a cut that counts with another
+tokenizer cuts the same words differently."""
 
 SENTENCE = "。！？…!?"
 """The end of a sentence, in the Chinese and in the Latin."""

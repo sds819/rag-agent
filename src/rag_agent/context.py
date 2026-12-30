@@ -23,9 +23,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from rag_agent import words
+from rag_agent import tokenize, words
 from rag_agent.retrieve import Passage
-from rag_agent.tokenize import estimate, search_text
 
 DEFAULT_WINDOW = 12000
 """The window of the model, in tokens."""
@@ -186,7 +185,7 @@ def build(
     floor: float = 0.0,
     wanted: set[str] | None = None,
     dedupe: float = DEDUPE,
-    estimator: Callable[[str], int] = estimate,
+    estimator: Callable[[str], int] | None = None,
 ) -> Context:
     """The pieces that fit in the budget, and the manifest of the choosing.
 
@@ -200,6 +199,7 @@ def build(
     not fit, the piece itself is the fallback.
     """
     budget = budget or Budget()
+    estimator = estimator or tokenize.ESTIMATOR
     room = budget.room
     chosen: list[Piece] = []
     rejected: list[dict[str, Any]] = []
@@ -215,7 +215,7 @@ def build(
         if passage.score < floor:
             rejected.append({"id": passage.identifier, "reason": "low_score"})
             continue
-        words = set(search_text(passage.text).split())
+        words = set(tokenize.search_text(passage.text).split())
         if any(_alike(words, other) > dedupe for other in seen):
             rejected.append({"id": passage.identifier, "reason": "duplicate"})
             continue

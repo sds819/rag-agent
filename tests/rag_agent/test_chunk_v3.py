@@ -49,7 +49,7 @@ def test_a_chinese_question_finds_a_chinese_piece(tmp_path):
 
 def test_a_code_block_is_not_cut_in_the_index(tmp_path):
     """The pieces of the index keep the code whole."""
-    code = "\n".join(f"print({at})" for at in range(60))
+    code = "\n".join(f"print({at})" for at in range(10))
     store = Store(tmp_path / "index.db")
 
     Indexer(store, FakeEmbedder()).add_text("doc.md", f"# Title\n\n```python\n{code}\n```\n")
@@ -61,7 +61,7 @@ def test_a_code_block_is_not_cut_in_the_index(tmp_path):
 
 def test_a_table_is_not_cut_in_the_index(tmp_path):
     """The pieces of the index keep the table whole."""
-    table = "\n".join(f"| a | b | {at} |" for at in range(60))
+    table = "\n".join(f"| a | b | {at} |" for at in range(10))
     store = Store(tmp_path / "index.db")
 
     Indexer(store, FakeEmbedder()).add_text("doc.md", f"# Title\n\n{table}\n")

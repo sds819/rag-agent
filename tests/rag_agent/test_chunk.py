@@ -1,7 +1,7 @@
 """The cut of a document into pieces: the shape of the document is kept."""
 
 from rag_agent.chunk import CHILD, OVERLAP, chunk_document, outline, sentences
-from rag_agent.tokenize import estimate
+from rag_agent.tokenize import counted
 
 
 def _children(text: str, source: str = "doc.md"):
@@ -50,17 +50,22 @@ def test_an_empty_document_has_no_piece():
 def test_a_piece_is_worth_a_hundred_and_sixty_tokens():
     """The pieces are cut by tokens, not by characters: the Chinese is not eight hundred wide."""
     text = "。".join("这是一个很长的句子" * 12 for _ in range(20))
+    sentence = "这是一个很长的句子" * 12 + "。"
 
     pieces = _children(text)
 
     assert pieces
     assert all(child.token_count <= CHILD for child in pieces)
-    assert estimate(pieces[0].text) > CHILD - 60
+    """A piece is never worth more than the budget says."""
+    assert all(counted(child.text) == child.token_count for child in pieces)
+    """The piece says what it is worth, in the tokens of the industry."""
+    assert counted(pieces[0].text) + counted(sentence) > CHILD
+    """The piece is as full as it can be: one more sentence does not fit."""
 
 
 def test_a_code_block_is_never_cut():
     """Half a code block is not a code block."""
-    code = "\n".join(f"print({at})" for at in range(60))
+    code = "\n".join(f"print({at})" for at in range(10))
     text = f"# Title\n\n```python\n{code}\n```\n"
 
     pieces = _children(text)
@@ -69,8 +74,21 @@ def test_a_code_block_is_never_cut():
     assert code in pieces[0].text
 
 
+def test_a_code_block_bigger_than_a_piece_is_broken_at_its_words():
+    """A code block that does not fit in a piece is broken, and no line of it is lost."""
+    code = "\n".join(f"print({at})" for at in range(60))
+    text = f"# Title\n\n```python\n{code}\n```\n"
+
+    pieces = _children(text)
+
+    assert len(pieces) > 1
+    assert all(piece.token_count <= CHILD for piece in pieces)
+    said = " ".join(piece.text for piece in pieces)
+    assert all(line in said for line in code.split("\n"))
+
+
 def test_a_table_is_never_cut():
-    table = "\n".join(f"| a | b | {at} |" for at in range(60))
+    table = "\n".join(f"| a | b | {at} |" for at in range(10))
     text = f"# Title\n\n{table}\n"
 
     pieces = _children(text)

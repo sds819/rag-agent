@@ -14,9 +14,9 @@ from pathlib import Path
 
 import numpy as np
 
+from rag_agent import tokenize
 from rag_agent.chunk import CHUNKER, Chunk, digest, header_of
 from rag_agent.store import DEFAULT_COLLECTION, Store
-from rag_agent.tokenize import estimate, search_text
 
 
 def _pieces(old_path: Path) -> list[tuple[str, int, str, str, bytes, int]]:
@@ -64,8 +64,8 @@ def migrate(
                     ordinal=ordinal,
                     text=body,
                     title=title,
-                    token_count=estimate(body),
-                    search_text=search_text(body),
+                    token_count=tokenize.ESTIMATOR(body),
+                    search_text=tokenize.search_text(body),
                     header=header_of(source, title),
                 )
                 chunk.content_hash = digest(chunk.embed_text)
