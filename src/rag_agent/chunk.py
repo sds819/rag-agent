@@ -13,9 +13,10 @@ the context around it.
 
 The headings of a document are a tree, and the cut walks the tree. A section
 under a heading is cut as a section: it is not mixed with the words of the
-section above it, and a piece never crosses a heading. A section that fits in
-a piece is one piece and is not cut in two, and the words around it are the
-context of the piece.
+section above it, nor with the words of the sections under it, and a piece
+never crosses a heading. A section that fits in a piece is one piece and is
+not cut in two, and the words around it are the context of the piece: the
+parent of a piece is the section the piece is in.
 
 The pieces of a section are as even as the section allows: their number is
 the size of the section divided by the size of a piece, so that no piece is
@@ -144,32 +145,11 @@ class Node:
 
     section: Section
     children: list[Node] = field(default_factory=list)
-    text: str = ""
-    """The words of the section and of the sections under it, in the order of the document."""
-
-
-@dataclass
-class Part:
-    """A piece of a section that the cut may keep whole: a block, or a section."""
-
-    path: str
-    """The path of the section the part belongs to."""
-    block: Block | None = None
-    """The block it is, when the part is a block of the section."""
-    node: Node | None = None
-    """The section under it, when the part is a section and not a block."""
-
-    @property
-    def text(self) -> str:
-        """The words of the part."""
-        if self.block is not None:
-            return self.block.text
-        return self.node.text if self.node is not None else ""
 
 
 @dataclass
 class Unit:
-    """A place where a boundary may fall: a sentence, or a whole section."""
+    """A place where a boundary may fall: a sentence."""
 
     text: str
     path: str
@@ -384,7 +364,6 @@ def tree(text: str) -> list[Node]:
         body = _without_rules(lines, rules)
         if body.strip():
             roots.append(Node(section=Section(level=0, title="", path="", blocks=blocks_of(body))))
-    _texts_of(roots)
     return roots
 
 
@@ -409,13 +388,13 @@ def _stop_of(marks: list[tuple[int, int, int, str]], rules: list[int], index: in
     return stop
 
 
-def _texts_of(nodes: list[Node]) -> None:
-    """The words of every section and of the sections under it, from the bottom up."""
+def _walk(nodes: list[Node]) -> list[Node]:
+    """Every section of the document and the sections under it, in the order of the document."""
+    out: list[Node] = []
     for node in nodes:
-        _texts_of(node.children)
-        parts = [block.text for block in node.section.blocks]
-        parts += [child.text for child in node.children]
-        node.text = "\n\n".join(parts)
+        out.append(node)
+        out += _walk(node.children)
+    return out
 
 
 def outline(text: str) -> list[Section]:
@@ -504,32 +483,17 @@ def _units_of_block(block: Block, counter: Callable[[str], int]) -> list[str]:
     return sentences(block.text)
 
 
-def _parts_of(node: Node) -> list[Part]:
-    """The parts of a section: its own words, and the sections under it."""
-    parts = [Part(node.section.path, block=block) for block in node.section.blocks]
-    for child in node.children:
-        parts.append(Part(child.section.path, node=child))
-    return parts
+def _units_of(blocks: list[Block], path: str, counter: Callable[[str], int]) -> list[Unit]:
+    """The places where a boundary may fall: the sentences of the blocks.
 
-
-def _units_of(parts: list[Part], counter: Callable[[str], int]) -> list[Unit]:
-    """The places where a boundary may fall.
-
-    The white space between two parts goes with the unit before it, so that
-    the text of a child is a piece of the text of its parent. A section that
-    fits in a child is one unit and is not cut; a section that does not fit
-    is cut by its own parts.
+    The white space between two blocks goes with the unit before it, so that
+    the text of a child is a piece of the text of its parent.
     """
     units: list[Unit] = []
-    for at, part in enumerate(parts):
+    for at, block in enumerate(blocks):
         if units and at:
             units[-1].text += "\n\n"
-        if part.block is not None:
-            units += [Unit(one, part.path) for one in _units_of_block(part.block, counter)]
-        elif part.node is not None and _weight(counter, part.text) <= CHILD:
-            units.append(Unit(part.text, part.path))
-        elif part.node is not None:
-            units += _units_of(_parts_of(part.node), counter)
+        units += [Unit(one, path) for one in _units_of_block(block, counter)]
     return units
 
 
@@ -627,7 +591,8 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
     where the sentences end. Two children that follow each other have the
     words of the sentence on the border in common, so that a question about
     it finds the child on either side of the border. A child never crosses a
-    heading: the words of a section stay in the section they are in.
+    heading: the words of a section stay in the section they are in, and the
+    units of a parent are the units of one section.
     """
     total = sum(_weight(counter, unit.text) for unit in units)
     if not total:
@@ -651,23 +616,22 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
             broken = [Unit(part, unit.path) for part in _broken(unit.text, counter, CHILD)]
             units[at : at + 1] = broken
             continue
-        if current and (size + weight > limit or unit.path != current[-1].path):
-            """The child is full, or the section changed: it is closed."""
-            if unit.path == current[-1].path:
+        if current and size + weight > limit:
+            """The child is full: it is closed."""
+            joint = _weakest_joint(current, counter, unit)
+            if joint >= 0:
                 """The boundary may fall where the words share the least."""
-                joint = _weakest_joint(current, counter, unit)
-                if joint >= 0:
-                    moved = current[joint + 1 :]
-                    current = current[: joint + 1]
-                    units[at:at] = moved
-                    children.append(_child_of(current))
-                    current = []
-                    size = 0
-                    continue
+                moved = current[joint + 1 :]
+                current = current[: joint + 1]
+                units[at:at] = moved
+                children.append(_child_of(current))
+                current = []
+                size = 0
+                continue
             children.append(_child_of(current))
             tail = _tail_units(current, counter, OVERLAP)
             room = limit - sum(_weight(counter, one.text) for one in tail)
-            if tail and room >= weight and tail[-1].path == unit.path:
+            if tail and room >= weight:
                 """The tail fits beside the unit: the border is in two children."""
                 current = list(tail)
                 size = sum(_weight(counter, one.text) for one in current)
@@ -683,34 +647,44 @@ def children_of(units: list[Unit], counter: Callable[[str], int]) -> list[Unit]:
     return [child for child in children if child.text.strip()]
 
 
-def _groups_of(node: Node, counter: Callable[[str], int]) -> list[list[Part]]:
-    """The parts of a section gathered into the parents: at most PARENT tokens each.
+def _groups_of(node: Node, counter: Callable[[str], int]) -> list[list[Block]]:
+    """The blocks of a section gathered into the parents: at most PARENT tokens each.
 
-    A section that is bigger than a parent is cut by itself: it has parents
-    of its own, and the words of the section above it do not stand in for
-    them.
+    A section is gathered on its own: the words of the section above it do not
+    stand in for it, and the sections under it are gathered by themselves. The
+    parents are as even as the section allows: their number is the size of the
+    section divided by the size of a parent, so that the last parent is not a
+    scrap of a few words. A block that does not fit ends a parent early, and
+    the last parent is then merged into the one before it when there is room:
+    the end of a section is not a few words.
     """
-    groups: list[list[Part]] = []
-    current: list[Part] = []
+    blocks = node.section.blocks
+    total = sum(_weight(counter, block.text) for block in blocks)
+    if not total:
+        return []
+    count = max(1, -(-total // PARENT))
+    share = total / count
+    groups: list[list[Block]] = []
+    current: list[Block] = []
     size = 0
-    for part in _parts_of(node):
-        weight = _weight(counter, part.text)
-        if part.node is not None and weight > PARENT:
-            """A section bigger than a parent is cut by itself."""
-            if current:
-                groups.append(current)
-                current = []
-                size = 0
-            groups += _groups_of(part.node, counter)
-            continue
-        if current and size + weight > PARENT:
+    for block in blocks:
+        weight = _weight(counter, block.text)
+        if current and size + weight > share:
             groups.append(current)
             current = []
             size = 0
-        current.append(part)
+        current.append(block)
         size += weight
     if current:
         groups.append(current)
+    if len(groups) > 1:
+        """The last parent is a scrap: it goes into the one before it."""
+        last = groups[-1]
+        tail = sum(_weight(counter, block.text) for block in last)
+        before = sum(_weight(counter, block.text) for block in groups[-2])
+        if tail < share / 2 and before + tail <= PARENT:
+            groups[-2] = groups[-2] + last
+            groups.pop()
     return groups
 
 
@@ -719,16 +693,17 @@ def chunk_document(text: str, source: str, counter: Callable[[str], int] | None 
 
     Every piece is a parent and its children. The children are numbered from
     zero, and the parents are numbered backwards: a parent is not a piece of
-    its own, it is the context of the pieces that find it.
+    its own, it is the context of the pieces that find it. The parent of a
+    piece is the section the piece is in: the words of the section around it.
     """
     counter = counter or tokenize.ESTIMATOR
     pieces: list[Piece] = []
     ordinal = 0
     parents = 0
-    for node in tree(text):
+    for node in _walk(tree(text)):
+        path = node.section.path
         for group in _groups_of(node, counter):
-            path = group[0].path
-            body = "\n\n".join(part.text for part in group)
+            body = "\n\n".join(block.text for block in group)
             parent = Chunk(
                 source=source,
                 ordinal=-(parents + 1),
@@ -740,7 +715,7 @@ def chunk_document(text: str, source: str, counter: Callable[[str], int] | None 
                 header=header_of(source, path),
             )
             children = []
-            for child in children_of(_units_of(group, counter), counter):
+            for child in children_of(_units_of(group, path, counter), counter):
                 piece = Chunk(
                     source=source,
                     ordinal=ordinal,

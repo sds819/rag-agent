@@ -245,6 +245,17 @@ def test_the_context_of_a_piece_is_the_section_it_is_in():
             assert "paragraph" not in piece.parent.text
 
 
+def test_the_context_of_a_piece_is_not_the_section_under_it():
+    """The parent holds the words of its own section: the section under it is cut by itself."""
+    text = "# One\n\nthe words of one\n\n## Two\n\nthe words of two\n"
+
+    pieces = chunk_document(text, "doc.md")
+
+    one = [piece for piece in pieces if piece.parent.title == "One"]
+    assert one
+    assert all("the words of two" not in piece.parent.text for piece in one)
+
+
 def test_the_title_of_a_plain_text_is_a_heading():
     """A file of plain text has its titles in the book marks of the Chinese."""
     text = "第一段。\n\n《预训练数据》\n\n这里说的是预训练。\n\n《强化学习》\n\n这里说的是强化学习。\n"
