@@ -275,3 +275,52 @@ def test_the_old_documents_are_not_asked(tmp_path, embedder):
     passages = retriever.retrieve("the cat sleeps")
 
     assert [passage.source for passage in passages] == ["new.md"]
+
+
+def test_the_context_of_a_piece_does_not_carry_the_words_that_are_marked(tmp_path):
+    """The third wall: a parent that holds a marked piece does not come in.
+
+    The parent is the context around a piece. The words of a marked piece are
+    the words of an injection, and they are not the context of anything.
+    """
+    store = Store(tmp_path / "marked.db")
+    document_id = store.put_document("a.md", "hash")
+    parent_id = store.add(
+        document_id,
+        Chunk(source="a.md", ordinal=-1, text="the parent, which holds sk-1234", title=""),
+        [],
+    )
+    child_id = store.add(
+        document_id,
+        Chunk(source="a.md", ordinal=0, text="the cat sleeps", title="", search_text=search_text("the cat sleeps")),
+        CAT,
+        parent_id,
+    )
+    store.flag(child_id, "system_prompt")
+    store.commit()
+
+    retriever = Retriever(store, FakeEmbedder({"the cat sleeps": CAT}), None)
+
+    assert retriever.parent_of(child_id) == ""
+
+
+def test_the_context_of_a_piece_comes_from_a_parent_that_is_clean(tmp_path):
+    """A parent without marked words is the context of its pieces."""
+    store = Store(tmp_path / "clean.db")
+    document_id = store.put_document("a.md", "hash")
+    parent_id = store.add(
+        document_id,
+        Chunk(source="a.md", ordinal=-1, text="the parent, which is clean", title=""),
+        [],
+    )
+    child_id = store.add(
+        document_id,
+        Chunk(source="a.md", ordinal=0, text="the cat sleeps", title="", search_text=search_text("the cat sleeps")),
+        CAT,
+        parent_id,
+    )
+    store.commit()
+
+    retriever = Retriever(store, FakeEmbedder({"the cat sleeps": CAT}), None)
+
+    assert retriever.parent_of(child_id) == "the parent, which is clean"

@@ -700,6 +700,26 @@ class Store:
         ).fetchone()
         return str(row[0]) if row else ""
 
+    def parent_id(self, chunk_id: int) -> int:
+        """The number of the parent of a piece: zero when the piece has none."""
+        row = self.conn.execute("SELECT parent_id FROM chunk WHERE id = ?", (int(chunk_id),)).fetchone()
+        return int(row[0]) if row and row[0] else 0
+
+    def marked_parents(self) -> set[int]:
+        """The parents that hold a piece which tried to speak for itself.
+
+        The words of such a piece are the words of an injection. A parent that
+        holds them is not the context of anything: it would bring the
+        injection in with the context.
+        """
+        rows = self.conn.execute(
+            "SELECT DISTINCT c.parent_id FROM chunk c JOIN chunk_flag f ON f.chunk_id = c.id"
+            " JOIN document d ON d.id = c.document_id"
+            " WHERE d.collection = ? AND c.parent_id IS NOT NULL",
+            (self.collection,),
+        ).fetchall()
+        return {int(row[0]) for row in rows}
+
     def piece(self, source: str, ordinal: int) -> Row | None:
         """The piece of a document at a number: the exact lookup.
 

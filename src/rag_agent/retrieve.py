@@ -164,6 +164,8 @@ class Retriever:
 
         The measure of the search is made on this list, and the measure of the
         context is made on the shorter one: two things, two numbers."""
+        self._marked: set[int] | None = None
+        """The parents that hold a marked piece: they are looked for once."""
 
     def reset(self) -> None:
         """The counters of the search start from nothing again.
@@ -180,6 +182,8 @@ class Retriever:
         """The pieces that may answer the question: the best first."""
         self.degraded = []
         self.flagged = []
+        self._marked = None
+        """The marks of the index are read again: the index may have changed."""
         if not question.strip():
             return []
         vectors, usage = self.embedder.embed([question])
@@ -289,9 +293,29 @@ class Retriever:
         """The text of the piece of context a piece belongs to.
 
         The parent is the big piece around a small one: it is what goes into
-        the answer when the room is there.
+        the answer when the room is there. A parent that holds a piece which
+        tried to speak for itself does not come in: the words of that piece
+        are the words of an injection, and they are not the context of
+        anything. The piece itself is the fallback, and it is marked.
         """
-        return self.store.parent_text(chunk_id) if chunk_id else ""
+        if not chunk_id:
+            return ""
+        if self.store.parent_id(chunk_id) in self._marked_parents():
+            return ""
+        return self.store.parent_text(chunk_id)
+
+    def _marked_parents(self) -> set[int]:
+        """The parents that hold a marked piece: their words do not come into an answer."""
+        if self._marked is None:
+            store = getattr(self, "store", None)
+            if store is None:
+                self._marked = set()
+            else:
+                try:
+                    self._marked = set(store.marked_parents())
+                except Exception:  # noqa: BLE001 - a mark that cannot be read is no mark
+                    self._marked = set()
+        return self._marked
 
     def _diverse(self, passages: list[Passage]) -> list[Passage]:
         """The pieces that go into the answer: the best first, and not the same thing twice.

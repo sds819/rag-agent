@@ -251,3 +251,21 @@ def test_the_old_documents_are_not_read(store):
     hits = store.search([1.0, 0.0], 10, fresh_after=500.0)
 
     assert [hit[0].source for hit in hits] == ["new.md"]
+
+
+def test_the_parent_of_a_marked_piece_is_known(store):
+    """A parent that holds a marked piece is a parent that is not to be used."""
+    document_id = store.put_document("a.md", "hash")
+    parent_id = store.add(document_id, Chunk(source="a.md", ordinal=-1, text="the parent", title=""), [])
+    child_id = store.add(
+        document_id, Chunk(source="a.md", ordinal=0, text="the child", title=""), [1.0, 0.0], parent_id
+    )
+    other_id = store.add(
+        document_id, Chunk(source="a.md", ordinal=1, text="the other", title=""), [0.0, 1.0], parent_id
+    )
+    store.flag(child_id, "ignore_previous")
+    store.commit()
+
+    assert store.marked_parents() == {parent_id}
+    assert store.parent_id(child_id) == parent_id
+    assert store.parent_id(other_id) == parent_id
