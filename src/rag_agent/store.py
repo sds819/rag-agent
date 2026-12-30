@@ -437,6 +437,27 @@ class Store:
                 "or a new file."
             )
 
+    def replace(self, embedding_model: str, chunker: str) -> None:
+        """The collection is cut again: its pieces go, and the binding is new.
+
+        A collection is bound to the cut that made its pieces. When the cut
+        changes, the pieces of the old cut are not the pieces of the new one:
+        they go, the documents are read again, and the collection is bound
+        to the new cut. The history of the collection stays: it is the
+        questions that were asked, and they do not change.
+        """
+        self.conn.execute(
+            "DELETE FROM chunk WHERE document_id IN (SELECT id FROM document WHERE collection = ?)",
+            (self.collection,),
+        )
+        self.conn.execute("DELETE FROM document WHERE collection = ?", (self.collection,))
+        self.conn.execute("DELETE FROM chunk_flag WHERE chunk_id NOT IN (SELECT id FROM chunk)")
+        self.conn.execute(
+            "UPDATE collection SET embedding_model = ?, chunker = ? WHERE name = ?",
+            (embedding_model, chunker, self.collection),
+        )
+        self.conn.commit()
+
     def set_dims(self, dims: int) -> None:
         """The width of the vectors of the collection, once it is known."""
         if dims <= 0:

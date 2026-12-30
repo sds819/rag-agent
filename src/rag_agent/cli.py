@@ -66,6 +66,12 @@ def _parser() -> argparse.ArgumentParser:
     ingest.add_argument("--db", default="", help="the file of the index")
     ingest.add_argument("--collection", default="", help=words.text("collection"))
     ingest.add_argument("--rebuild", action="store_true", help="embed everything again, and forget the cache")
+    ingest.add_argument(
+        "--replace",
+        dest="replace",
+        action="store_true",
+        help=words.text("replace"),
+    )
     ingest.add_argument("--embedding", default="", help="the model of the registry that makes the vectors")
     ingest.add_argument("--also", dest="also", default="", help="another collection that gets the same documents")
     ingest.add_argument(
@@ -332,6 +338,10 @@ def _ingest(args: Any, language: str) -> int:
             print(words.text("no_model", language).format(role="embedding"))
             return 2
         store = _store(args.db, name)
+        if bool(getattr(args, "replace", False)):
+            """The collection is cut again: the pieces of the old cut go."""
+            store.replace(models.spec("embedding").model, CHUNKER)
+            print(words.text("replace", language))
         indexer = index.Indexer(
             store,
             embedder,

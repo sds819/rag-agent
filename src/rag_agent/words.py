@@ -16,6 +16,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "indexed {pieces} pieces of {documents} documents",
         "zh": "已索引 {documents} 篇文档，共 {pieces} 块",
     },
+    "replace": {
+        "en": "the collection is cut again: the pieces of the old cut go",
+        "zh": "集合重新切：旧切法的块都去掉",
+    },
     "index_empty": {
         "en": "the index is empty: read a document first",
         "zh": "索引是空的：先用 ingest 读入文档",

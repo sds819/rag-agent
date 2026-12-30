@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from rag_agent.chunk import Chunk, identifier
-from rag_agent.store import SCHEMA_VERSION, Store, StoreMismatchError
+from rag_agent.store import SCHEMA_VERSION, Run, Store, StoreMismatchError
 from rag_agent.tokenize import search_text, terms
 
 
@@ -269,3 +269,44 @@ def test_the_parent_of_a_marked_piece_is_known(store):
     assert store.marked_parents() == {parent_id}
     assert store.parent_id(child_id) == parent_id
     assert store.parent_id(other_id) == parent_id
+
+
+def test_a_collection_that_is_cut_again_forgets_its_pieces(store):
+    """The pieces of the old cut go, and the binding is new."""
+    document_id = store.put_document("a.md", "hash")
+    store.add(document_id, Chunk(source="a.md", ordinal=0, text="the piece", title=""), [1.0, 0.0])
+    store.commit()
+
+    store.replace("another-model", "token-new-cut")
+
+    assert store.count() == 0
+    assert str(store.collection_row()["chunker"]) == "token-new-cut"
+    assert str(store.collection_row()["embedding_model"]) == "another-model"
+
+
+def test_the_history_of_a_collection_that_is_cut_again_stays(store):
+    """The questions that were asked do not change: only the pieces do."""
+    document_id = store.put_document("a.md", "hash")
+    store.add(document_id, Chunk(source="a.md", ordinal=0, text="the piece", title=""), [1.0, 0.0])
+    store.write_run(
+        Run(
+            trace="abc123",
+            question="the question",
+            started_at=1.0,
+            latency_ms=10,
+            tokens=100,
+            cost=None,
+            priced=False,
+            route="single",
+            stages={},
+            manifest={},
+            citations=[],
+            answer="the answer",
+            session="",
+        )
+    )
+    store.commit()
+
+    store.replace("another-model", "token-new-cut")
+
+    assert len(store.runs()) == 1

@@ -1547,3 +1547,54 @@ def test_the_file_that_is_gone_is_not_synced(tmp_path, monkeypatch, capsys):
     green = Store(db, "green")
     assert green.count() == 0
     green.close()
+
+
+def test_a_collection_of_an_old_cut_is_said_so(tmp_path, monkeypatch, capsys):
+    """The vectors of two cuts are not comparable: the command says so."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    blue = Store(db, "blue")
+    blue.bind("B_EMBED-model", "token-old-cut")
+    blue.close()
+
+    code = cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue"])
+
+    out = capsys.readouterr().out
+    assert code == 5
+    assert "blue" in out
+
+
+def test_a_collection_is_cut_again_when_the_user_says_so(tmp_path, monkeypatch, capsys):
+    """The pieces of the old cut go, and the new ones come in their place."""
+    monkeypatch.setenv("RAG_AGENT_HOME", str(tmp_path))
+    registry = {
+        "A_CHAT": {"model_name": "openai/a", "mode": "chat"},
+        "B_EMBED": {"model_name": "B_EMBED-model", "mode": "embedding"},
+    }
+    monkeypatch.setattr(cli.compat, "registry", lambda: registry, raising=False)
+    monkeypatch.setattr(cli, "_models", lambda embedding="": FakeModels(embedding=embedding))
+    db = tmp_path / "index.db"
+    document = tmp_path / "a.md"
+    document.write_text("# 标题\n\n一些文字。\n", encoding="utf-8")
+    blue = Store(db, "blue")
+    blue.bind("B_EMBED-model", "token-old-cut")
+    blue.close()
+
+    code = cli.main(["ingest", str(document), "--db", str(db), "--collection", "blue", "--replace"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "cut again" in out
+    blue = Store(db, "blue")
+    assert str(blue.collection_row()["chunker"]) == CHUNKER
+    assert str(blue.collection_row()["embedding_model"]) == "B_EMBED-model"
+    assert blue.count() > 0
+    blue.close()
