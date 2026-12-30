@@ -1,6 +1,6 @@
 """The cut of a document into pieces: the shape of the document is kept."""
 
-from rag_agent.chunk import CHILD, OVERLAP, chunk_document, outline, sentences
+from rag_agent.chunk import CHILD, OVERLAP, PARENT, chunk_document, outline, sentences
 from rag_agent.tokenize import counted
 
 
@@ -189,6 +189,27 @@ def test_the_overlap_is_inside_the_child():
 
     assert len(pieces) > 1
     assert all(piece.token_count <= CHILD for piece in pieces)
+
+
+def test_a_text_that_fits_in_a_piece_is_not_cut():
+    """A small text is one piece: it is not cut in two to make room for the overlap."""
+    text = "这是一个很长的句子" * 20 + "。"
+
+    pieces = _children(text)
+
+    assert counted(text) <= CHILD
+    assert len(pieces) == 1
+    assert pieces[0].text == text
+
+
+def test_the_last_parent_is_not_a_scrap():
+    """The end of a section is not a few words: the last parent goes into the one before it."""
+    text = "\n\n".join(["alpha " * 600, "alpha " * 600, "alpha " * 60])
+
+    pieces = chunk_document(text, "doc.md")
+
+    assert len(pieces) == 2
+    assert all(piece.parent.token_count > PARENT // 2 for piece in pieces)
 
 
 def test_the_pieces_of_a_section_are_even():

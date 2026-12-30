@@ -17,6 +17,11 @@ a scrap of a few words at the end of a section. Two pieces that follow each
 other have the words of the sentence on the border in common, so that a
 question about it finds the piece on either side of the border.
 
+The size of the pieces follows the size of the text: a text that fits in a
+piece is one piece and is not cut in two, and a text that is longer is cut
+into as many pieces as it takes to cover it — each of them as full as the
+budget allows, and none of them a scrap.
+
 Every piece carries the path of the headings above it, and a header that says
 where the piece came from. The header is embedded with the piece, so that the
 vector of a piece knows the section it belongs to and not only its words.
@@ -42,12 +47,14 @@ PARENT = 800
 OVERLAP = 40
 """How many tokens two children that follow each other have in common."""
 
-CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence-{ENCODING}"
+CHUNKER = f"token-{CHILD}-{PARENT}-{OVERLAP}-sentence-fit-{ENCODING}"
 """The fingerprint of the cut. A collection is bound to it: it changes when the cut does.
 
 The name of the encoding is in it, because the tokens of the cut are the
 tokens of the tokenizer of the industry: a cut that counts with another
-tokenizer cuts the same words differently."""
+tokenizer cuts the same words differently. The word "fit" says that the
+pieces are as full as the budget allows: the size of a piece follows the
+size of the text, and a text that fits in a piece is not cut."""
 
 SENTENCE = "。！？…!?"
 """The end of a sentence, in the Chinese and in the Latin."""
@@ -383,7 +390,9 @@ def groups_of(blocks: list[Block], counter: Callable[[str], int]) -> list[list[B
 
     The parents are as even as the section allows: their number is the size
     of the section divided by the size of a parent, so that the last parent
-    is not a scrap of a few words.
+    is not a scrap of a few words. A block that does not fit ends a parent
+    early, and the last parent is then merged into the one before it when
+    there is room: the end of a section is not a few words.
     """
     total = sum(_weight(counter, block.text) for block in blocks)
     if not total:
@@ -403,6 +412,14 @@ def groups_of(blocks: list[Block], counter: Callable[[str], int]) -> list[list[B
         size += weight
     if current:
         groups.append(current)
+    if len(groups) > 1:
+        """The last parent is a scrap: it goes into the one before it."""
+        last = groups[-1]
+        tail = sum(_weight(counter, block.text) for block in last)
+        before = sum(_weight(counter, block.text) for block in groups[-2])
+        if tail < share / 2 and before + tail <= PARENT:
+            groups[-2] = groups[-2] + last
+            groups.pop()
     return groups
 
 
@@ -419,7 +436,11 @@ def children_of(group: list[Block], counter: Callable[[str], int]) -> list[str]:
     total = sum(_weight(counter, unit) for unit in units)
     if not total:
         return []
-    count = max(1, -(-total // (CHILD - OVERLAP)))
+    count = max(1, -(-(total - OVERLAP) // (CHILD - OVERLAP)))
+    """How many pieces the text takes: as many as are needed to cover it, and
+    no more. A text that fits in a piece is one piece and is not cut, and a
+    text that is twice as long is not cut into four pieces of half the size:
+    the pieces are as full as the budget allows."""
     share = total / count + OVERLAP
     children: list[str] = []
     current: list[str] = []
