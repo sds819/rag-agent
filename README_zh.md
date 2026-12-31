@@ -227,6 +227,8 @@ rag-agent eval                 # golden set 的分数，一类一类地看
 rag-agent eval --suites        # 八个失败套件：离线、免费
 rag-agent eval --faithful      # 同一轮，外加一个读答案的裁判
 rag-agent eval --rescore eval/baseline.json  # 免费给旧的一轮重新打分
+rag-agent reading                # 量文档读出来是什么样：离线、免费
+rag-agent reading --check        # 那道门：读出来的要像文档本来的样子
 rag-agent config set judge NAME  # 钉死裁判用的模型
 rag-agent web                   # 提问的页面，127.0.0.1:8787
 rag-agent migrate --from old.db # 把旧形状的索引搬进新的索引
