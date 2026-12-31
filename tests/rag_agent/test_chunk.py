@@ -1,6 +1,7 @@
 """The cut of a document into pieces: the shape of the document is kept."""
 
-from rag_agent.chunk import CHILD, OVERLAP, PARENT, chunk_document, outline, sentences, sizes_of
+from rag_agent import chunk
+from rag_agent.chunk import CHILD, OVERLAP, PARENT, blocks_of, chunk_document, outline, sentences, sizes_of
 from rag_agent.tokenize import counted
 
 
@@ -374,3 +375,42 @@ def test_the_titles_of_a_plain_text_are_the_second_level():
     pieces = chunk_document(text, "doc.txt")
 
     assert all(child.token_count <= CHILD for piece in pieces for child in piece.children)
+
+
+def test_the_paragraphs_that_continue_each_other_are_one_paragraph():
+    """The reader of a document guesses where a paragraph ends: the guess is wrong now and then."""
+    body = "The words of a page end in the middle of a sentence\n\nand the next block goes on with them."
+
+    found = _children(body)
+
+    assert len(found) == 1
+    assert found[0].text == body
+
+
+def test_a_paragraph_that_ends_a_sentence_is_not_joined_with_the_next_one():
+    """A paragraph that is over is a paragraph of its own."""
+    body = "The words of a page end a sentence here.\n\nThe next paragraph begins."
+
+    found = _children(body)
+
+    assert len(found) == 1
+    assert found[0].text.count("\n\n") == 1
+
+
+def test_a_list_is_not_joined_with_the_paragraph_before_it():
+    """A list is a kind of its own: the words of it are not the words of a paragraph."""
+    body = "The words of a page end in the middle of a sentence\n\n- the first item\n- the second item"
+
+    found = chunk._joined(blocks_of(body), counted, PARENT)
+
+    assert [block.kind for block in found] == ["para", "list"]
+
+
+def test_a_joined_paragraph_still_fits_in_a_parent():
+    """A block that is bigger than a parent is a parent of its own: it is not joined."""
+    text = "\n\n".join(["alpha " * 600, "alpha " * 600, "alpha " * 60])
+
+    pieces = chunk_document(text, "doc.md")
+
+    assert len(pieces) == 2
+    assert all(piece.parent.token_count <= PARENT for piece in pieces)

@@ -81,7 +81,7 @@ below it, so a heading of the fifth level is as small as one of the sixth.
 """
 
 CHUNKER = f"token-level-{'-'.join(f'{parent}/{child}' for parent, child in LEVELS.values())}"
-CHUNKER += f"-quarter-sentence-fit-tree-cohesion-{ENCODING}"
+CHUNKER += f"-quarter-sentence-fit-tree-cohesion-joined-{ENCODING}"
 """The fingerprint of the cut. A collection is bound to it: it changes when the cut does.
 
 The name of the encoding is in it, because the tokens of the cut are the
@@ -90,9 +90,10 @@ tokenizer cuts the same words differently. The sizes of every level are in
 it, because the level of a heading says how big its pieces are. The word
 "quarter" says that the overlap is a quarter of the child, the word "fit"
 says that the pieces are as full as the budget allows, the word "tree" says
-that the cut walks the tree of the headings, and the word "cohesion" says
-that the boundary of a piece falls where the words of the two sides share
-the least."""
+that the cut walks the tree of the headings, the word "cohesion" says that
+the boundary of a piece falls where the words of the two sides share the
+least, and the word "joined" says that the paragraphs which continue each
+other are one paragraph."""
 
 SENTENCE = "。！？…!?"
 """The end of a sentence, in the Chinese and in the Latin."""
@@ -357,6 +358,61 @@ def blocks_of(body: str) -> list[Block]:
         buffer.append(line)
     flush()
     return blocks
+
+
+def _joined(blocks: list[Block], counter: Callable[[str], int], limit: int) -> list[Block]:
+    """The blocks of a section, with the ones that continue each other joined.
+
+    The reader of a document says where a paragraph ends, and it is a guess:
+    a page turns in the middle of a sentence, a column ends, a stamp stands in
+    the margin of the page. Two blocks of prose of which the first does not end
+    a sentence and the second begins with the words that continue it are one
+    paragraph, and the cut treats them as one: a guess of the reader does not
+    cut a sentence in two.
+
+    Only prose is joined: a list, a table and a code block are a kind of their
+    own, and the words of them are not the words of a paragraph. The join is
+    bound too: the words of a joined block must still fit in a parent, for a
+    block that is bigger than a parent is a parent of its own and cannot be
+    cut.
+    """
+    out: list[Block] = []
+    for block in blocks:
+        if out and _continues(out[-1], block):
+            joined = f"{out[-1].text}\n\n{block.text}"
+            if _weight(counter, joined) <= limit:
+                out[-1] = Block(out[-1].kind, joined)
+                continue
+        out.append(block)
+    return out
+
+
+def _continues(one: Block, two: Block) -> bool:
+    """Whether the words of the second block continue the words of the first.
+
+    The words of the first block must not end a sentence, and the words of the
+    second block must begin like the middle of a sentence: a small letter in
+    the Latin, and any letter of the Chinese. A number may stand at the head
+    of the second block: it is the mark of a note of the page, and the words
+    go on after it.
+
+    The first block must hold a sentence that is finished: a text that says
+    no sentence at all says nothing about where a sentence ends, and the words
+    of it run on because the author wrote them so.
+    """
+    if one.kind != "para" or two.kind != "para":
+        return False
+    if not any(char in SENTENCE or char == "." for char in one.text):
+        return False
+    last = one.text.rstrip()[-1:]
+    if not last or not last.isalnum():
+        """The words end with a mark: the sentence is over, or it goes on into
+        a list of its own."""
+        return False
+    first = two.text.lstrip()[:1]
+    if not first:
+        return False
+    return first.islower() or first.isdigit() or bool(tokenize.CJK.match(first))
 
 
 def tree(text: str) -> list[Node]:
@@ -704,7 +760,7 @@ def _groups_of(node: Node, counter: Callable[[str], int], parent: int = PARENT) 
     the last parent is then merged into the one before it when there is room:
     the end of a section is not a few words.
     """
-    blocks = node.section.blocks
+    blocks = _joined(node.section.blocks, counter, parent)
     total = sum(_weight(counter, block.text) for block in blocks)
     if not total:
         return []

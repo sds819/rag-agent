@@ -57,7 +57,7 @@ def test_the_agent_counts_with_the_tokenizer():
 def test_the_fingerprint_of_the_cut_names_the_encoding():
     """A cut that counts with another tokenizer cuts the same words differently."""
     assert chunk.CHUNKER.startswith("token-level-")
-    assert chunk.CHUNKER.endswith(f"-quarter-sentence-fit-tree-cohesion-{ENCODING}")
+    assert chunk.CHUNKER.endswith(f"-quarter-sentence-fit-tree-cohesion-joined-{ENCODING}")
 
 
 def test_the_fingerprint_of_the_cut_names_the_sizes_of_every_level():

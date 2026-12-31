@@ -242,6 +242,9 @@ class _Fragment:
     width: float = 0.0
     """How wide the words stand: the font of the page says how wide a letter
     is, and the reader asks the font."""
+    sideways: bool = False
+    """Whether the words stand sideways: a stamp of the margin of the page
+    stands sideways, and the words of a page do not."""
 
 
 @dataclass
@@ -329,6 +332,9 @@ class _Line:
     """Whether the words of the line stand inside a drawing: they are the
     words of the drawing, and they do not say how big the body of the page
     is."""
+    sideways: bool = False
+    """Whether the words of the line stand sideways: a stamp of the margin of
+    a page stands sideways, and it is not a word of the page."""
 
 
 @dataclass
@@ -627,6 +633,9 @@ def _fragments(page: Any, fonts: _Fonts, stream: _Stream | None) -> tuple[_Words
         """How wide and how tall the letters stand: a line that is justified
         is stretched sideways, and the stretch is the width of the letters;
         the height of the letters is their size."""
+        sideways = wide > 0 and abs(place[1]) > 0.2 * wide
+        """The words stand sideways: the page turns them, and a stamp of the
+        margin of a page is turned."""
         words.total += len(text)
         for form, _matrix, _resources in stack:
             if form is not None:
@@ -638,6 +647,7 @@ def _fragments(page: Any, fonts: _Fonts, stream: _Stream | None) -> tuple[_Words
                 float(size) * tall,
                 text,
                 _advance_of(text, face.widths, float(size), wide),
+                sideways,
             )
         )
 
@@ -1510,6 +1520,7 @@ def _words_of(found: list[_Fragment], boxes: list[tuple[float, float, float, flo
                 size=max(piece.size for piece in row),
                 text=text,
                 joined=text.replace(" ", ""),
+                sideways=any(piece.sideways for piece in row),
             )
         )
     for found_table in tables:
@@ -1999,6 +2010,23 @@ def _left_of(lines: list[_Line], body: float) -> float:
     return max(places, key=lambda place: places[place])
 
 
+def _places_of(lines: list[_Line], body: float) -> dict[int, dict[float, int]]:
+    """Where the lines of every column begin: how many of them begin at each place.
+
+    A column is read against its own margin. The margin is the place most of
+    the lines of the column begin at: a stamp in the margin of the page
+    stands further to the left, and it is not the margin of the words.
+    """
+    places: dict[int, dict[float, int]] = {}
+    for line in lines:
+        if line.mark or line.rows or line.size > body * TITLE:
+            continue
+        column = places.setdefault(line.column, {})
+        at = round(line.x, 1)
+        column[at] = column.get(at, 0) + 1
+    return places
+
+
 def _gap_of(pages: list[_Page], body: float) -> float:
     """The distance between two lines of the body: the one that happens most."""
     gaps: list[float] = []
@@ -2015,12 +2043,49 @@ def _gap_of(pages: list[_Page], body: float) -> float:
 
 
 def _levels(pages: list[_Page], body: float) -> dict[float, int]:
-    """The level of every size of title: the biggest title is the first."""
-    sizes = sorted(
-        {round(line.size, 1) for page in pages for line in page.lines if not line.mark and line.size > body * TITLE},
-        reverse=True,
-    )
-    return {size: min(level + 1, 6) for level, size in enumerate(sizes)}
+    """The level of every size of title: the biggest title is the first.
+
+    A size that the document uses again and again is a level of its
+    structure: a chapter, a section. A size that appears once is the title
+    of a part — the name on a cover, a stamp in the margin — and it does not
+    make a level of its own: a cover that says its name in five sizes does
+    not push the chapters of the book five levels down. Such a title takes
+    the level of the title it stands for (the one just below it), and the
+    first level when it is bigger than all of them.
+
+    A stamp of the margin of a page is not a title at all: it stands
+    sideways, and the reader does not read it.
+    """
+    counts: dict[float, int] = {}
+    for page in pages:
+        for line in page.lines:
+            if line.mark or line.sideways or line.size <= body * TITLE:
+                continue
+            size = round(line.size, 1)
+            counts[size] = counts.get(size, 0) + 1
+    used = [size for size in sorted(counts, reverse=True) if counts[size] > 1]
+    if not used:
+        """No size is used twice: every title is a level of its own."""
+        return {size: min(level + 1, 6) for level, size in enumerate(sorted(counts, reverse=True))}
+    shift = 1 if any(size > used[0] for size in counts) else 0
+    """A title bigger than all the others is the title of the document: the
+    levels of the rest are under it."""
+    levels: dict[float, int] = {}
+    biggest = max(counts)
+    for size, times in counts.items():
+        if times > 1:
+            levels[size] = min(used.index(size) + 1 + shift, 6)
+        elif size == biggest:
+            """The biggest title of the document: it is the first level."""
+            levels[size] = 1
+        else:
+            below = [one for one in used if one < size]
+            if below:
+                levels[size] = min(used.index(below[0]) + 1 + shift, 6)
+            else:
+                """Smaller than every title of the structure: it is deeper."""
+                levels[size] = min(len(used) + shift, 6)
+    return levels
 
 
 def _width_of(line: _Line) -> float:
@@ -2039,6 +2104,37 @@ def _column_of(lines: list[_Line], body: float) -> float:
     """How wide the column of the body is: the widest line of the body."""
     widths = [_width_of(line) for line in lines if not line.mark and not line.rows and abs(line.size - body) < 0.05]
     return max(widths) if widths else 0.0
+
+
+def _indented(
+    line: _Line,
+    following: _Line | None,
+    previous: _Line | None,
+    edge: float,
+    body: float,
+    column: float,
+) -> bool:
+    """Whether the line begins a paragraph: it stands further right than the words around it.
+
+    A page says that a paragraph begins by indenting its first line against
+    the line that follows it: the line below stands at the margin of the
+    block. When there is no line below, the line above is the other way to
+    tell. The margin of the column is the last way to tell, and it is used
+    only when the page says nothing else: a block that stands further right
+    than the page is a block of its own, and the words of it are one
+    paragraph.
+    """
+    if (
+        following is not None
+        and following.column == line.column
+        and not following.rows
+        and following.size <= body * TITLE
+        and not _is_label(following, body, column)
+    ):
+        return line.x > following.x + INDENT * line.size
+    if previous is not None and previous.column == line.column and not previous.rows:
+        return line.x > previous.x + INDENT * line.size
+    return line.x > edge + INDENT * line.size
 
 
 def _is_label(line: _Line, body: float, column: float) -> bool:
@@ -2078,21 +2174,22 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
         left = _left_of(page.lines, body)
         column = _column_of(page.lines, body)
         edges: dict[int, float] = {}
-        for line in page.lines:
+        for place, times in _places_of(page.lines, body).items():
             """The margin of every column of the page: the words of a column
-            are indented against the margin of their own column."""
-            if line.mark or line.rows:
-                continue
-            if line.column not in edges or line.x < edges[line.column]:
-                edges[line.column] = line.x
+            are indented against the margin of their own column. The margin is
+            where most of the lines begin: a stamp in the margin of the page
+            is not the margin of the words."""
+            edges[place] = max(times, key=lambda at: times[at])
         first = True
         last_column = 0
-        for line in page.lines:
+        for at, line in enumerate(page.lines):
             if line.column != last_column:
                 """A new column is a new river of words: the paragraph ends."""
                 close()
                 first = True
                 last_column = line.column
+            following = page.lines[at + 1] if at + 1 < len(page.lines) else None
+            before = page.lines[at - 1] if at > 0 else None
             edge = edges.get(line.column, left)
             if line.rows:
                 # A table is a table: the reader says the rows of it as a
@@ -2116,6 +2213,13 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                     paragraph = _join(paragraph, line.text)
                 else:
                     waiting.append(line.text)
+                continue
+            if line.sideways and line.size > body * TITLE:
+                """A stamp of the margin of the page: it stands sideways, and
+                it is bigger than the words of the page, and it is not a word
+                of the page. The reader does not read it, and the paragraph it
+                stands in the middle of is not cut by it."""
+                previous = None
                 continue
             if line.size > body * TITLE:
                 close()
@@ -2148,11 +2252,11 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 # The first line of a page: the page before it may have cut
                 # the paragraph in half, and the page starts a new one only
                 # when it indents it.
-                if line.x > edge + INDENT * line.size:
+                if _indented(line, following, before, edge, body, column):
                     close()
             elif previous is not None:
                 distance = previous.y - line.y
-                indented = line.x > edge + INDENT * line.size
+                indented = _indented(line, following, before, edge, body, column)
                 if indented or (gap and distance > GAP * gap):
                     close()
             paragraph = _join(paragraph, line.text)

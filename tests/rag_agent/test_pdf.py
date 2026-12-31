@@ -931,3 +931,84 @@ def test_the_page_is_given_back_the_stream_it_had(tmp_path):
     pdf._lines_of(page, 1, reader, pdf._Fonts())
 
     assert page["/Contents"] is before
+
+
+def test_a_stamp_in_the_margin_of_the_page_does_not_cut_the_paragraph(tmp_path):
+    """A stamp stands in the margin of a page: it is not the margin of the words."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (30, 600, 10, "A stamp of the margin"),
+                (70, 580, 10, "The first line of the paragraph"),
+                (70, 560, 10, "the second line of the paragraph"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert text.split("\n\n") == [
+        "A stamp of the margin The first line of the paragraph the second line of the paragraph"
+    ]
+
+
+def test_a_block_that_stands_further_right_is_one_paragraph(tmp_path):
+    """A block that is indented as a whole is a block, and not two paragraphs."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 600, 10, "The first line of the page"),
+                (70, 580, 10, "the second line of the page"),
+                (100, 540, 10, "The first line of the block"),
+                (100, 520, 10, "the second line of the block"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "The first line of the block the second line of the block" in text
+
+
+def test_a_title_that_is_used_once_is_not_a_level_of_its_own(tmp_path):
+    """A cover that says its name in a size of its own does not push the chapters down."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 620, 30, "The name of the book"),
+                (70, 560, 25, "The title that stands alone"),
+                (70, 500, 20, "The first chapter"),
+                (70, 480, 10, "The words of the first chapter"),
+                (70, 440, 20, "The second chapter"),
+                (70, 420, 10, "The words of the second chapter"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert "## The title that stands alone" in text
+    assert "## The first chapter" in text
+
+
+def test_a_stamp_that_stands_sideways_is_not_a_word_of_the_page():
+    """A stamp of the margin of a page stands sideways: the reader does not read it."""
+    page = pdf._Page(
+        number=1,
+        lines=[
+            pdf._Line(x=70, y=600, size=10, text="The first line of the paragraph."),
+            pdf._Line(x=70, y=580, size=10, text="The second line of the paragraph."),
+            pdf._Line(x=30, y=560, size=20, text="A stamp of the margin", sideways=True),
+            pdf._Line(x=70, y=540, size=10, text="The third line of the paragraph."),
+        ],
+    )
+
+    text = pdf._markdown([page], 10.0, 20.0, {20.0: 1})
+
+    assert "A stamp" not in text
+    assert text == (
+        "The first line of the paragraph. The second line of the paragraph. The third line of the paragraph."
+    )
