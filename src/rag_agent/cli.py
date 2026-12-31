@@ -129,7 +129,11 @@ def _parser() -> argparse.ArgumentParser:
     settings.add_argument("--json", default="", help="the file the settings are written to, as json")
 
     web = sub.add_parser("web", help=words.text("web"))
-    web.add_argument("--host", default="127.0.0.1", help="the address of the page")
+    web.add_argument(
+        "--host",
+        default="127.0.0.1",
+        help="the address of the page: 127.0.0.1 for this machine, 0.0.0.0 for the world",
+    )
     web.add_argument("--port", type=int, default=DEFAULT_PORT, help=f"the port of the page ({DEFAULT_PORT})")
     web.add_argument("--db", default="", help="the file of the index")
     web.add_argument("--collection", default="", help=words.text("collection"))

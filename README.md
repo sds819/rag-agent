@@ -331,6 +331,26 @@ $ rag-agent web
 the port 8787 is taken: something is already listening there (close it, or ask for another one with --port)
 ```
 
+**One port speaks both languages.** The language of the page is the language of
+the **request**, not of the process: a reader whose address is in China gets
+the Chinese page, a reader from anywhere else gets the English one, and the
+button in the head of the page says the other language — the choice of the
+reader is kept by the browser and wins over the address.
+
+```bash
+rag-agent web --host 0.0.0.0        # the page for the world: anyone may ask it
+```
+
+The address of a reader is never sent away: the house holds the networks of
+China itself (the table of the registry, taken on the day the file says), and
+an address of this machine — or of IPv6, which the registry does not give out
+by country — is **unknown**, not "not China": the page then speaks the
+language it was started with.
+
+A page that is for the world is a page anyone may ask: the questions cost
+what the models cost, and the names of the documents and the talks of the
+user stand on it. The command says so when it starts.
+
 The page is stopped in two ways, and both say the same sentence: with the
 keyboard, in the terminal where the command runs, or with a signal from the
 shell.

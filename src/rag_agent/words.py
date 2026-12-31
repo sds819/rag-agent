@@ -7,10 +7,24 @@ from __future__ import annotations
 
 import os
 
+LANGUAGES = ("en", "zh")
+"""The languages the words of the house exist in.
+
+Every word exists in both of them, and the test asks for it.
+"""
+
 WORDS: dict[str, dict[str, str]] = {
     "lang_option": {
         "en": "the language of the words of the command: en or zh",
         "zh": "命令输出的语言：en 或 zh",
+    },
+    "the_other_language": {
+        "en": "中文",
+        "zh": "English",
+    },
+    "the_page_is_for_the_world": {
+        "en": ("the page is for the world: anyone who reaches {url} may ask it, and it costs what the models cost"),
+        "zh": "页面对世界开放：能访问 {url} 的人都能提问，花的是模型的钱",
     },
     "indexed": {
         "en": "indexed {pieces} pieces of {documents} documents",
@@ -1178,7 +1192,7 @@ def text(key: str, language: str = "en") -> str:
 
 def language_of(given: str = "") -> str:
     """The language of the words: what the user says, or what the machine speaks."""
-    if given in ("en", "zh"):
+    if given in LANGUAGES:
         return given
     for name in ("LANG", "LC_ALL", "LANGUAGE"):
         value = str(os.environ.get(name, ""))

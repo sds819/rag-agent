@@ -1856,7 +1856,7 @@ OCR 程序的表里每行都有 **block 号** ✗✗：**block 是版面上的�
 | 提示注入 | §11.1 三道防线 + 注入用例进 golden set |
 | 密钥 | 代理不读密钥；`compat.ModelSpec` 里**没有** key 字段；日志与页面不显示密钥 |
 | 层 | **只读**；不写 `~/.model-access/`；不改层代码（§5） |
-| 页面 | 只绑 127.0.0.1；token 用 `secrets.compare_digest`；请求体上限；并发上限；Store 用完即关；调用超时；改设置的那次 POST 也走同一道门 |
+| 页面 | 默认只绑 127.0.0.1（**用户把 `--host` 给了世界时，门跟着绑定走** ✗✗，**启动时说一句** ✗✗，DESIGN_PAGE §45 ✗✗）；token 用 `secrets.compare_digest`；请求体上限；并发上限；Store 用完即关；调用超时；改设置的那次 POST 也走同一道门 |
 | 文件 | ingest 路径规范化后去重、过滤隐藏目录；索引只写在 `~/.rag-agent` 或用户给的 `--db` |
 | 输出 | 页面全部 `html.escape`；文档内容不执行不渲染 |
 | 依赖 | `model-access>=0.10,<0.11`（层是 0.x，无稳定性承诺）；锁文件提交；CI 里 `uv sync --locked` |

@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
-from rag_agent import compat, config, document, fusion, kept, loader, memory, page, parsing, upload, words
+from rag_agent import compat, config, country, document, fusion, kept, loader, memory, page, parsing, upload, words
 from rag_agent.agent import RagAgent
 from rag_agent.chunk import CHUNKER, chunk_document, identifier
 from rag_agent.collection import embedding_model, entry_of_embedding, mirror_of, models_of
@@ -101,6 +101,14 @@ token of the page is the secret, and it is a different thing.
 SESSION_AGE = 365 * 24 * 3600
 """How long the cookie of a session lives: a year, so that the talk of the
 user is still there when the browser comes back."""
+
+LANGUAGE_COOKIE = "rag_lang"
+"""The name of the cookie that says which language the reader chose.
+
+The cookie is not a secret: it says which language the page speaks to this
+reader, and nothing else. The button of the page writes it, and it wins
+over the address of the reader — the reader knows better than a table.
+"""
 
 PER_PAGE = 10
 """The documents of a page of the list: ten at a time, the newest first."""
@@ -186,6 +194,53 @@ def _the_moment_of_a_name(item: Path) -> float:
         return 0.0
 
 
+def _language_of(handler: Any) -> str:
+    """The language of the page for this reader: the choice, the address, the start.
+
+    The choice of the reader comes first: the button of the page writes it
+    in a cookie, and the reader knows their own language better than a
+    table does. Then the address of the reader: an address in China gets
+    the Chinese page. Then what the page was started with.
+    """
+    chosen = _cookie_of(handler, LANGUAGE_COOKIE)
+    if chosen in words.LANGUAGES:
+        return chosen
+    where = country.country_of(_address_of(handler))
+    if where == country.CHINA:
+        return "zh"
+    if where == country.ELSEWHERE:
+        return "en"
+    return str(getattr(handler.server, "language", "en"))
+
+
+def _address_of(handler: Any) -> str:
+    """The address of the reader: the one a proxy says, or the one of the socket.
+
+    A proxy in front of the page knows the address of the reader and says
+    it in a header; the socket only knows the address of the proxy.
+    """
+    headers = getattr(handler, "headers", None)
+    forwarded = str(headers.get("X-Forwarded-For", "") if headers is not None else "")
+    if forwarded:
+        return forwarded.split(",")[0].strip()
+    try:
+        return str(handler.client_address[0])
+    except (AttributeError, IndexError, TypeError):
+        return ""
+
+
+def _cookie_of(handler: Any, name: str) -> str:
+    """The value of a cookie of the browser, when the browser has one."""
+    headers = getattr(handler, "headers", None)
+    jar = SimpleCookie()
+    try:
+        jar.load(str(headers.get("Cookie", "") if headers is not None else ""))
+    except Exception:  # noqa: BLE001 - a cookie that cannot be read is no cookie
+        return ""
+    morsel = jar.get(name)
+    return str(morsel.value).strip() if morsel is not None else ""
+
+
 def _notices_of(read: Any, language: str) -> str:
     """The notices of a document: the pages that were not read.
 
@@ -269,8 +324,29 @@ class Handler(BaseHTTPRequestHandler):
 
     @property
     def language(self) -> str:
-        """The language of the words of the page."""
-        return str(getattr(self.server, "language", "en"))
+        """The language of the words of the page.
+
+        The reader's own choice comes first: the button of the page says
+        it, and the browser keeps it. Then the address of the reader: an
+        address in China gets the Chinese page. Then what the page was
+        started with.
+        """
+        said = str(getattr(self, "_said_language", "") or "")
+        if said:
+            return said
+        said = _language_of(self)
+        self._said_language = said
+        return said
+
+    def handle_one_request(self) -> None:
+        """A request is read at a time, and the language is settled again.
+
+        The browser may keep the connection open and ask again on it, and
+        the reader may have changed their mind in between: the language of
+        the request is the language of that request.
+        """
+        self._said_language = ""
+        super().handle_one_request()
 
     @property
     def parses(self) -> parsing.Parses | None:
@@ -366,12 +442,19 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def _send_the_cookie(self) -> None:
-        """The talk of the browser is given a name, when it has none."""
+        """The talk of the browser is given a name, when it has none, and the language is kept."""
         if getattr(self, "_new_session", False):
             """The browser had no talk of its own: it is given one, and it keeps it."""
             self.send_header(
                 "Set-Cookie",
                 f"{SESSION_COOKIE}={self._session}; Path=/; Max-Age={SESSION_AGE}; SameSite=Lax",
+            )
+        chosen = str(getattr(self, "_chosen_language", "") or "")
+        if chosen:
+            """The reader chose the language of the page: the browser keeps it."""
+            self.send_header(
+                "Set-Cookie",
+                f"{LANGUAGE_COOKIE}={chosen}; Path=/; Max-Age={SESSION_AGE}; SameSite=Lax",
             )
 
     def _send_the_head_of_a_page(self) -> None:
@@ -432,7 +515,16 @@ class Handler(BaseHTTPRequestHandler):
         return found
 
     def _host_is_local(self) -> bool:
-        """The host of the request is this machine."""
+        """The host of the request is this machine — unless the page is for the world.
+
+        The page binds the loopback by default, and then only this machine
+        may ask it: a name that resolves to this machine is not this
+        machine. When the user tells the page to serve the world, the check
+        follows the bind — the name of the reader is no reason to refuse
+        him then.
+        """
+        if getattr(self.server, "public", False):
+            return True
         host = self.headers.get("Host", "").split(":")[0]
         return host in ("127.0.0.1", "localhost", "::1", "")
 
@@ -442,6 +534,10 @@ class Handler(BaseHTTPRequestHandler):
             self._refuse()
             return
         path = self._path()
+        if self._wants_another_language():
+            """The reader chose the language of the page: the browser keeps it."""
+            self._choose_the_language()
+            return
         if self._wants_a_new_talk():
             """The reader wants another conversation: the talk of the browser
             is a new one, and the page comes up empty."""
@@ -482,6 +578,25 @@ class Handler(BaseHTTPRequestHandler):
         """The path of the request, without the query and without the last slash."""
         path = urlsplit(self.path).path
         return path.rstrip("/") or "/"
+
+    def _wants_another_language(self) -> bool:
+        """The reader asks for the page in another language."""
+        query = parse_qs(urlsplit(self.path).query)
+        return "lang" in query
+
+    def _choose_the_language(self) -> None:
+        """The language of the page is the one the reader chose, and the browser keeps it.
+
+        The reader may ask for a language the page does not speak: the
+        choice is then not made, and the page says what it says. The
+        reader comes back to the page they were on, in the language they
+        chose.
+        """
+        query = parse_qs(urlsplit(self.path).query)
+        wanted = str(query.get("lang", [""])[0]).strip()
+        if wanted in words.LANGUAGES:
+            self._chosen_language = wanted
+        self._redirect(self._path())
 
     def _wanted_run(self) -> str:
         """The turn of the history that the page is asked to show.
@@ -1238,6 +1353,7 @@ class Handler(BaseHTTPRequestHandler):
             "the_link_goes_and_its_pieces_leave",
             "the_document_is_gone",
             "the_link_is_gone",
+            "the_other_language",
         ]
         return {name: words.text(name, language) for name in said}
 
@@ -2156,6 +2272,7 @@ class Handler(BaseHTTPRequestHandler):
                 "the_history": words.text("the_history", language),
                 "the_new_conversation": words.text("the_new_conversation", language),
                 "the_documents_page": words.text("the_documents_page", language),
+                "the_other_language": words.text("the_other_language", language),
             },
         )
 
@@ -2304,6 +2421,8 @@ class Server(ThreadingHTTPServer):
     token: str = ""
     db: str = ""
     language: str = "en"
+    public: bool = False
+    """The page is for the world when the user binds it to the world."""
     collection: str = ""
     """The collection the page was started with. Empty means it follows the file."""
     slots: threading.BoundedSemaphore = threading.BoundedSemaphore(MAX_QUESTIONS)
@@ -2401,9 +2520,15 @@ def serve(
     server.token = secrets.token_urlsafe(16)
     server.db = db
     server.language = language
+    server.public = host not in ("127.0.0.1", "localhost", "::1")
+    """The page is for the world when the user binds it to the world."""
+
     server.collection = str(collection or "").strip()
     server.slots = threading.BoundedSemaphore(MAX_QUESTIONS)
     print(f"{words.text('the_page_is_at', language)} http://{host}:{port}")
+    if server.public:
+        """The page is for the world: the user is told, for the bill is his."""
+        print(words.text("the_page_is_for_the_world", language).format(url=f"http://{host}:{port}"))
     previous: Any = _stop_on_terminate()
     try:
         server.serve_forever()

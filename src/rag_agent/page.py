@@ -818,6 +818,7 @@ TEMPLATE = Template(
     $collection
     $session
     <a href="/documents">$the_documents_page</a>
+    <a class="language" href="/?lang=$other_language_code">$the_other_language</a>
   </header>
 
   <div class="layout">
@@ -979,6 +980,8 @@ def _fields(view: View, answer: str = "", cost: str = "") -> dict[str, str]:
         "the_history": escape(words.get("the_history", "the history of the answers")),
         "the_new_conversation": escape(words.get("the_new_conversation", "a new conversation")),
         "the_documents_page": escape(words.get("the_documents_page", "the documents")),
+        "the_other_language": escape(words.get("the_other_language", "中文")),
+        "other_language_code": "en" if view.language == "zh" else "zh",
         "collection": view.collection,
         "session": view.session,
         "cost": f'<div class="cost">{cost}</div>' if cost else "",
@@ -1216,6 +1219,7 @@ DOCUMENTS_HEAD = Template(
     <h1>rag-agent</h1>
     $collection
     <a href="/">$back_to_the_talk</a>
+    <a class="language" href="/documents?lang=$other_language_code">$the_other_language</a>
   </header>
   <div class="toasts"><div class="toasts-box glass">
   <div class="msg-head"><span class="msg-about">$about</span>$close</div>
@@ -1321,6 +1325,8 @@ def documents_head(view: Documents) -> str:
         about=escape(view.about),
         close=close_of_the_box(view.close, view.placeholders),
         back_to_the_talk=escape(view.placeholders.get("back_to_the_talk", "back to the talk")),
+        the_other_language=escape(view.placeholders.get("the_other_language", "中文")),
+        other_language_code="en" if view.language == "zh" else "zh",
     )
 
 

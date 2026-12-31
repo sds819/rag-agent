@@ -87,6 +87,12 @@ version = {attr = "rag_agent.version.VERSION"}
 [tool.setuptools.packages.find]
 where = ["src"]
 
+[tool.setuptools.package-data]
+# The table of the networks of China travels with the package: the page
+# reads it here, and a page that cannot read it would fall back to the
+# language of the house.
+rag_agent = ["data/*.txt"]
+
 [tool.ruff]
 line-length = 120
 target-version = "py310"
