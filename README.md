@@ -430,6 +430,22 @@ and says where every word stands — so the words of a scan go through the same
 reader as the words of a page, and the paragraphs and the titles come out as
 they do.
 
+The program of the machine can be another one. The agent asks the program for
+the words of a page and understands two tongues: the tongue of `tesseract` (the
+words of a page come as a TSV) and the tongue of `paddleocr` (the lines of a
+page come as a JSON). `paddleocr` is not a dependency of the agent — it is a
+program of the machine, like `tesseract` — so the user installs it, pins it,
+and the scans are read with it:
+
+```bash
+rag-agent config set ocr_program /path/to/paddleocr
+```
+
+PaddleOCR reads the Chinese pages better (a clean page: 0.999 against 0.976,
+the truth being the text layer of the page itself) and it is slower (8 seconds
+a page against 1.1), so the program of the machine stays `tesseract` and
+Paddle stands in the door for the user who wants the Chinese scans read right.
+
 The figure of a pdf is read too: the picture is taken out of the page and given
 to the model that sees, and what that model says becomes a block of the
 document — so what is inside a picture can be found by a search. A picture that

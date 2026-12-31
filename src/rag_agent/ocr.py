@@ -16,14 +16,22 @@ Two things are said when they are not there: the program is a program of the
 machine (like the one that reads the old office files), and the rasterizer is
 an extra of the package. A page that was not read is named, and never dropped
 without a word.
+
+The program of the machine speaks the tongue it speaks: the program of
+tesseract answers with a table, the program of paddle answers with a file of
+json. The agent asks in the ways it knows, and the way that answers is the
+way the program speaks — so a heavier program may be pinned at the door
+without the agent carrying it.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
-from dataclasses import dataclass
+import tempfile
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -76,6 +84,25 @@ PAGE = 3
 
 WORD = 5
 """The level of a row of the table of the program that is a word."""
+
+DIALECTS = ("tesseract", "paddle")
+"""The tongues the agent speaks to the program of the machine.
+
+The program of tesseract takes the picture on its pipe and answers with a
+table; the program of paddle takes a file and answers with a file of json.
+They are asked in turn, and the one that answers is the one that reads — so
+a heavier program may be pinned at the door without the agent carrying it.
+"""
+
+GAP = 1.4
+"""How much bigger than its own height the blank between two lines must be
+for the words below it to be a block of their own.
+
+The program of paddle says a line at a time and says nothing about the
+blocks of the layout, so the blocks are made here: the blank between two
+lines is the loudest of the signs of the layout, and the words decide
+whether the sentence ended there (§16 R30).
+"""
 
 
 class OcrError(RuntimeError):
@@ -314,19 +341,170 @@ def _draw(path: Path | str, number: int, dpi: int = DPI) -> tuple[bytes, float, 
 
 
 def _run(picture: bytes, found: str = "") -> list[Word]:
-    """The words of the program: the picture goes in, the words come out."""
+    """The words of the program: the picture goes in, the words come out.
+
+    The program of the machine is asked in the ways the agent knows: the
+    program of tesseract first, then the program of paddle. The way that
+    answers is the way the program speaks, and a program that speaks
+    neither is not a program that can read.
+    """
     program_path = found or program()
     if not program_path:
         raise OcrError(scan.NO_PROGRAM, NOT_THERE.format(program=PROGRAM))
 
+    reason = ""
+    for dialect in DIALECTS:
+        try:
+            if dialect == "tesseract":
+                return _tesseract(picture, program_path)
+            return _paddle(picture, program_path)
+        except _NoAnswer as error:
+            reason = reason or str(error)
+    raise OcrError(scan.NO_ANSWER, f"the OCR program {program_path} did not answer: {reason}")
+
+
+class _NoAnswer(RuntimeError):
+    """The program did not answer in the way it was asked.
+
+    It is not the end of the road: the program of the machine may speak
+    another tongue, and the other tongues are asked after this one.
+    """
+
+
+def _tesseract(picture: bytes, program_path: str) -> list[Word]:
+    """The words of the program of tesseract: the picture goes in the pipe.
+
+    The program is asked for a language, and the plain one is asked again
+    when it does not know the first one: the words of the program are the
+    words of the page, and a page of Chinese is not read in English.
+    """
     reason = ""
     for language in LANGUAGES:
         command = [program_path, "stdin", "stdout", "-l", language, "--psm", str(PAGE), "tsv"]
         try:
             done = subprocess.run(command, input=picture, capture_output=True, timeout=TIMEOUT, check=False)
         except (OSError, subprocess.SubprocessError) as error:
-            raise OcrError(scan.NO_ANSWER, f"the OCR program {PROGRAM} did not answer: {error}") from error
+            raise _NoAnswer(f"the OCR program {program_path} did not answer: {error}") from error
         if done.returncode == 0:
             return parse(done.stdout.decode("utf-8", "replace"))
         reason = done.stderr.decode("utf-8", "replace").strip()
-    raise OcrError(scan.NO_ANSWER, f"the OCR program {PROGRAM} did not answer: {reason}")
+    raise _NoAnswer(reason or f"the OCR program {program_path} did not answer")
+
+
+def _paddle(picture: bytes, program_path: str) -> list[Word]:
+    """The words of the program of paddle: the picture goes in as a file.
+
+    The program of paddle takes a file and not a pipe, and it writes its
+    answer in a file of json: it says where every line of the page stands
+    and how sure it is of it.
+    """
+    with tempfile.TemporaryDirectory(prefix="rag-ocr-") as room:
+        folder = Path(room)
+        page = folder / "page.png"
+        page.write_bytes(picture)
+        answer = folder / "answer"
+        command = [
+            program_path,
+            "ocr",
+            "-i",
+            str(page),
+            "--save_path",
+            str(answer),
+            "--use_doc_orientation_classify",
+            "False",
+            "--use_doc_unwarping",
+            "False",
+            "--use_textline_orientation",
+            "False",
+        ]
+        try:
+            done = subprocess.run(command, capture_output=True, timeout=TIMEOUT, check=False)
+        except (OSError, subprocess.SubprocessError) as error:
+            raise _NoAnswer(f"the OCR program {program_path} did not answer: {error}") from error
+        if done.returncode != 0:
+            raise _NoAnswer(done.stderr.decode("utf-8", "replace").strip() or "the program did not answer")
+        files = sorted(answer.glob("*_res.json")) if answer.exists() else []
+        if not files:
+            raise _NoAnswer(f"the OCR program {program_path} did not answer")
+        try:
+            said = json.loads(files[0].read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise _NoAnswer(f"the answer of the OCR program {program_path} is not json: {error}") from error
+    return _lines_of_paddle(said)
+
+
+def _lines_of_paddle(said: Any) -> list[Word]:
+    """The lines of the page, read by the program of paddle.
+
+    The program says a line at a time: where the line stands and how sure
+    it is of it. The sure is a number between zero and one, and the words
+    of the agent count it by a hundred, so the same threshold means the
+    same thing in the two programs.
+    """
+    if not isinstance(said, dict):
+        return []
+    res = said.get("res", said)
+    if not isinstance(res, dict):
+        return []
+    texts = res.get("rec_texts", [])
+    scores = res.get("rec_scores", [])
+    boxes = res.get("rec_boxes") or res.get("rec_polys", [])
+    found: list[Word] = []
+    for number, text in enumerate(texts):
+        score = float(scores[number]) if number < len(scores) else 0.0
+        if score * 100 < CONFIDENCE:
+            # A line the program is not sure of is a guess, and a guess in
+            # the middle of a paragraph is a sentence that was never written.
+            continue
+        place = _place_of(boxes, number)
+        if place is None:
+            continue
+        left, top, right, bottom = place
+        found.append(Word(str(text), left, top, right - left, bottom - top, score * 100))
+    return _blocks_of(found)
+
+
+def _place_of(boxes: Any, number: int) -> tuple[float, float, float, float] | None:
+    """Where a line of the page stands: the box of it, in dots of the picture.
+
+    The program may say the box as four numbers or as four corners, and
+    both are the place of the line.
+    """
+    if not isinstance(boxes, list) or number >= len(boxes):
+        return None
+    box = boxes[number]
+    try:
+        if len(box) == 4 and all(isinstance(number, (int, float)) for number in box):
+            left, top, right, bottom = (float(number) for number in box)
+            return left, top, right, bottom
+        corners = [(float(point[0]), float(point[1])) for point in box]
+        return (
+            min(x for x, _ in corners),
+            min(y for _, y in corners),
+            max(x for x, _ in corners),
+            max(y for _, y in corners),
+        )
+    except (TypeError, ValueError, IndexError):
+        return None
+
+
+def _blocks_of(words: list[Word]) -> list[Word]:
+    """The blocks of the page: the runs of lines that stand together.
+
+    The program of paddle says a line at a time and says nothing about the
+    blocks of the layout, so the blocks are made here: a line that stands
+    far from the line above it begins a block of its own. The words of the
+    block are one block for the reader of the pdf, and whether the sentence
+    ended there is the words' business (§16 R30).
+    """
+    found: list[Word] = []
+    block = 0
+    previous: Word | None = None
+    for number, word in enumerate(words):
+        if previous is not None:
+            blank = word.top - (previous.top + previous.height)
+            if blank > GAP * previous.height:
+                block += 1
+        found.append(replace(word, block=block, paragraph=block, line=number))
+        previous = word
+    return found

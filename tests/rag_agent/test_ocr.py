@@ -15,7 +15,7 @@ import pytest
 from rag_agent import document, loader, ocr, scan
 
 from .documents import pdf_placed
-from .programs import PAGE, SCALE, on_the_path, program, table, without_the_path
+from .programs import PAGE, SCALE, on_the_path, paddle_program, program, table, without_the_path
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("pymupdf") is None,
@@ -228,6 +228,68 @@ def test_the_blocks_of_the_program_are_the_paragraphs_of_a_scan(tmp_path, monkey
         "the first paragraph of the page. and the words that follow them",
         "the second paragraph of the page. and the words that follow it",
     ]
+
+
+def test_the_program_that_speaks_paddle_is_the_program_that_reads(tmp_path, monkeypatch):
+    """A program that speaks another tongue is asked in that tongue.
+
+    The program of paddle takes a file and not a pipe, and it writes its
+    answer in a file of json. The agent asks the program of the machine in
+    the ways it knows, and the way that answers is the way it speaks.
+    """
+    pinned = paddle_program(tmp_path, [(70, 600, 20, "the words of the scan")])
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("RAG_AGENT_HOME", str(home))
+    (home / "settings.yaml").write_text(f"ocr_program: {pinned}\n", encoding="utf-8")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    lines = ocr.read(path, 1)
+
+    assert [line.text for line in lines] == ["the words of the scan"]
+    assert lines[0].x == pytest.approx(70, abs=1)
+    assert lines[0].y == pytest.approx(600, abs=1)
+
+
+def test_a_line_of_paddle_the_program_is_not_sure_of_is_left_out(tmp_path, monkeypatch):
+    """A line the program is not sure of is a guess, and a guess is not a word."""
+    pinned = paddle_program(tmp_path, [(70, 600, 20, "a word of the page")], sure=0.2)
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("RAG_AGENT_HOME", str(home))
+    (home / "settings.yaml").write_text(f"ocr_program: {pinned}\n", encoding="utf-8")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    assert ocr.read(path, 1) == []
+
+
+def test_the_lines_of_paddle_are_blocks_of_their_own(tmp_path, monkeypatch):
+    """The program of paddle says a line at a time: the blocks are made here.
+
+    A line that stands far from the line above it begins a block of its
+    own: the blank between two lines is the loudest of the signs of the
+    layout, and the words decide whether the sentence ended there.
+    """
+    pinned = paddle_program(
+        tmp_path,
+        [
+            (70, 600, 20, "the first paragraph of the page."),
+            (70, 580, 20, "and the words that follow them"),
+            (70, 520, 20, "the second paragraph of the page."),
+        ],
+    )
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("RAG_AGENT_HOME", str(home))
+    (home / "settings.yaml").write_text(f"ocr_program: {pinned}\n", encoding="utf-8")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]]))
+
+    lines = ocr.read(path, 1)
+
+    assert [line.block for line in lines] == [0, 0, 1]
 
 
 def test_the_page_is_not_drawn_when_the_program_is_not_on_the_machine(tmp_path, monkeypatch):

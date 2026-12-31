@@ -69,6 +69,47 @@ def program(tmp_path: Path, table: str, missing: str = "", always: bool = False)
     return path
 
 
+def paddle_program(
+    tmp_path: Path,
+    lines: list[tuple[float, float, float, str]],
+    sure: float = 0.99,
+) -> Path:
+    """The program of paddle: the one the test writes.
+
+    The program of paddle takes a file and not a pipe, and it writes its
+    answer in a file of json: it says where every line of the page stands
+    and how sure it is of it. It does not speak the tongue of tesseract, so
+    it stops when it is asked in that one.
+    """
+    said = []
+    for x, y, size, _text in lines:
+        left = round(x * SCALE)
+        bottom = round((PAGE[1] - y) * SCALE)
+        height = round(size * ocr.ASCENDER * SCALE)
+        said.append([left, bottom - height, left + 400, bottom])
+    answer = {
+        "rec_texts": [line[3] for line in lines],
+        "rec_scores": [sure] * len(lines),
+        "rec_boxes": said,
+    }
+    path = tmp_path / "paddleocr"
+    path.write_text(
+        "#!/usr/bin/env python3\n"
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        "if 'stdin' in sys.argv:\n"
+        "    raise SystemExit(1)\n"
+        "args = sys.argv[1:]\n"
+        "picture = args[args.index('-i') + 1]\n"
+        "folder = args[args.index('--save_path') + 1]\n"
+        "Path(folder).mkdir(parents=True, exist_ok=True)\n"
+        "name = Path(picture).stem\n"
+        f"Path(folder, name + '_res.json').write_text(json.dumps({answer!r}), encoding='utf-8')\n"
+    )
+    path.chmod(0o755)
+    return path
+
+
 def on_the_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     """The program of the machine is the one of the test, and the first of the path."""
     monkeypatch.setenv("PATH", f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}")
