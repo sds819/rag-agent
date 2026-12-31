@@ -141,8 +141,10 @@ items:
   # The paper of the arxiv stamp. The facts are the text layer of the pdf
   # (the letters) and the tables of it (nine of them, numbered in the
   # paper). The sentences are the body of the paper and two rows of the
-  # first table. The breaks are zero: the paragraphs of the document end
-  # with their sentences.
+  # first table. The breaks are two: the numbers of a figure are read as
+  # the table of it, and the prompts of the appendix have two columns that
+  # stand side by side — the two places where the page says a block
+  # changed and the words did not end a sentence.
   - id: r001
     document: 2210.03629v2.pdf
     sha256: 4430bc2c4450bd25047dc6e5c189296d59663e2a378c12557c7773752c8a369b
@@ -177,10 +179,11 @@ items:
       - "Standard 28.7 57.1"
       - "ReAct 27.4 60.9"
     letters: 86575
-    breaks: 0
+    breaks: 2
   # A book of words. The facts are the text layer of the pdf; the titles
-  # are the chapters and the little titles under them. The breaks are zero:
-  # the paragraphs of the document end with their sentences.
+  # are the chapters and the little titles under them. The breaks are two:
+  # the two formulas of the book stand on their own, and a formula ends
+  # without a mark of a sentence.
   - id: r002
     document: 投资的本质-段永平讲述投资的底层逻辑-_孙力科_.pdf
     sha256: 760369a660387d3731a5173c371b50b0a1decce1c49cd5b62cf0ad637de1349b
@@ -264,14 +267,14 @@ items:
       - "当然，寻找中小型公司，并不意味着就要找那些发展很一般的企业。"
       - "在过去二十年时间里，段永平几乎将手头的资金都集中投资在少数的项目上，其中还有一些是抱着玩一玩的态度。"
     letters: 132118
-    breaks: 0
+    breaks: 2
   # A book of pictures: there is no text in it at all, and the only words
   # are the ones the OCR program reads. The facts are written against that
   # program — its words (the letters), its sentences — so this item
   # measures what the reading loses on the way, and not whether the
-  # program read the book right. The breaks are zero: the paragraphs of
-  # the book end with their sentences, and the program reads a line at a
-  # time.
+  # program read the book right. The breaks are the ones the program
+  # leaves: it reads a line at a time, and a line of it ends in the
+  # middle of a sentence.
   - id: r003
     document: 醒与悟3.0.pdf
     sentences:
@@ -280,5 +283,5 @@ items:
       - "产品有价值，客户还是愿花大价钱"
       - "苹果手机，有多少人山寨"
       - "我们都说华为牛，其实华为所有的销售额加起来，只有和果公司的25分之1"
-    letters: 22435
-    breaks: 0
+    letters: 20237
+    breaks: 32
