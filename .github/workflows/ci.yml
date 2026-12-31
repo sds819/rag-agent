@@ -49,5 +49,12 @@ jobs:
       - name: the failure suites
         run: uv run rag-agent eval --suites
 
+      - name: the ruler of the reading
+        # The reading of the documents of the repository, measured against
+        # the facts of those documents: the sentences that have to survive
+        # the reading, the titles that have to be there, the paragraphs that
+        # must not end in the middle of a sentence.
+        run: uv run rag-agent reading --golden eval/reading.yaml --corpus eval/corpus --check
+
       - name: the floor of the baseline
         run: uv run rag-agent eval --rescore eval/baseline.json --check

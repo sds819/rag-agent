@@ -384,6 +384,34 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the failure suites",
         "zh": "失败分类套件",
     },
+    "reading": {
+        "en": "measure the reading of the documents",
+        "zh": "量文档读出来是什么样",
+    },
+    "the_golden_of_the_reading": {
+        "en": "the golden set of the readings",
+        "zh": "读的黄金集",
+    },
+    "the_corpus_of_the_reading": {
+        "en": "the folder of the documents that are read",
+        "zh": "要读的文档所在的目录",
+    },
+    "the_readings_are_measured": {
+        "en": "the readings are measured: {count} of {total} documents were here",
+        "zh": "读数已经量过：{total} 份文档里有 {count} 份在这台机器上",
+    },
+    "nothing_was_measured": {
+        "en": "no document was measured: a ruler that measures nothing is not a ruler",
+        "zh": "一条也没有量到：量不到东西的尺子不算尺子",
+    },
+    "the_annotation_is_stale": {
+        "en": "the annotation was made against another file: {count} documents are not scored",
+        "zh": "标注是照着另一份文件做的：{count} 份文档不计分",
+    },
+    "the_reading_is_not_ok": {
+        "en": "the reading is not what the document says: {count} documents",
+        "zh": "读出来的不像文档本来的样子：{count} 份文档",
+    },
     "suite_pass": {
         "en": "passed",
         "zh": "通过",

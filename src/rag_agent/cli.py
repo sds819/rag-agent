@@ -9,6 +9,7 @@ rag-agent talk               ask a question after a question: the talk is rememb
 rag-agent models             the models of the roles
 rag-agent web                the page that asks
 rag-agent migrate            bring an index of the old shape into a new one
+rag-agent reading            measure the reading of the documents
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from rag_agent import (
     memory,
     migrate,
     ocr,
+    reading,
     report,
     scan,
     suites,
@@ -51,6 +53,7 @@ DEFAULT_PORT = 8787
 DEFAULT_GOLDEN = "eval/golden.yaml"
 DEFAULT_CORPUS = "eval/corpus"
 DEFAULT_BASELINE = "eval/baseline.json"
+DEFAULT_READING = "eval/reading.yaml"
 EVAL_COLLECTION = "eval"
 """The collection of the evaluation: it is its own, so it never meets the index of the user."""
 
@@ -179,6 +182,12 @@ def _parser() -> argparse.ArgumentParser:
         action="store_true",
         help="a judge reads every answer and the pieces it was made of: it costs money",
     )
+
+    ruler = sub.add_parser("reading", help=words.text("reading"))
+    ruler.add_argument("--golden", default=DEFAULT_READING, help=words.text("the_golden_of_the_reading"))
+    ruler.add_argument("--corpus", default=DEFAULT_CORPUS, help=words.text("the_corpus_of_the_reading"))
+    ruler.add_argument("--json", default="", help="the file the measurements are written to")
+    ruler.add_argument("--check", action="store_true", help="the gate: the readings must be what the documents say")
 
     return parser
 
@@ -1060,6 +1069,40 @@ def _runs(args: Any, language: str) -> int:
     return 0
 
 
+def _reading(args: Any, language: str) -> int:
+    """The readings, measured against the facts of the documents.
+
+    The measure is free and offline: no model, no network, no money. It is
+    the gate a CI may run on every change. The documents of the user are not
+    in the folder of the project, so the ones that are not here are not
+    measured — they are not a failure and they are not a pass.
+    """
+    expectations = reading.load_golden(args.golden)
+    if not expectations:
+        print(words.text("the_golden_is_empty", language))
+        return 1
+    measurements = reading.run(expectations, args.corpus)
+    here = [one for one in measurements if one.here]
+    stale = [one for one in measurements if one.stale]
+    bad = [one for one in measurements if one.here and not one.ok and not one.stale]
+    print(words.text("the_readings_are_measured", language).format(count=len(here), total=len(measurements)))
+    print(reading.table(measurements))
+    if args.json:
+        _write_json(args.json, [reading.words_of(one) for one in measurements])
+    if not here:
+        """A ruler that measures nothing is not a ruler."""
+        print(words.text("nothing_was_measured", language))
+        return 1
+    if stale:
+        """The annotation was made against another file: the numbers are of another document."""
+        print(words.text("the_annotation_is_stale", language).format(count=len(stale)))
+        return 1
+    if bad and args.check:
+        print(words.text("the_reading_is_not_ok", language).format(count=len(bad)))
+        return 1
+    return 0
+
+
 def _suites(language: str) -> int:
     """The failure suites: the eight ways a RAG agent goes wrong.
 
@@ -1462,6 +1505,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.rescore:
             return _rescore(args, language)
         return _eval(args, language)
+    if args.command == "reading":
+        return _reading(args, language)
     if args.command == "web":
         from rag_agent import web
 

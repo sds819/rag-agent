@@ -1,0 +1,230 @@
+"""The ruler of the reading: what a reading of a document must show.
+
+A document read badly is cut badly, and a piece cut badly is a piece that no
+search can find. The ruler measures the text of a reading — the text of the
+reader of the agent, or the markdown of another program — against the facts
+of the document.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+
+import pytest
+
+from rag_agent import cli, loader, reading, words
+
+from .documents import pdf_placed
+
+TEXT = """# The title of the document
+
+The first paragraph of the document says a whole thing.
+
+## A little title
+
+The second paragraph stands under the little title.
+
+| A | B |
+| --- | --- |
+| 1 | 2 |
+"""
+
+
+def _golden(tmp_path, name: str, body: str) -> str:
+    """A golden set of one document, written to a file of its own."""
+    path = tmp_path / f"{name}.yaml"
+    path.write_text(body, encoding="utf-8")
+    return str(path)
+
+
+def test_a_reading_says_what_it_has():
+    """A reading has titles, tables, paragraphs and letters."""
+    found = reading.of_text(TEXT)
+
+    assert found.titles == ("The title of the document", "A little title")
+    assert found.tables == 1
+    assert found.paragraphs == 2
+    assert found.letters == len("".join(TEXT.split()))
+
+
+def test_a_paragraph_that_ends_in_the_middle_of_a_sentence_is_a_break():
+    """A paragraph that ends with a word may go on: the reader cut it."""
+    assert reading.cut("The sentence is not over")
+    assert not reading.cut("The sentence is over.")
+    assert reading.cut("这句话没有说完")
+    assert not reading.cut("这句话说完了。")
+    assert not reading.cut("- a list is not a paragraph that was cut")
+
+
+def test_the_words_of_a_reading_are_counted_without_their_spaces():
+    """The spaces of a reader are not its words: a Chinese book is counted the same way."""
+    assert reading.bare("一 二 三") == "一二三"
+    assert reading.folded("Introduction") == reading.folded("I NTRODUCTION")
+
+
+def test_the_sentences_that_are_not_there_are_named():
+    """A reading that lost a sentence says which one it lost."""
+    expectation = reading.Expectation(
+        id="r001",
+        document="a.md",
+        sentences=("The first paragraph of the document says a whole thing.", "A sentence that is not there."),
+    )
+
+    measurement = reading.measure(reading.of_text(TEXT), expectation)
+
+    assert measurement.coverage == 0.5
+    assert measurement.missing == ("A sentence that is not there.",)
+    assert not measurement.ok
+
+
+def test_the_titles_must_come_in_the_order_of_the_document():
+    """A reader that read two columns the wrong way round has all the titles and none of the order."""
+    reading_text = "# Second\n\n# First\n"
+    expectation = reading.Expectation(id="r001", document="a.md", titles=("First", "Second"))
+
+    measurement = reading.measure(reading.of_text(reading_text), expectation)
+
+    assert measurement.titles_found == 2
+    assert not measurement.titles_missing
+    assert not measurement.order
+    assert not measurement.ok
+
+
+def test_the_titles_that_the_document_does_not_have_are_told():
+    """The marks of the cover are not the titles of the document."""
+    expectation = reading.Expectation(id="r001", document="a.md", titles=("The title of the document",))
+
+    measurement = reading.measure(reading.of_text(TEXT), expectation)
+
+    assert measurement.titles_missing == ()
+    assert measurement.titles_extra == ("A little title",)
+
+
+def test_a_document_that_is_not_here_is_not_measured(tmp_path):
+    """The books of the user are not in the folder of the project: they are skipped."""
+    expectation = reading.Expectation(id="r001", document="the_book.pdf")
+
+    found = reading.run([expectation], tmp_path)
+
+    assert len(found) == 1
+    assert not found[0].here
+    assert not found[0].ok
+
+
+def test_the_annotation_is_stale_when_the_file_is_another_one(tmp_path):
+    """The facts were written against that file: another file is another document."""
+    (tmp_path / "a.md").write_text(TEXT, encoding="utf-8")
+    expectation = reading.Expectation(id="r001", document="a.md", sha256="0" * 64)
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].here
+    assert found[0].stale
+    assert not found[0].ok
+
+
+def test_the_reading_of_a_pdf_is_measured(tmp_path):
+    """A pdf is read by the reader of the agent, and the ruler measures what it read."""
+    if importlib.util.find_spec("pypdf") is None:
+        pytest.skip("the reader of the pdf is not installed")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [
+                    (50, 600, 20, "The title of the document"),
+                    (50, 560, 12, "The first paragraph of the document says a whole thing."),
+                    (70, 540, 12, "The second paragraph stands under the little title."),
+                ]
+            ]
+        )
+    )
+    expectation = reading.Expectation(
+        id="r001",
+        document="a.pdf",
+        titles=("The title of the document",),
+        sentences=("The first paragraph of the document says a whole thing.",),
+    )
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].here
+    assert found[0].titles_found == 1
+    assert found[0].coverage == 1.0
+
+
+def test_the_command_measures_the_documents_of_the_folder(tmp_path, capsys):
+    """The command is the gate: it says what it measured, and it says that it is over."""
+    (tmp_path / "a.md").write_text(TEXT, encoding="utf-8")
+    golden = _golden(
+        tmp_path,
+        "golden",
+        f"""
+items:
+  - id: r001
+    document: a.md
+    sha256: {hashlib.sha256(TEXT.encode("utf-8")).hexdigest()}
+    titles: ["The title of the document"]
+    sentences: ["The first paragraph of the document says a whole thing."]
+""",
+    )
+
+    code = cli.main(["--lang", "en", "reading", "--golden", golden, "--corpus", str(tmp_path), "--check"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "1 of 1 documents were here" in out
+
+
+def test_the_command_fails_when_the_reading_is_not_what_the_document_says(tmp_path, capsys):
+    """A reading that lost a sentence is not the document."""
+    (tmp_path / "a.md").write_text(TEXT, encoding="utf-8")
+    golden = _golden(
+        tmp_path,
+        "golden",
+        """
+items:
+  - id: r001
+    document: a.md
+    sentences: ["A sentence that is not there."]
+""",
+    )
+
+    code = cli.main(["--lang", "en", "reading", "--golden", golden, "--corpus", str(tmp_path), "--check"])
+
+    assert code == 1
+
+
+def test_the_command_says_that_it_measured_nothing(tmp_path, capsys):
+    """A ruler that measures nothing is not a ruler."""
+    golden = _golden(
+        tmp_path,
+        "golden",
+        """
+items:
+  - id: r001
+    document: a.md
+""",
+    )
+
+    code = cli.main(["--lang", "en", "reading", "--golden", golden, "--corpus", str(tmp_path)])
+
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "no document was measured" in out
+
+
+def test_the_words_of_the_command_are_in_both_languages():
+    """Every word of the command exists in English and in Chinese."""
+    for key in ("reading", "the_golden_of_the_reading", "the_corpus_of_the_reading", "nothing_was_measured"):
+        assert words.WORDS[key]["en"]
+        assert words.WORDS[key]["zh"]
+
+
+def test_the_reading_of_a_markdown_file_is_the_file(tmp_path):
+    """The reader of the markdown keeps the words of the file."""
+    path = tmp_path / "a.md"
+    path.write_text(TEXT, encoding="utf-8")
+
+    assert loader.read(path).text == TEXT

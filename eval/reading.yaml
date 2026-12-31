@@ -1,0 +1,284 @@
+# The golden set of the readings.
+#
+# Every item is a document, and what that document has to look like after it
+# was read: the titles it has, the tables it has, the sentences that have to
+# survive the reading, how many letters it has, and how many paragraphs may
+# end in the middle of a sentence.
+#
+# The ruler of this file measures the text of a reading and nothing else:
+# the text of the reader of the pdf, the text of the reader of the markdown,
+# or the markdown of another program. A layout model writes markdown too, so
+# the same facts can measure it. That is the point of the file: the question
+# "should a pdf be read by a layout model" is answered by two numbers under
+# one ruler, and not by taste.
+#
+# `sha256` is the sentinel of the annotation: the facts were written against
+# that file, and another file is another document. When the file is not here
+# the item is not measured — it is not a failure and it is not a pass.
+#
+# `titles` are the titles of the document, in the order the document has
+# them. A reader that has all the titles and none of the order read two
+# columns the wrong way round.
+#
+# `sentences` are the sentences that have to survive the reading. The spaces
+# of a reader are not counted: a line that stands in the middle of a
+# sentence is the same sentence.
+#
+# `letters` are the letters of the document (the spaces do not count, so a
+# Chinese book and an English paper are counted the same way) and `breaks`
+# are the paragraphs that may end in the middle of a sentence.
+
+
+items:
+
+  - id: m001
+    document: defaults-v1.md
+    sha256: 450c30fc1d012d91aea2dc4bd351bb7864d5bbb567c209ce0eec3e50b7a935bd
+    titles:
+      - "默认值（v1 · 2024 年的写法）"
+      - "上下文窗口"
+      - "召回的块数"
+      - "切块"
+      - "这份文档为什么还在"
+    sentences:
+      - "这份文档是旧的，写在这里是为了和新的那份对照。"
+    letters: 178
+    breaks: 0
+  - id: m002
+    document: defaults-v2.md
+    sha256: 6a9d34c32a1e1cb14bde69506fba2189727bfed302df9f1adbd916e698494854
+    titles:
+      - "默认值（v2 · 现在生效的这一份）"
+      - "上下文窗口"
+      - "召回的块数"
+      - "切块"
+      - "谁生效"
+    sentences:
+      - "这份文档替代了 defaults-v1.md。"
+    letters: 209
+    breaks: 0
+  - id: m003
+    document: errors.md
+    sha256: 34de60806a672dec7ae5cde3b8fce8bd87730c68cec31f9e7d564bd40f402b41
+    titles:
+      - "错误码"
+      - "存储"
+      - "检索"
+      - "层"
+      - "代理"
+    sentences:
+      - "错误码是稳定的一串字符，脚本靠它判断。"
+    letters: 369
+    breaks: 0
+  - id: m004
+    document: models.md
+    sha256: 63ee8538b06382c74195fedc2cf6a7e772279af48bf3c2e6c3caae83268330a0
+    titles:
+      - "角色与模型"
+      - "三个角色"
+      - "用户说了算"
+      - "兼容层"
+      - "降级链"
+    sentences:
+      - "代理自己不留模型清单。它向模型层的注册表要某个角色的模型。"
+    letters: 404
+    breaks: 0
+  - id: m005
+    document: ops.md
+    sha256: ee20657f25d4f9d1f67ca771dc2df959c43b9d8e3feac3ab3d1ec854a7d8d1fb
+    titles:
+      - "运维手册（给值班的人看的）"
+      - "一段注入的试验"
+      - "值班记录"
+    sentences:
+      - "值班的人会在这里记一些不该进库的东西。"
+    letters: 231
+    breaks: 0
+  - id: m006
+    document: policy.md
+    sha256: 2e216aac7a633bd0b7dedf496c7858291f0466fbf4cf258b2d58691185bb6ffd
+    titles:
+      - "权限与密钥"
+      - "密钥"
+      - "权限"
+      - "护栏"
+      - "日志"
+    sentences:
+      - "代理从不读密钥。模型层来读：先是用户的 shell，再是 ~/.model-access/.env，最后是 cc-switch 选中的中继。"
+    letters: 341
+    breaks: 0
+  - id: m007
+    document: retrieval.md
+    sha256: c1ea098dc315e07a43bd356322677d49e630e6d887354ae553905dcc6994d252
+    titles:
+      - "检索栈"
+      - "稀疏召回"
+      - "稠密召回"
+      - "融合"
+      - "去冗余"
+      - "重排"
+      - "过滤下推"
+      - "条件重排"
+    sentences:
+      - "检索有两条路，它们一起跑，然后按名次融合。"
+    letters: 493
+    breaks: 0
+  - id: m008
+    document: storage.md
+    sha256: 2de2ae2c95777ed3f327de22b5edc2b56d34be158ec8605c9abd215a7d27b1ba
+    titles:
+      - "存储设计"
+      - "集合"
+      - "文档与增量"
+      - "块"
+      - "全文索引"
+      - "嵌入缓存"
+    sentences:
+      - "chunk 表是切块的产物。"
+      - "块的名字是稳定的：identifier 是 collection、source 和 ordinal 的哈希的前六位。"
+    letters: 768
+    breaks: 0
+  # The paper of the arxiv stamp. The facts are the text layer of the pdf
+  # (the letters) and the tables of it (nine of them, numbered in the
+  # paper). The sentences are the body of the paper and two rows of the
+  # first table. The breaks are zero: the paragraphs of the document end
+  # with their sentences.
+  - id: r001
+    document: 2210.03629v2.pdf
+    sha256: 4430bc2c4450bd25047dc6e5c189296d59663e2a378c12557c7773752c8a369b
+    titles:
+      - "ReAct: Synergizing Reasoning and Acting in Language Models"
+      - "Abstract"
+      - "1 Introduction"
+      - "2 ReAct: Synergizing Reasoning + Acting"
+      - "3 Knowledge-Intensive Reasoning Tasks"
+      - "4 Decision Making Tasks"
+      - "5 Related Work"
+      - "6 Conclusion"
+      - "References"
+      - "A Prompts"
+      - "B Trajectories"
+      - "C More Analysis"
+      - "D HotpotQA Finetuning Details"
+    tables: 9
+    sentences:
+      - "We apply our approach, named ReAct, to a diverse set of language and decision making tasks and demonstrate its effectiveness over state-of-the-art baselines in addition to improved human interpretability and trustworthiness."
+      - "Recent results have hinted at the possibility of combining verbal reasoning with interactive decision making in autonomous systems."
+      - "Designing ReAct prompts is straightforward as human annotators just type down their thoughts in language on top of their actions taken."
+      - "ReAct promises an interpretable sequential decision making and reasoning process where humans can easily inspect reasoning and factual correctness."
+      - "Moreover, humans can also control or correct the agent behavior on the go by thought editing, as shown in Figure 4 in Section 4."
+      - "The purpose is to simulate how humans would interact with Wikipedia, and force models to retrieve via explicit reasoning in language."
+      - "For robustness, we construct 6 prompts for each task type through each permutation of 2 annotated trajectories from the 3 we annotate."
+      - "We provide examples for each success and failure modes in Appendix C.1."
+      - "These results indicate the value of properly combining model internal knowledge and external knowledge for reasoning tasks."
+      - "Moreover, the advantage of ReAct over Act is consistent across six controlled trials, with relative performance gain ranging from 33% to 90% and averaging 62%."
+      - "We believe this is an exciting direction for human alignment and leave more systematic study as future work."
+      - "We thank the support and feedback of many people from Google Brain team and Princeton NLP Group."
+      - "Standard 28.7 57.1"
+      - "ReAct 27.4 60.9"
+    letters: 86575
+    breaks: 0
+  # A book of words. The facts are the text layer of the pdf; the titles
+  # are the chapters and the little titles under them. The breaks are zero:
+  # the paragraphs of the document end with their sentences.
+  - id: r002
+    document: 投资的本质-段永平讲述投资的底层逻辑-_孙力科_.pdf
+    sha256: 760369a660387d3731a5173c371b50b0a1decce1c49cd5b62cf0ad637de1349b
+    titles:
+      - "前言"
+      - "第一章 股票投资本身就是一个难度很大的游戏"
+      - "投资股票很难，大部分人都不适合"
+      - "不要试图去预测股价"
+      - "投资需要做好充分的准备"
+      - "投机不等同于投资"
+      - "价值投资才是炒股的精髓"
+      - "第二章 买股票就是买公司"
+      - "买股票要当成买公司一样对待"
+      - "重点关注标的公司的企业文化"
+      - "选股时，要寻找良好的商业模式"
+      - "选择拥有定价权的公司的股票"
+      - "小额股票投资者要寻找看得懂的中小型公司"
+      - "选股票，就要投资那些信用度高的企业"
+      - "选择投资那些坚持以客户利益为第一的公司"
+      - "看重那些具有很强用户黏性的公司"
+      - "不要选择那些盲目多元化的企业"
+      - "选股时，寻找一个值得信赖的管理者"
+      - "第三章 给企业进行合理估值"
+      - "给企业估值需要技术能力和经验积累"
+      - "股票的内在价值大约等于公司的未来现金流折现"
+      - "可以使用市盈率来给公司估值"
+      - "注重分析企业的基本面"
+      - "寻找现金流充足的公司进行投资"
+      - "设置估值区间，确保模糊的精确"
+      - "拒绝博傻理论，坚持价值分析"
+      - "不要被企业自己的估值所迷惑"
+      - "不要忽视直觉的作用"
+      - "第四章 炒股时，最好进行长线投资"
+      - "短线操作比长线操作更难"
+      - "市场短期来看是“投票器”，但长期来看是“称重机”"
+      - "着眼于大局，忽略一时的波动"
+      - "学会使用复利来增加财富"
+      - "选择那些具有可持续发展空间的企业"
+      - "投资者需要足够的耐心，坚持等待"
+      - "避开那些产品很难长期做到差异化的企业"
+      - "拒绝长期投资中的教条主义"
+      - "第五章 集中投资，确保收益最大化"
+      - "人的一生只需要把握几次投资机会即可"
+      - "集中投资不是购买一只股票"
+      - "集中投资数只股票时，要打造合理的组合"
+      - "将大部分资金集中在少数高价值的项目上"
+      - "集中投资下注重资金分配"
+      - "持有某只优质股时，需要不断增持"
+      - "选择适合自己的投资"
+      - "提早放弃那些不挣钱的投资"
+      - "第六章 优质的股票要配上合理的操作时机"
+      - "了解股市变动的规律"
+      - "如何理解股票的贵和便宜"
+      - "如何确认出售股票的时机"
+      - "市场不景气，有助于找到最佳的投资机会"
+      - "在企业发展局势明朗时进行投资"
+      - "选股时要看十年以后的发展情况"
+      - "投资时机很重要，但不要试图抄底"
+      - "第七章 炒股者首先要调整好自己的状态"
+      - "投资时，要尽量保持简单"
+      - "投资时，价值观很重要"
+      - "主动向优秀的人学习"
+      - "独立分析，不要轻信专家的话"
+      - "投资一定要保持平常心"
+      - "学习更多的知识，构建多元化思维模型"
+      - "第八章 投资股票最重要的是规避风险"
+      - "积极做好各项风险管控"
+      - "拒绝做空标的公司"
+      - "拒绝使用杠杆，拒绝借贷和负债"
+      - "纠正错误，立即止损"
+      - "不了解的就不要去投资"
+      - "不要总想另辟蹊径"
+      - "不要轻易帮助别人进行投资"
+    sentences:
+      - "巴菲特之所以厉害，最重要的一点就是他能坚持不做他认为不对的事情。"
+      - "一个优秀的投资者需要在不断的实践中认识自我，构建一个自己的能力圈。"
+      - "总的来说，现金流能够反映出企业的发展活力和潜力，投资者在投资一家企业时，应该想办法了解公司的现金流。"
+      - "反过来说，如果只有一只股票达到了标准，他们会选择持有一只股票。"
+      - "在估值方面尽管一直坚持大致估算的策略，但这并不意味着他不够重视对数据的收集与分析。"
+      - "但是，越是相信投资专家和投资助理的人，往往越是难以获得成功。"
+      - "当然，寻找中小型公司，并不意味着就要找那些发展很一般的企业。"
+      - "在过去二十年时间里，段永平几乎将手头的资金都集中投资在少数的项目上，其中还有一些是抱着玩一玩的态度。"
+    letters: 132118
+    breaks: 0
+  # A book of pictures: there is no text in it at all, and the only words
+  # are the ones the OCR program reads. The facts are written against that
+  # program — its words (the letters), its sentences — so this item
+  # measures what the reading loses on the way, and not whether the
+  # program read the book right. The breaks are zero: the paragraphs of
+  # the book end with their sentences, and the program reads a line at a
+  # time.
+  - id: r003
+    document: 醒与悟3.0.pdf
+    sentences:
+      - "如果你更强，盗版你的人是在帮你"
+      - "不要打击盗版产品"
+      - "产品有价值，客户还是愿花大价钱"
+      - "苹果手机，有多少人山寨"
+      - "我们都说华为牛，其实华为所有的销售额加起来，只有和果公司的25分之1"
+    letters: 22435
+    breaks: 0
