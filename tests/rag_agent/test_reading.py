@@ -105,6 +105,46 @@ def test_the_sentences_that_are_not_there_are_named():
     assert not measurement.ok
 
 
+def test_the_breaks_of_a_document_are_not_judged_when_nothing_is_said():
+    """Nothing said about the breaks is nothing judged.
+
+    The breaks of a scan are the breaks the OCR program leaves, and two
+    programs leave two different ones — the standard of a scan is not the
+    document, it is the program (§13.8).
+    """
+    cut = "The paragraph is not over\n\nand the words go on\n"
+    expectation = reading.Expectation(id="r003", document="a.md", breaks=None)
+
+    measurement = reading.measure(reading.of_text(cut), expectation)
+
+    assert measurement.breaks == 1
+    assert measurement.breaks_allowed is None
+    assert measurement.ok
+
+    strict = reading.Expectation(id="r003", document="a.md", breaks=0)
+
+    assert not reading.measure(reading.of_text(cut), strict).ok
+
+
+def test_the_annotation_that_says_nothing_about_the_breaks_is_read_as_it_is(tmp_path):
+    """The golden of the readings says what it says: nothing is nothing."""
+    path = _golden(
+        tmp_path,
+        "nothing",
+        "items:\n"
+        "  - id: r001\n"
+        "    document: a.md\n"
+        "    sentences:\n"
+        "      - The first paragraph of the document says a whole thing.\n"
+        "    breaks:\n",
+    )
+
+    expectations = reading.load_golden(path)
+
+    assert expectations[0].breaks is None
+    assert expectations[0].sentences == ("The first paragraph of the document says a whole thing.",)
+
+
 def test_the_titles_must_come_in_the_order_of_the_document():
     """A reader that read two columns the wrong way round has all the titles and none of the order."""
     reading_text = "# Second\n\n# First\n"

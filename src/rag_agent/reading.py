@@ -79,8 +79,14 @@ class Expectation:
     """The sentences that must survive the reading."""
     letters: int = 0
     """How many letters the document has (the spaces do not count)."""
-    breaks: int = 0
-    """How many paragraphs may end in the middle of a sentence."""
+    breaks: int | None = 0
+    """How many paragraphs may end in the middle of a sentence.
+
+    Nothing is said about the breaks of a document when there is nothing to
+    say: the breaks of a scan are the breaks the OCR program leaves, and
+    two programs leave two different ones — the standard of a scan is not
+    the document, it is the program (see §13.8).
+    """
 
 
 @dataclass(frozen=True)
@@ -116,7 +122,7 @@ class Measurement:
     tables: int
     tables_expected: int
     breaks: int
-    breaks_allowed: int
+    breaks_allowed: int | None
     letters: int
     letters_expected: int
 
@@ -264,7 +270,7 @@ def measure(reading: Reading, expectation: Expectation) -> Measurement:
     coverage = 1.0 if not wanted else (wanted - len(missing)) / wanted
     titles_missing, order, titles_extra = _titles(reading.titles, expectation.titles)
     tables_ok = reading.tables >= expectation.tables
-    breaks_ok = reading.breaks <= expectation.breaks
+    breaks_ok = expectation.breaks is None or reading.breaks <= expectation.breaks
     letters_ok = True
     if expectation.letters:
         room = expectation.letters * TOLERANCE
@@ -330,10 +336,24 @@ def load_golden(path: str | Path) -> list[Expectation]:
                 tables=int(item.get("tables") or 0),
                 sentences=tuple(str(sentence) for sentence in item.get("sentences") or ()),
                 letters=int(item.get("letters") or 0),
-                breaks=int(item.get("breaks") or 0),
+                breaks=_breaks_of(item),
             )
         )
     return found
+
+
+def _breaks_of(item: dict[str, Any]) -> int | None:
+    """The breaks the annotation allows: nothing said is nothing judged.
+
+    A number says how many paragraphs may be cut in half. Nothing at all is
+    said when the document has no facts about it — the breaks of a scan are
+    the breaks the OCR program leaves, and they are not the words of the
+    document (§13.8).
+    """
+    raw = item.get("breaks", 0)
+    if raw is None:
+        return None
+    return int(raw)
 
 
 def of_file(path: Path, document: str) -> str:
@@ -445,7 +465,7 @@ def table(measurements: list[Measurement], language: str = "en") -> str:
                 f"{measurement.coverage:.3f}",
                 titles,
                 f"{measurement.tables}/{measurement.tables_expected}",
-                f"{measurement.breaks}/{measurement.breaks_allowed}",
+                f"{measurement.breaks}/{measurement.breaks_allowed if measurement.breaks_allowed is not None else '-'}",
                 f"{measurement.letters}/{measurement.letters_expected}",
                 mark,
             )

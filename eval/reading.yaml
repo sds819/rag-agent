@@ -269,12 +269,16 @@ items:
     letters: 132118
     breaks: 2
   # A book of pictures: there is no text in it at all, and the only words
-  # are the ones the OCR program reads. The facts are written against that
-  # program — its words (the letters), its sentences — so this item
-  # measures what the reading loses on the way, and not whether the
-  # program read the book right. The breaks are the ones the program
-  # leaves: it reads a line at a time, and a line of it ends in the
-  # middle of a sentence.
+  # are the ones the OCR program reads. The sentences are the ones the
+  # book says — a person read them off the pages — so this item says
+  # whether the reading is right, and not only whether it is steady
+  # (§13.8, §13.11). The letters are not known either: the book has no
+  # text layer to count, so the number is the middle of the two readings
+  # (the program of the machine reads 20237, the program of paddle reads
+  # 21311), and the band of ten per cent lets both of them pass. The
+  # breaks are not judged at all: they are the breaks the program leaves
+  # — it reads a line at a time, and a line of it ends in the middle of a
+  # sentence — and two programs leave two different ones.
   - id: r003
     document: 醒与悟3.0.pdf
     sentences:
@@ -282,6 +286,6 @@ items:
       - "不要打击盗版产品"
       - "产品有价值，客户还是愿花大价钱"
       - "苹果手机，有多少人山寨"
-      - "我们都说华为牛，其实华为所有的销售额加起来，只有和果公司的25分之1"
-    letters: 20237
-    breaks: 32
+      - "我们都说华为牛逼，其实华为所有的销售额加起来，只有苹果公司的25分之1"
+    letters: 20800
+    breaks:
