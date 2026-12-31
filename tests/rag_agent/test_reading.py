@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+from pathlib import Path
 
 import pytest
 
@@ -217,9 +218,39 @@ items:
 
 def test_the_words_of_the_command_are_in_both_languages():
     """Every word of the command exists in English and in Chinese."""
-    for key in ("reading", "the_golden_of_the_reading", "the_corpus_of_the_reading", "nothing_was_measured"):
+    for key in (
+        "reading",
+        "the_golden_of_the_reading",
+        "the_corpus_of_the_reading",
+        "nothing_was_measured",
+        "the_document",
+        "the_titles",
+        "the_breaks",
+    ):
         assert words.WORDS[key]["en"]
         assert words.WORDS[key]["zh"]
+
+
+def test_the_table_of_the_readings_speaks_both_languages():
+    """The table is words of the command too: they stand in both languages."""
+    expectation = reading.Expectation(id="r001", document="a.md")
+    measurements = reading.run([expectation], Path("/nowhere"))
+
+    english = reading.table(measurements)
+    chinese = reading.table(measurements, "zh")
+
+    assert "document" in english
+    assert "文档" in chinese
+    assert "not here" in english
+    assert "不在这台机器上" in chinese
+
+
+def test_the_columns_of_the_table_stand_in_a_row():
+    """A Chinese letter is two places wide: the table lines up anyway."""
+    assert reading.width_of("文档") == 4
+    assert reading.width_of("a.md") == 4
+    assert reading.width_of(reading.pad("文档", 10)) == 10
+    assert reading.width_of(reading.pad("a.md", 10)) == 10
 
 
 def test_the_reading_of_a_markdown_file_is_the_file(tmp_path):

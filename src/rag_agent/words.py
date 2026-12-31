@@ -412,6 +412,38 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the reading is not what the document says: {count} documents",
         "zh": "读出来的不像文档本来的样子：{count} 份文档",
     },
+    "the_sentences_that_stayed": {
+        "en": "sentences",
+        "zh": "句子还在",
+    },
+    "the_titles": {
+        "en": "titles",
+        "zh": "标题",
+    },
+    "the_tables": {
+        "en": "tables",
+        "zh": "表",
+    },
+    "the_breaks": {
+        "en": "cut in two",
+        "zh": "断在半句上",
+    },
+    "the_letters": {
+        "en": "letters",
+        "zh": "字",
+    },
+    "the_reading_is_right": {
+        "en": "as it should be",
+        "zh": "像该有的样子",
+    },
+    "the_reading_is_wrong": {
+        "en": "not as it should be",
+        "zh": "不像该有的样子",
+    },
+    "the_document_is_not_here": {
+        "en": "not here",
+        "zh": "不在这台机器上",
+    },
     "suite_pass": {
         "en": "passed",
         "zh": "通过",

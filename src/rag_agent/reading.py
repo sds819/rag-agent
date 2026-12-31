@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from rag_agent import loader
+from rag_agent import loader, words
 
 TOLERANCE = 0.1
 """How far the number of the letters may be from the number of the document."""
@@ -363,15 +364,34 @@ def _absent(expectation: Expectation) -> Measurement:
     )
 
 
-def table(measurements: list[Measurement]) -> str:
+def table(measurements: list[Measurement], language: str = "en") -> str:
     """The measurements as a table of text: one row per document."""
-    head = ("document", "cover", "titles", "tables", "breaks", "letters", "")
+    head = (
+        words.text("the_document", language),
+        words.text("the_sentences_that_stayed", language),
+        words.text("the_titles", language),
+        words.text("the_tables", language),
+        words.text("the_breaks", language),
+        words.text("the_letters", language),
+        "",
+    )
     rows: list[tuple[str, ...]] = [head]
     for measurement in measurements:
         if not measurement.here:
-            rows.append((measurement.document, "-", "-", "-", "-", "-", "not here"))
+            rows.append(
+                (
+                    measurement.document,
+                    "-",
+                    "-",
+                    "-",
+                    "-",
+                    "-",
+                    words.text("the_document_is_not_here", language),
+                )
+            )
             continue
         titles = f"{measurement.titles_found}/{measurement.titles_total}"
+        mark = words.text("the_reading_is_right" if measurement.ok else "the_reading_is_wrong", language)
         rows.append(
             (
                 measurement.document,
@@ -380,17 +400,27 @@ def table(measurements: list[Measurement]) -> str:
                 f"{measurement.tables}/{measurement.tables_expected}",
                 f"{measurement.breaks}/{measurement.breaks_allowed}",
                 f"{measurement.letters}/{measurement.letters_expected}",
-                "ok" if measurement.ok else "not ok",
+                mark,
             )
         )
-    widths = [max(len(row[at]) for row in rows) for at in range(len(head))]
+    widths = [max(width_of(row[at]) for row in rows) for at in range(len(head))]
     lines = []
     for at, row in enumerate(rows):
-        cells = [cell.ljust(widths[number]) for number, cell in enumerate(row)]
+        cells = [pad(cell, widths[number]) for number, cell in enumerate(row)]
         lines.append("  ".join(cells).rstrip())
         if at == 0:
             lines.append("  ".join("-" * width for width in widths))
     return "\n".join(lines)
+
+
+def width_of(text: str) -> int:
+    """The width of a text on the page: a Chinese letter is two places wide."""
+    return sum(2 if unicodedata.east_asian_width(char) in ("W", "F") else 1 for char in text)
+
+
+def pad(text: str, width: int) -> str:
+    """A text that stands in a column of the page."""
+    return text + " " * max(0, width - width_of(text))
 
 
 def words_of(measurement: Measurement) -> dict[str, Any]:

@@ -1086,7 +1086,7 @@ def _reading(args: Any, language: str) -> int:
     stale = [one for one in measurements if one.stale]
     bad = [one for one in measurements if one.here and not one.ok and not one.stale]
     print(words.text("the_readings_are_measured", language).format(count=len(here), total=len(measurements)))
-    print(reading.table(measurements))
+    print(reading.table(measurements, language))
     if args.json:
         _write_json(args.json, [reading.words_of(one) for one in measurements])
     if not here:
