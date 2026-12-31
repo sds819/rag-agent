@@ -57,6 +57,24 @@ def test_a_picture_in_a_reading_is_not_a_word_of_the_document():
     assert found.paragraphs == 1
 
 
+def test_a_table_in_a_html_is_a_table_of_the_document():
+    """A program may write its tables in html: the ruler reads them.
+
+    The tags of the html are the marks of the html and not the words of the
+    document, so the words of a cell have to join again before the ruler
+    looks for a sentence.
+    """
+    found = reading.of_text(
+        "# The title\n\n"
+        "<table><tbody><tr><td>Standard</td><td>28.7</td><td>57.1</td></tr></tbody></table>\n\n"
+        "The words of the page.\n"
+    )
+
+    assert found.tables == 1
+    assert found.paragraphs == 1
+    assert reading.bare("Standard 28.7 57.1") in reading.bare(found.text)
+
+
 def test_a_paragraph_that_ends_in_the_middle_of_a_sentence_is_a_break():
     """A paragraph that ends with a word may go on: the reader cut it."""
     assert reading.cut("The sentence is not over")

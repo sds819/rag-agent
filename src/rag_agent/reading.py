@@ -44,6 +44,23 @@ of it is not a word of the document. The ruler counts the words, so the
 picture is taken away before the counting.
 """
 
+EMPTY_TAG = re.compile(r"<[/]?[A-Za-z][^<>]*>\s*</[/]?[A-Za-z][^<>]*>")
+"""An empty pair of tags in a markdown: an anchor with nothing in it."""
+
+TAG = re.compile(r"<[/]?[A-Za-z][^<>]*>")
+"""The tags of a html in a markdown: the marks of the html, not the words.
+
+A program may write its tables in html. The tags are the marks of the html
+and not the words of the document, so the words inside a cell have to join
+again before the ruler looks for a sentence.
+
+A tag begins with a letter: the `<` of a formula is not a tag, and taking
+it for one would swallow the words of the document.
+"""
+
+HTML_TABLE = re.compile(r"<table\b|</table>", re.IGNORECASE)
+"""The marks of a table in html: the table of a markdown may be in html too."""
+
 
 @dataclass(frozen=True)
 class Expectation:
@@ -132,14 +149,16 @@ def of_text(text: str) -> Reading:
     the text says it ends: at the empty line, at a title, at a table.
 
     A picture in the markdown is the data of a picture and not a word of the
-    document, so it is taken away before anything is counted.
+    document, so it is taken away before anything is counted. The tags of a
+    html are the marks of the html and not words, so they are taken away
+    too, and a table in html is a table.
     """
     titles: list[str] = []
     tables = 0
     paragraphs: list[str] = []
     buffer: list[str] = []
     rows = False
-    plain = PICTURE.sub("", text)
+    plain = TAG.sub(" ", EMPTY_TAG.sub("", PICTURE.sub("", text)))
 
     def close() -> None:
         """The paragraph that was being read is a paragraph now."""
@@ -147,7 +166,23 @@ def of_text(text: str) -> Reading:
             paragraphs.append(" ".join(buffer))
             buffer.clear()
 
-    for line in plain.split("\n"):
+    inside = False
+    for raw in text.split("\n"):
+        if PICTURE.search(raw):
+            continue
+        marks = HTML_TABLE.findall(raw)
+        if marks:
+            for mark in marks:
+                if mark.lower().startswith("<table"):
+                    if not inside:
+                        tables += 1
+                        inside = True
+                else:
+                    inside = False
+            continue
+        if inside:
+            continue
+        line = TAG.sub(" ", EMPTY_TAG.sub("", raw))
         title = TITLE.match(line)
         if title:
             close()
