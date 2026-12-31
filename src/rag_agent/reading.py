@@ -36,6 +36,14 @@ TITLE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 NOT_WORDS = re.compile(r"^\s*(?:[-*+]\s|\d+[.)]\s|>|#{1,6}\s|```)")
 """The lines that are not the words of a paragraph: a list, a quote, a title, code."""
 
+PICTURE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+"""A picture in a markdown: the data of the picture, not the words of the document.
+
+A layout model writes the picture of a page into its markdown, and the data
+of it is not a word of the document. The ruler counts the words, so the
+picture is taken away before the counting.
+"""
+
 
 @dataclass(frozen=True)
 class Expectation:
@@ -122,12 +130,16 @@ def of_text(text: str) -> Reading:
     own with `#` in front of it, a table is a run of lines that begin with
     `|`, and a paragraph is what stands between them. A paragraph ends where
     the text says it ends: at the empty line, at a title, at a table.
+
+    A picture in the markdown is the data of a picture and not a word of the
+    document, so it is taken away before anything is counted.
     """
     titles: list[str] = []
     tables = 0
     paragraphs: list[str] = []
     buffer: list[str] = []
     rows = False
+    plain = PICTURE.sub("", text)
 
     def close() -> None:
         """The paragraph that was being read is a paragraph now."""
@@ -135,7 +147,7 @@ def of_text(text: str) -> Reading:
             paragraphs.append(" ".join(buffer))
             buffer.clear()
 
-    for line in text.split("\n"):
+    for line in plain.split("\n"):
         title = TITLE.match(line)
         if title:
             close()
@@ -153,9 +165,9 @@ def of_text(text: str) -> Reading:
             continue
         buffer.append(line.strip())
     close()
-    letters = sum(1 for char in text if not char.isspace())
+    letters = sum(1 for char in plain if not char.isspace())
     return Reading(
-        text=text,
+        text=plain,
         titles=tuple(titles),
         tables=tables,
         paragraphs=len(paragraphs),

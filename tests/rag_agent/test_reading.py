@@ -49,6 +49,14 @@ def test_a_reading_says_what_it_has():
     assert found.letters == len("".join(TEXT.split()))
 
 
+def test_a_picture_in_a_reading_is_not_a_word_of_the_document():
+    """The data of a picture is not a word: the ruler does not count it."""
+    found = reading.of_text("The words of the page.\n\n![a figure](data:image/png;base64,AAAABBBBCCCC)\n")
+
+    assert found.letters == len("Thewordsofthepage.")
+    assert found.paragraphs == 1
+
+
 def test_a_paragraph_that_ends_in_the_middle_of_a_sentence_is_a_break():
     """A paragraph that ends with a word may go on: the reader cut it."""
     assert reading.cut("The sentence is not over")
