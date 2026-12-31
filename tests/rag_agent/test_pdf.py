@@ -77,6 +77,73 @@ def test_an_indented_line_starts_a_new_paragraph(tmp_path):
     ]
 
 
+def test_a_line_that_does_not_end_a_sentence_does_not_start_a_paragraph(tmp_path):
+    """The line stands further right, but the sentence went on: it is the same paragraph.
+
+    A first line that stands further right and a hanging line that stands
+    further right look the same to the reader. Only the words tell them
+    apart: the line above a hanging one has not finished its sentence.
+    """
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 600, 20, "The reference of the book is on the line"),
+                (85, 585, 20, "below, and it goes on here"),
+                (70, 570, 20, "and the paragraph goes on."),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert text == "The reference of the book is on the line below, and it goes on here and the paragraph goes on."
+
+
+def test_an_indented_line_after_a_sentence_starts_a_new_paragraph(tmp_path):
+    """The page indents the line and the words ended: a new paragraph starts there."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 600, 20, "The first paragraph ends here."),
+                (85, 585, 20, "The second paragraph begins here and it"),
+                (70, 570, 20, "goes on until the end of it."),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert text.split("\n\n") == [
+        "The first paragraph ends here.",
+        "The second paragraph begins here and it goes on until the end of it.",
+    ]
+
+
+def test_the_number_of_a_page_is_not_a_word_of_the_document(tmp_path):
+    """The number of the page stands alone at the bottom: it is not a word."""
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        _page(
+            [
+                (70, 600, 20, "The words of the page."),
+                (70, 585, 20, "and the words that follow them."),
+                (70, 570, 20, "and the words after those."),
+                (70, 555, 20, "and the last words of the page."),
+                (300, 470, 20, "12"),
+            ]
+        )
+    )
+
+    text = loader.read(path).text
+
+    assert (
+        text
+        == "The words of the page. and the words that follow them. and the words after those. and the last words of the page."
+    )
+
+
 def test_bigger_letters_are_a_title(tmp_path):
     """The letters of a title are bigger: the title is a title."""
     path = tmp_path / "a.pdf"

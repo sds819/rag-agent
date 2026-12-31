@@ -71,6 +71,9 @@ NO_ANSWER = "no_answer"
 NO_WORDS = "no_words"
 """The OCR program found no words in the page."""
 
+NO_FEW = "no_few"
+"""The OCR program found too little to be words: the page is a picture."""
+
 NO_MODEL = "no_model"
 """There is no model of the role of the one that sees."""
 

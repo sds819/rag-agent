@@ -22,13 +22,13 @@ from typing import Any
 
 import yaml
 
-from rag_agent import loader, words
+from rag_agent import document, loader, words
 
 TOLERANCE = 0.1
 """How far the number of the letters may be from the number of the document."""
 
-ENDS = "。！？；.!?;…"
-"""The marks a sentence may end with."""
+ENDS = document.SENTENCE
+"""The marks a sentence may end with: the same marks the reader of a pdf uses."""
 
 TITLE = re.compile(r"^#{1,6}\s+(.+?)\s*$")
 """A title of a reading: the readers write their titles like this."""

@@ -23,21 +23,27 @@ SCALE = ocr.DPI / 72
 """How many dots an inch of the page is worth: the points of the page by one."""
 
 
-def table(lines: list[tuple[float, float, float, str]]) -> str:
+def table(lines: list[tuple[float, float, float, str] | tuple[float, float, float, str, int]]) -> str:
     """The table of the program: the words of a page, where the test puts them.
 
     The place of a word is in dots of the picture, and the picture is the page
     by the scale. The words of one line share the numbers of the block, of
     the paragraph and of the line, which is how the program says that they
-    stand together.
+    stand together. A line may say which block of the layout it stands in:
+    the block is a paragraph of the page, and the program knows where one
+    ends and the next begins.
     """
     rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"]
-    for number, (x, y, size, text) in enumerate(lines):
+    for number, line in enumerate(lines):
+        x, y, size, text = line[:4]
+        block = line[4] if len(line) > 4 else 1
         left = round(x * SCALE)
         bottom = round((PAGE[1] - y) * SCALE)
         height = round(size * ocr.ASCENDER * SCALE)
         for piece in text.split(" "):
-            rows.append(f"5\t1\t1\t1\t{number}\t{len(rows)}\t{left}\t{bottom - height}\t60\t{height}\t95.0\t{piece}")
+            rows.append(
+                f"5\t1\t{block}\t1\t{number}\t{len(rows)}\t{left}\t{bottom - height}\t60\t{height}\t95.0\t{piece}"
+            )
             left += 60
     return "\n".join(rows) + "\n"
 

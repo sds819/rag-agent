@@ -335,6 +335,10 @@ class _Line:
     sideways: bool = False
     """Whether the words of the line stand sideways: a stamp of the margin of
     a page stands sideways, and it is not a word of the page."""
+    block: int = 0
+    """The block of the layout the line stands in: the OCR program says where
+    one block ends and the next begins, and a block is a paragraph of a
+    scan. It is zero when nobody said."""
 
 
 @dataclass
@@ -1726,7 +1730,27 @@ def _line_of(line: ocr.Line) -> _Line:
         size=line.size,
         text=text,
         joined=text.replace(" ", ""),
+        block=line.block,
     )
+
+
+def _in_a_column(lines: list[_Line]) -> bool:
+    """Whether the words of a page stand in a column.
+
+    The words of a page stand in a column: they begin at the same place, one
+    after the other. The words of a picture do not — the cover of a book has
+    its name in the middle of it and its price at the bottom, and a reader of
+    words finds nothing there but a mark here and there. Half of the lines
+    of the page have to stand at the same place for the page to be a page of
+    words.
+    """
+    if not lines:
+        return False
+    best = 0
+    for one in lines:
+        near = sum(1 for other in lines if abs(one.x - other.x) <= 0.25 * one.size)
+        best = max(best, near)
+    return best * 2 >= len(lines)
 
 
 def _scan_of(page: _Page, path: Path, dots: int = ocr.DPI) -> None:
@@ -1751,7 +1775,14 @@ def _scan_of(page: _Page, path: Path, dots: int = ocr.DPI) -> None:
     if not found:
         page.reason = scan.NO_WORDS
         return
-    page.lines = [_line_of(line) for line in found]
+    lines = [_line_of(line) for line in found]
+    if not _in_a_column(lines):
+        """The program read no words of a page: the marks of a picture are
+        scattered, and a page of scattered words is a picture. The model that
+        sees reads it, and the marks of it do not go into the document."""
+        page.reason = scan.NO_FEW
+        return
+    page.lines = lines
     page.kind = scan.READ
 
 
@@ -2109,7 +2140,6 @@ def _column_of(lines: list[_Line], body: float) -> float:
 def _indented(
     line: _Line,
     following: _Line | None,
-    previous: _Line | None,
     edge: float,
     body: float,
     column: float,
@@ -2118,8 +2148,7 @@ def _indented(
 
     A page says that a paragraph begins by indenting its first line against
     the line that follows it: the line below stands at the margin of the
-    block. When there is no line below, the line above is the other way to
-    tell. The margin of the column is the last way to tell, and it is used
+    block. The margin of the column is the last way to tell, and it is used
     only when the page says nothing else: a block that stands further right
     than the page is a block of its own, and the words of it are one
     paragraph.
@@ -2132,9 +2161,101 @@ def _indented(
         and not _is_label(following, body, column)
     ):
         return line.x > following.x + INDENT * line.size
-    if previous is not None and previous.column == line.column and not previous.rows:
-        return line.x > previous.x + INDENT * line.size
     return line.x > edge + INDENT * line.size
+
+
+def _same_place(one: _Line, other: _Line) -> bool:
+    """Whether two lines stand at the same place: they are one run of words.
+
+    The letters of a line are not all of the same width, and the page is
+    drawn by hand as often as not, so the place of a line is a place within
+    a quarter of a letter — not the same place exactly.
+    """
+    return abs(one.x - other.x) <= 0.25 * one.size
+
+
+def _hanging(line: _Line, following: _Line | None, above: _Line | None, edge: float) -> bool:
+    """Whether the line hangs below a block: it is the rest of it.
+
+    A list whose first line stands left of the rest is a hanging block: the
+    lines below it are the same item of the list, and not paragraphs of
+    their own. The words that stand at the same place as the line, below a
+    block that stands deeper than the margin of the column, are that.
+    """
+    if following is None or above is None:
+        return False
+    if not _same_place(line, following):
+        return False
+    return above.x > edge + INDENT * above.size
+
+
+def _ends_sentence(text: str) -> bool:
+    """Whether the words of a line end with a sentence.
+
+    A line that ends with a mark of a sentence has said what it had to say,
+    and the block below it may begin a new one. A line that ends with a word
+    has not: it is the middle of a sentence, and the block below it goes on
+    with it.
+    """
+    words = text.rstrip()
+    if not words:
+        return False
+    return words[-1] in document.SENTENCE
+
+
+def _is_stamp(line: _Line, previous: _Line | None, gap: float) -> bool:
+    """Whether the line is the number of the page.
+
+    A page number stands alone at the bottom of the page, and it is a number.
+    It is not a word of the document: the reader does not put it into a
+    paragraph, because a paragraph that ends with the number of the page is
+    a paragraph that was cut in two — the number stands between the words of
+    it and the words that go on with them on the next page.
+    """
+    if previous is None or not gap:
+        return False
+    if not line.text.strip().isdigit():
+        return False
+    return previous.y - line.y > GAP * gap
+
+
+def _begins(
+    line: _Line,
+    following: _Line | None,
+    above: _Line | None,
+    edge: float,
+    body: float,
+    column: float,
+) -> bool:
+    """Whether a paragraph begins at this line: the layout says it and the words say it.
+
+    A first line that stands further right and a hanging line that stands
+    further left look the same from where the reader stands: both are a word
+    deeper or shallower than the line around it. Only the words tell them
+    apart — a line that ends with a word has not finished its sentence, and
+    the block below it goes on with it. So the layout says where the blocks
+    change, and the words say whether the sentence ended there.
+    """
+    if above is None:
+        """The first line of a page: the page before it may have cut the
+        paragraph in half, and the words of it cannot say so."""
+        return _indented(line, following, edge, body, column)
+    if line.block and above.block and line.block != above.block:
+        """The OCR program says that the block of the layout changed."""
+        changed = True
+    elif line.x < above.x - INDENT * line.size:
+        """The line stands further left than the line above: the block above
+        it ended, and this one begins at the margin."""
+        changed = True
+    elif line.x > above.x + INDENT * line.size and not _hanging(line, following, above, edge):
+        """The line stands further right than the line above: it begins a
+        block — unless it hangs below another one."""
+        changed = True
+    else:
+        changed = False
+    if not changed:
+        return False
+    return _ends_sentence(above.text)
 
 
 def _is_label(line: _Line, body: float, column: float) -> bool:
@@ -2157,6 +2278,10 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
     blocks: list[str] = []
     paragraph = ""
     previous: _Line | None = None
+    above: _Line | None = None
+    """The line above the one being read, when it is a line of the run of the
+    words: a label is not a part of the run, and the line below a label is
+    read against the words before it."""
     title_size = 0.0
     after_title = False
     waiting: list[str] = []
@@ -2182,6 +2307,7 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
             edges[place] = max(times, key=lambda at: times[at])
         first = True
         last_column = 0
+        above = None
         for at, line in enumerate(page.lines):
             if line.column != last_column:
                 """A new column is a new river of words: the paragraph ends."""
@@ -2189,7 +2315,6 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 first = True
                 last_column = line.column
             following = page.lines[at + 1] if at + 1 < len(page.lines) else None
-            before = page.lines[at - 1] if at > 0 else None
             edge = edges.get(line.column, left)
             if line.rows:
                 # A table is a table: the reader says the rows of it as a
@@ -2197,6 +2322,7 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 close()
                 blocks.append(table.grid(line.rows))
                 previous = None
+                above = None
                 first = False
                 continue
             if line.mark:
@@ -2208,6 +2334,7 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                     close()
                     blocks.append(f"{line.text}: {line.words}")
                     previous = None
+                    above = None
                     continue
                 if paragraph:
                     paragraph = _join(paragraph, line.text)
@@ -2234,6 +2361,7 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 title_size = size
                 after_title = True
                 previous = None
+                above = None
                 first = False
                 continue
 
@@ -2241,9 +2369,13 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
             if not paragraph and waiting:
                 paragraph = _join("", " ".join(waiting))
                 waiting.clear()
+            if at == len(page.lines) - 1 and _is_stamp(line, previous, gap):
+                # The number of the page is not a word of the document.
+                continue
             if _is_label(line, body, column):
                 # The label of a chart, a caption, a footnote: it belongs to
-                # the words around it.
+                # the words around it. It is not part of the run of the words,
+                # so the line below it is read against the line above that.
                 paragraph = _join(paragraph, line.text)
                 previous = line
                 first = False
@@ -2252,15 +2384,19 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                 # The first line of a page: the page before it may have cut
                 # the paragraph in half, and the page starts a new one only
                 # when it indents it.
-                if _indented(line, following, before, edge, body, column):
+                if _begins(line, following, None, edge, body, column):
                     close()
             elif previous is not None:
                 distance = previous.y - line.y
-                indented = _indented(line, following, before, edge, body, column)
-                if indented or (gap and distance > GAP * gap):
+                if gap and distance > GAP * gap:
+                    # The words stand apart: the page says the block changed,
+                    # and it says it as loud as it can.
+                    close()
+                elif _begins(line, following, above, edge, body, column):
                     close()
             paragraph = _join(paragraph, line.text)
             previous = line
+            above = line
             first = False
 
     if waiting:

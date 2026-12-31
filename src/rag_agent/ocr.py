@@ -116,12 +116,17 @@ class Line:
     The place is the place of the page of the pdf: the distance from the
     bottom of the page, so that the reader of the pdf can put the words back
     where they were.
+
+    The block is the block of the layout the program found: a block is a
+    paragraph of the page, and the program knows where one ends and the next
+    begins even when the words of it stand at the same place.
     """
 
     x: float
     y: float
     size: float
     text: str
+    block: int = 0
 
 
 def available() -> bool:
@@ -234,6 +239,7 @@ def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
                 y=height - max(word.top + word.height for word in group) / scale,
                 size=max(word.height for word in group) / scale / ASCENDER,
                 text=" ".join(word.text for word in group),
+                block=group[0].block,
             )
         )
     found.sort(key=lambda line: line.y, reverse=True)

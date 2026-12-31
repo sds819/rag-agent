@@ -170,6 +170,66 @@ def test_the_words_of_a_scan_are_joined_the_way_the_words_of_a_page_are(tmp_path
     assert "存储的版本是几" in read.text
 
 
+def test_the_words_of_a_scan_that_do_not_stand_in_a_column_are_a_picture(tmp_path, monkeypatch):
+    """The cover of a book is a picture: the marks of it are not words.
+
+    The program reads the marks of the cover — its name in the middle of it
+    and its price at the bottom — and the words of a picture are scattered.
+    A page of scattered words is a picture, and the model that sees reads it.
+    """
+    pytest.importorskip("pypdf")
+    program(
+        tmp_path,
+        table(
+            [
+                (70, 600, 20, "the name of the book"),
+                (300, 400, 30, "the price of it"),
+                (200, 200, 25, "the publisher of it"),
+            ]
+        ),
+    )
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    assert "the name of the book" not in read.text
+    assert read.notices[0].kind == scan.SCAN
+    assert read.notices[0].reason == scan.NO_FEW
+
+
+def test_the_blocks_of_the_program_are_the_paragraphs_of_a_scan(tmp_path, monkeypatch):
+    """The program says where a block of the layout ends: that is a paragraph.
+
+    The program reads the words of a picture and it knows the blocks of the
+    layout they stand in. Two blocks are two paragraphs, even when the words
+    of them stand at the same place.
+    """
+    pytest.importorskip("pypdf")
+    program(
+        tmp_path,
+        table(
+            [
+                (70, 600, 20, "the first paragraph of the page.", 1),
+                (70, 580, 20, "and the words that follow them", 1),
+                (70, 540, 20, "the second paragraph of the page.", 2),
+                (70, 520, 20, "and the words that follow it", 2),
+            ]
+        ),
+    )
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    assert read.text.split("\n\n") == [
+        "the first paragraph of the page. and the words that follow them",
+        "the second paragraph of the page. and the words that follow it",
+    ]
+
+
 def test_the_page_is_not_drawn_when_the_program_is_not_on_the_machine(tmp_path, monkeypatch):
     """A page drawn for a program that is not there buys nothing.
 

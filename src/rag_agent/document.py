@@ -30,6 +30,14 @@ characters are. They are not words of the document, and the document says
 that they are missing — wrong words are worse than missing ones.
 """
 
+SENTENCE = "。！？；.!?;…"
+"""The marks a sentence may end with.
+
+The reader of a document and the ruler of a reading must agree on them: a
+paragraph that ends with one of them is a whole paragraph, and one that ends
+with a word was cut in two.
+"""
+
 
 @dataclass
 class Notice:

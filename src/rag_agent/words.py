@@ -635,6 +635,13 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the reason: the OCR program found no words in it",
         "zh": "原因：OCR 程序没认出字",
     },
+    "reason_no_few": {
+        "en": (
+            "the reason: the OCR program found too little to be words: the page is a picture, "
+            "and the model that sees would read it"
+        ),
+        "zh": "原因：OCR 程序认出的字太少，这一页是一张图，读它要靠看图的模型",
+    },
     "reason_no_model": {
         "en": "the reason: there is no model that sees",
         "zh": "原因：没有能看图的模型",
