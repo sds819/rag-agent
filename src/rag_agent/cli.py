@@ -1518,7 +1518,11 @@ def main(argv: list[str] | None = None) -> int:
             host=args.host,
             port=args.port,
             db=args.db,
-            language=language,
+            # The page's last word is the language the page was started with,
+            # and the house speaks Chinese to its own user: the page starts in
+            # Chinese unless the user says otherwise. The shell of the user
+            # does not decide it — the reader of the page is at the door.
+            language="zh" if not args.lang else language,
             collection=str(getattr(args, "collection", "") or "").strip(),
         )
     parser.print_help()

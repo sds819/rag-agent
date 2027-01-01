@@ -13,7 +13,7 @@ import urllib.request
 
 import pytest
 
-from rag_agent import web
+from rag_agent import cli, web
 
 
 @pytest.fixture
@@ -127,3 +127,46 @@ def test_the_button_of_the_page_says_the_other_language(served):
 
     assert 'href="/?lang=zh">中文' in english
     assert 'href="/?lang=en">English' in chinese
+
+
+def test_the_page_starts_in_chinese(monkeypatch):
+    """The house speaks Chinese to its own user: the page starts in Chinese."""
+    seen: dict[str, object] = {}
+
+    def fake_serve(**kwargs: object) -> int:
+        seen.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(web, "serve", fake_serve)
+
+    assert cli.main(["web"]) == 0
+    assert seen["language"] == "zh"
+
+
+def test_the_language_of_the_shell_is_not_the_language_of_the_page(monkeypatch):
+    """The shell of the user does not decide the language of the page."""
+    seen: dict[str, object] = {}
+
+    def fake_serve(**kwargs: object) -> int:
+        seen.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(web, "serve", fake_serve)
+    monkeypatch.setenv("LANG", "en_US.UTF-8")
+
+    assert cli.main(["web"]) == 0
+    assert seen["language"] == "zh"
+
+
+def test_the_user_may_start_the_page_in_another_language(monkeypatch):
+    """The flag of the user is the last word of the page."""
+    seen: dict[str, object] = {}
+
+    def fake_serve(**kwargs: object) -> int:
+        seen.update(kwargs)
+        return 0
+
+    monkeypatch.setattr(web, "serve", fake_serve)
+
+    assert cli.main(["--lang", "en", "web"]) == 0
+    assert seen["language"] == "en"

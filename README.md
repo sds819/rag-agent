@@ -345,7 +345,8 @@ The address of a reader is never sent away: the house holds the networks of
 China itself (the table of the registry, taken on the day the file says), and
 an address of this machine — or of IPv6, which the registry does not give out
 by country — is **unknown**, not "not China": the page then speaks the
-language it was started with.
+language it was started with, and **the page starts in Chinese** — the house
+speaks Chinese to its own user — unless `--lang` says otherwise.
 
 A page that is for the world is a page anyone may ask: the questions cost
 what the models cost, and the names of the documents and the talks of the
