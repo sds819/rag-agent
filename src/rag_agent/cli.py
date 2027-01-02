@@ -10,6 +10,7 @@ rag-agent models             the models of the roles
 rag-agent web                the page that asks
 rag-agent migrate            bring an index of the old shape into a new one
 rag-agent reading            measure the reading of the documents
+rag-agent agree DOCUMENT     let the two readers read the same page
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from rag_agent import (
+    agree,
     compat,
     config,
     document,
@@ -34,6 +36,7 @@ from rag_agent import (
     memory,
     migrate,
     ocr,
+    pdf,
     reading,
     report,
     scan,
@@ -192,6 +195,11 @@ def _parser() -> argparse.ArgumentParser:
     ruler.add_argument("--corpus", default=DEFAULT_CORPUS, help=words.text("the_corpus_of_the_reading"))
     ruler.add_argument("--json", default="", help="the file the measurements are written to")
     ruler.add_argument("--check", action="store_true", help="the gate: the readings must be what the documents say")
+
+    quarrel = sub.add_parser("agree", help=words.text("agree"))
+    quarrel.add_argument("document", help=words.text("the_document_to_read_twice"))
+    quarrel.add_argument("--pages", default="", help=words.text("the_pages_to_read"))
+    quarrel.add_argument("--json", default="", help="the file the places are written to")
 
     return parser
 
@@ -1114,6 +1122,78 @@ def _reading(args: Any, language: str) -> int:
     return 0
 
 
+def _agree(args: Any, language: str) -> int:
+    """The two readers of the machine read the same page, and they are compared.
+
+    Both programs are free, and both can be wrong: the places where they do
+    not say the same thing are the places to look again (§7.3). Nothing here
+    costs money, and no model is asked.
+
+    The pages of a document of words are not read: the two readers quarrel
+    about the pictures of a scan, and a page of words has no picture.
+    """
+    path = Path(args.document)
+    if not path.exists():
+        print(words.text("the_file_is_not_there", language).format(name=path.name))
+        return 1
+    if len(ocr.programs_of()) < 2:
+        """There is nothing to quarrel about with one reader: a place where
+        one reader stands alone is not a place where two disagree."""
+        print(words.text("there_is_only_one_reader", language))
+        return 1
+    try:
+        scans = pdf.scans_of(path)
+    except pdf.PdfError as error:
+        print(str(error))
+        return 1
+    if not scans:
+        print(words.text("the_document_has_no_scans", language))
+        return 1
+    wanted = _pages_wanted(args.pages)
+    pages = [number for number in wanted if number in scans] if wanted else scans
+    if not pages:
+        print(words.text("the_document_has_no_scans", language))
+        return 1
+    comparisons = [agree.of_page(path, number) for number in pages]
+    print(
+        words.text("the_places_where_they_do_not_agree", language).format(
+            count=agree.the_places_of(comparisons), pages=len(pages)
+        )
+    )
+    print(agree.table(comparisons, language))
+    if args.json:
+        _write_json(args.json, [agree.words_of(one) for one in comparisons])
+    return 0
+
+
+def _pages_wanted(given: str) -> list[int]:
+    """The pages the user asked for: a number, a range, or a list of them.
+
+    A page that is not a number is not a page: the pages of the document
+    are the ones that are read.
+    """
+    found: list[int] = []
+    for part in str(given or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if "-" in part:
+            first, _, last = part.partition("-")
+            try:
+                start, stop = int(first), int(last)
+            except ValueError:
+                continue
+            found.extend(number for number in range(start, stop + 1) if number > 0)
+            continue
+        try:
+            number = int(part)
+        except ValueError:
+            continue
+        if number > 0:
+            found.append(number)
+    return found
+
+
 def _suites(language: str) -> int:
     """The failure suites: the eight ways a RAG agent goes wrong.
 
@@ -1518,6 +1598,8 @@ def main(argv: list[str] | None = None) -> int:
         return _eval(args, language)
     if args.command == "reading":
         return _reading(args, language)
+    if args.command == "agree":
+        return _agree(args, language)
     if args.command == "web":
         from rag_agent import web
 

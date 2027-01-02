@@ -2594,6 +2594,33 @@ def _attachments_of(reader: Any) -> list[tuple[str, bytes]]:
     return found
 
 
+def scans_of(path: Path | str) -> list[int]:
+    """The pages of the document that are scans.
+
+    The words of a scan are inside a picture of it, and only a program of
+    the machine can read them: the places where two readers quarrel are
+    places of a scan, and a page of words has nothing to quarrel about
+    (§7.3).
+
+    The pages are judged and not read: the programs of the machine are not
+    asked here, and the money of the reading is not spent twice.
+    """
+    try:
+        from pypdf import PdfReader
+    except ImportError as error:
+        raise PdfError(f"a pdf needs the extra: {EXTRA}") from error
+
+    path = Path(path)
+    try:
+        reader = PdfReader(str(path))
+        fonts = _Fonts()
+        with _lent_to_pypdf(fonts):
+            pages = [_lines_of(page, number, reader, fonts) for number, page in enumerate(reader.pages, start=1)]
+    except Exception as error:
+        raise PdfError(f"'{path.name}' is not a readable pdf: {error}") from error
+    return [page.number for page in pages if page.kind == scan.SCAN]
+
+
 def read(
     path: Path | str,
     model: Any = None,

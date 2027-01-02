@@ -116,6 +116,15 @@ They are asked in turn, and the one that answers is the one that reads — so
 a heavier program may be pinned at the door without the agent carrying it.
 """
 
+READERS = (PROGRAM, "paddleocr")
+"""The names of the programs of the machine that read the words of a picture.
+
+The one of the core is tesseract, the one at the door is paddle. Two
+programs that go wrong in different ways are worth more than one program
+twice: the places where they do not say the same thing are the places to
+look again (§7.3).
+"""
+
 GAP = 1.4
 """How much bigger than its own height the blank between two lines must be
 for the words below it to be a block of their own.
@@ -199,7 +208,9 @@ class Line:
 
     The place is the place of the page of the pdf: the distance from the
     bottom of the page, so that the reader of the pdf can put the words back
-    where they were.
+    where they were. The top of the line is the distance from the top of the
+    page and the width is how wide the line is: the crop of a region is made
+    with them (§7.3).
 
     The block is the block of the layout the program found: a block is a
     paragraph of the page, and the program knows where one ends and the next
@@ -213,6 +224,12 @@ class Line:
     y: float
     size: float
     text: str
+    width: float = 0.0
+    """How wide the line is, in points."""
+
+    top: float = 0.0
+    """The place of the top of the line from the top of the page, in points."""
+
     block: int = 0
     guesses: tuple[Guess, ...] = ()
 
@@ -253,6 +270,32 @@ def directories() -> list[Path]:
     agent lives in a room of its own.
     """
     return [Path(sys.prefix) / "bin", Path(sys.base_prefix) / "bin"]
+
+
+def programs_of() -> list[str]:
+    """The programs of the machine that can read a picture.
+
+    The program of the user comes first — the user wins, as with the roles
+    — and the programs of the machine are looked for by their names after
+    it. A program that is named twice is one program.
+
+    Two programs that go wrong in different ways are worth more than one
+    program twice: the places where they do not say the same thing are the
+    places to look again (§7.3).
+    """
+    found: list[str] = []
+    pinned = config.programs().get("ocr_program", "")
+    if pinned and Path(pinned).exists():
+        found.append(pinned)
+    for name in READERS:
+        where = shutil.which(name)
+        if where and where not in found:
+            found.append(where)
+        for directory in directories():
+            candidate = str(directory / name)
+            if Path(candidate).exists() and candidate not in found:
+                found.append(candidate)
+    return found
 
 
 def dpi() -> int:
@@ -364,12 +407,15 @@ def lines_of(words: list[Word], scale: float, height: float, page: int = 0) -> l
     limit = gate()
     found: list[Line] = []
     for group in groups.values():
+        left = min(word.left for word in group)
         found.append(
             Line(
-                x=min(word.left for word in group) / scale,
+                x=left / scale,
                 y=height - max(word.top + word.height for word in group) / scale,
                 size=max(word.height for word in group) / scale / ASCENDER,
                 text=" ".join(word.text for word in group),
+                width=(max(word.left + word.width for word in group) - left) / scale,
+                top=min(word.top for word in group) / scale,
                 block=group[0].block,
                 guesses=_guesses_of(group, scale, page, limit),
             )
@@ -416,6 +462,27 @@ def read(path: Path | str, number: int, dpi: int | None = None) -> list[Line]:
         raise OcrError(scan.NO_PROGRAM, NOT_THERE.format(program=PROGRAM))
     picture, scale, height = _draw(path, number, DPI if dpi is None else dpi)
     return lines_of(_run(picture, found), scale, height, number)
+
+
+def readings_of(path: Path | str, number: int, dpi: int | None = None) -> list[tuple[str, list[Line]]]:
+    """The reading of a page by every program of the machine that answers.
+
+    The page is drawn once and every program reads the same drawing: the
+    drawing is the expensive part of a page of pictures, and two readers of
+    two drawings are not two readers of one page.
+
+    A program that does not answer is left out: there is nothing to say
+    about a page it did not read.
+    """
+    picture, scale, height = _draw(path, number, DPI if dpi is None else dpi)
+    found: list[tuple[str, list[Line]]] = []
+    for program_path in programs_of():
+        try:
+            words = _run(picture, program_path)
+        except OcrError:
+            continue
+        found.append((program_path, lines_of(words, scale, height, number)))
+    return found
 
 
 def drawn(path: Path | str, number: int) -> bytes:

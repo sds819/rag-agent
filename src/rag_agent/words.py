@@ -426,6 +426,34 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the reading is not what the document says: {count} documents",
         "zh": "读出来的不像文档本来的样子：{count} 份文档",
     },
+    "agree": {
+        "en": "let the two readers read the same page",
+        "zh": "让两个读法读同一页",
+    },
+    "the_document_to_read_twice": {
+        "en": "the document to read twice",
+        "zh": "要读两遍的文档",
+    },
+    "the_pages_to_read": {
+        "en": "the pages to read: a number, or a range like 1-10",
+        "zh": "要读的页：页码，或 1-10 这样的范围",
+    },
+    "the_file_the_places_are_written_to": {
+        "en": "the file the places are written to",
+        "zh": "写这些地方的文件",
+    },
+    "there_is_only_one_reader": {
+        "en": "there is only one reader on this machine: there is nothing to quarrel about",
+        "zh": "这台机器上只有一个读法：没有东西可对质",
+    },
+    "the_document_has_no_scans": {
+        "en": "the document has no scanned pages: there is nothing to quarrel about",
+        "zh": "这份文档没有扫描的页：没有东西可对质",
+    },
+    "the_places_where_they_do_not_agree": {
+        "en": "the two readers do not say the same thing in {count} places on {pages} pages",
+        "zh": "两个读法在 {pages} 页里有 {count} 处说不一",
+    },
     "the_sentences_that_stayed": {
         "en": "sentences",
         "zh": "句子还在",
