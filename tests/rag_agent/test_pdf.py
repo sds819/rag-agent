@@ -1073,7 +1073,7 @@ def test_a_stamp_that_stands_sideways_is_not_a_word_of_the_page():
         ],
     )
 
-    text = pdf._markdown([page], 10.0, 20.0, {20.0: 1})
+    text, _titles = pdf._markdown([page], 10.0, 20.0, {20.0: 1})
 
     assert "A stamp" not in text
     assert text == (

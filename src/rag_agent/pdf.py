@@ -2279,9 +2279,18 @@ def _is_label(line: _Line, body: float, column: float) -> bool:
     return _width_of(line) < column * SHORT
 
 
-def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, int]) -> str:
-    """The markdown of the document: its titles and its paragraphs."""
+def _markdown(
+    pages: list[_Page], body: float, gap: float, levels: dict[float, int]
+) -> tuple[str, list[tuple[str, int]]]:
+    """The markdown of the document: its titles and its paragraphs.
+
+    The titles come back with the pages they stand on: the page of a title is
+    not a word of the document (M116), and the ruler asks whether the pages
+    are right (§7.3).
+    """
     blocks: list[str] = []
+    titles: list[tuple[str, int]] = []
+    """The titles of the document and the pages they stand on."""
     paragraph = ""
     previous: _Line | None = None
     above: _Line | None = None
@@ -2361,9 +2370,12 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
                     # The title of a page is often too long and stands on two
                     # lines: it is one title.
                     blocks[-1] = _join(blocks[-1], line.text)
+                    if titles:
+                        titles[-1] = (_join(titles[-1][0], line.text), titles[-1][1])
                 else:
                     level = levels.get(size, 6)
                     blocks.append("#" * level + " " + line.text)
+                    titles.append((line.text.strip(), page.number))
                 title_size = size
                 after_title = True
                 previous = None
@@ -2413,7 +2425,7 @@ def _markdown(pages: list[_Page], body: float, gap: float, levels: dict[float, i
         else:
             blocks.append(" ".join(waiting))
     close()
-    return "\n\n".join(blocks)
+    return "\n\n".join(blocks), titles
 
 
 def _notices_of(pages: list[_Page]) -> list[document.Notice]:
@@ -2625,7 +2637,7 @@ def read(
                 page.reason = scan.NO_MODEL
     body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _most_lines(pages)
     _normalize(pages, body)
-    text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
+    text, titles = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
     notices = _notices_of(pages)
     guesses = [guess for page in pages for line in page.lines for guess in line.guesses]
     if guesses:
@@ -2648,4 +2660,4 @@ def read(
         text = f"{text}\n\n### embedded\n\n{document.deeper(carried)}"
     if unreadable:
         notices.append(document.Notice(document.EMBEDDED, [], scan.NO_OBJECT, unreadable))
-    return document.Document(text, notices, usage + spent, guesses)
+    return document.Document(text, notices, usage + spent, guesses, titles)

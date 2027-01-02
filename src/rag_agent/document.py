@@ -99,6 +99,13 @@ class Document:
     else (§7.3).
     """
 
+    titles: list[tuple[str, int]] = field(default_factory=list)
+    """The titles of the document and the pages they stand on.
+
+    The page of a title is not a word of the document (M116): it travels
+    beside it, so that the ruler can say whether the pages are right (§7.3).
+    """
+
 
 def deeper(text: str) -> str:
     """The words of a document that is said inside the words of another one.

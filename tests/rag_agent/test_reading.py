@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from rag_agent import cli, loader, reading, words
+from rag_agent import cli, config, loader, reading, words
 
 from .documents import pdf_placed
 
@@ -219,6 +219,134 @@ def test_the_reading_of_a_pdf_is_measured(tmp_path):
     assert found[0].here
     assert found[0].titles_found == 1
     assert found[0].coverage == 1.0
+
+
+def test_the_guessed_letters_of_a_reading_are_measured(tmp_path):
+    """A reading says how many of its letters are guesses, and the ruler measures it."""
+    if importlib.util.find_spec("pypdf") is None:
+        pytest.skip("the reader of the pdf is not installed")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [
+                    (50, 600, 20, "The title of the document"),
+                    (50, 560, 12, "The words of the paragraph of the document."),
+                ]
+            ]
+        )
+    )
+    expectation = reading.Expectation(id="r001", document="a.pdf", guessed=0)
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].guessed == 0
+    assert found[0].guessed_expected == 0
+    assert found[0].ok
+
+
+def test_the_guessed_letters_are_judged_when_the_annotation_says_how_many(tmp_path):
+    """A reading that guesses more than the document says is not the document."""
+    if importlib.util.find_spec("pypdf") is None:
+        pytest.skip("the reader of the pdf is not installed")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [
+                    (50, 600, 20, "The title of the document"),
+                    (50, 560, 12, "The words of the paragraph of the document."),
+                ]
+            ]
+        )
+    )
+    expectation = reading.Expectation(id="r001", document="a.pdf", guessed=12)
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].guessed == 0
+    assert not found[0].ok
+
+
+def test_the_pages_of_the_titles_are_measured(tmp_path):
+    """The reading says the page every title stands on, and the ruler judges it."""
+    if importlib.util.find_spec("pypdf") is None:
+        pytest.skip("the reader of the pdf is not installed")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [
+                    (50, 600, 20, "The title of the document"),
+                    (50, 560, 12, "The words of the paragraph of the document."),
+                ]
+            ]
+        )
+    )
+    expectation = reading.Expectation(
+        id="r001",
+        document="a.pdf",
+        titles=("The title of the document",),
+        title_pages={"The title of the document": 1},
+    )
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].pages_right == 1
+    assert found[0].pages_total == 1
+    assert found[0].ok
+
+
+def test_a_title_on_the_wrong_page_is_not_right(tmp_path):
+    """The page of a title is a fact about the document, and it is judged."""
+    if importlib.util.find_spec("pypdf") is None:
+        pytest.skip("the reader of the pdf is not installed")
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [
+                    (50, 600, 20, "The title of the document"),
+                    (50, 560, 12, "The words of the paragraph of the document."),
+                ]
+            ]
+        )
+    )
+    expectation = reading.Expectation(
+        id="r001",
+        document="a.pdf",
+        titles=("The title of the document",),
+        title_pages={"The title of the document": 7},
+    )
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].pages_right == 0
+    assert found[0].pages_total == 1
+    assert not found[0].ok
+
+
+def test_the_ruler_measures_with_the_gate_of_the_house(tmp_path, monkeypatch):
+    """The knob of the user is not allowed to change the ruler (§7.3)."""
+    if importlib.util.find_spec("pypdf") is None:
+        pytest.skip("the reader of the pdf is not installed")
+    monkeypatch.setattr(config, "numbers", lambda: {"ocr_confidence": 0.01})
+    path = tmp_path / "a.pdf"
+    path.write_bytes(
+        pdf_placed(
+            [
+                [
+                    (50, 600, 20, "The title of the document"),
+                    (50, 560, 12, "The words of the paragraph of the document."),
+                ]
+            ]
+        )
+    )
+    expectation = reading.Expectation(id="r001", document="a.pdf", guessed=0)
+
+    found = reading.run([expectation], tmp_path)
+
+    assert found[0].guessed == 0
 
 
 def test_the_command_measures_the_documents_of_the_folder(tmp_path, capsys):

@@ -612,6 +612,14 @@ WORDS: dict[str, dict[str, str]] = {
         "en": ("words not read: {count} of them"),
         "zh": ("没有读出来的词：{count} 处"),
     },
+    "the_guessed_letters": {
+        "en": "guessed letters",
+        "zh": "猜出来的字",
+    },
+    "the_pages_of_the_titles": {
+        "en": "pages of the titles",
+        "zh": "标题的页码",
+    },
     "guessed_notice": {
         "en": (
             "guessed words: {count} letters on pages {pages}. the program was not sure of them, so they may be wrong"

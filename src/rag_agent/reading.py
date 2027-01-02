@@ -16,13 +16,13 @@ from __future__ import annotations
 import hashlib
 import re
 import unicodedata
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from rag_agent import document, loader, words
+from rag_agent import document, loader, ocr, words
 
 TOLERANCE = 0.1
 """How far the number of the letters may be from the number of the document."""
@@ -87,6 +87,19 @@ class Expectation:
     two programs leave two different ones — the standard of a scan is not
     the document, it is the program (see §13.8).
     """
+    guessed: int | None = None
+    """How many letters the reading says are guesses.
+
+    Nothing is said when the document says nothing: a reading of another
+    program does not say which of its words are guesses (§7.3).
+    """
+    title_pages: dict[str, int] = field(default_factory=dict)
+    """The page every title stands on.
+
+    Nothing is said about the pages of a document that has none: a document
+    of words has no pages, and a markdown of another program does not say
+    where its titles stood (§7.3).
+    """
 
 
 @dataclass(frozen=True)
@@ -99,6 +112,14 @@ class Reading:
     paragraphs: int
     breaks: int
     letters: int
+    guessed: int | None = None
+    """How many letters the reading says are guesses.
+
+    Nothing is said when the reading does not say it: a markdown of another
+    program says nothing about its own guesses (§7.3).
+    """
+    pages: dict[str, int] = field(default_factory=dict)
+    """The pages the titles stand on, by the title they stand under."""
 
 
 @dataclass(frozen=True)
@@ -125,6 +146,14 @@ class Measurement:
     breaks_allowed: int | None
     letters: int
     letters_expected: int
+    guessed: int | None
+    """How many letters the reading says are guesses."""
+    guessed_expected: int | None
+    """How many the annotation says there are."""
+    pages_right: int
+    """How many of the titles stand on the page the annotation says."""
+    pages_total: int
+    """How many titles the annotation gives a page for."""
 
 
 def bare(text: str) -> str:
@@ -263,7 +292,14 @@ def _cut_at(paragraphs: list[str], at: int) -> bool:
 
 
 def measure(reading: Reading, expectation: Expectation) -> Measurement:
-    """What the ruler says about a reading against the facts of a document."""
+    """What the ruler says about a reading against the facts of a document.
+
+    Two of the measures are new (§7.3): the letters the reading says are
+    guesses, and the pages the titles of it stand on. Both are judged when
+    both sides say something — a reading that says nothing about its guesses
+    is the reading of another program, and nothing said is nothing judged
+    (§13.8).
+    """
     text = bare(reading.text)
     missing = tuple(sentence for sentence in expectation.sentences if bare(sentence) not in text)
     wanted = len(expectation.sentences)
@@ -275,7 +311,22 @@ def measure(reading: Reading, expectation: Expectation) -> Measurement:
     if expectation.letters:
         room = expectation.letters * TOLERANCE
         letters_ok = abs(reading.letters - expectation.letters) <= room
-    ok = not missing and not titles_missing and order and tables_ok and breaks_ok and letters_ok
+    guessed_ok = True
+    if expectation.guessed is not None and reading.guessed is not None:
+        room = expectation.guessed * TOLERANCE
+        guessed_ok = abs(reading.guessed - expectation.guessed) <= room
+    pages_right, pages_total = _pages(reading.pages, expectation.title_pages)
+    pages_ok = pages_total == 0 or reading.pages == {} or pages_right == pages_total
+    ok = (
+        not missing
+        and not titles_missing
+        and order
+        and tables_ok
+        and breaks_ok
+        and letters_ok
+        and guessed_ok
+        and pages_ok
+    )
     return Measurement(
         id=expectation.id,
         document=expectation.document,
@@ -295,7 +346,24 @@ def measure(reading: Reading, expectation: Expectation) -> Measurement:
         breaks_allowed=expectation.breaks,
         letters=reading.letters,
         letters_expected=expectation.letters,
+        guessed=reading.guessed,
+        guessed_expected=expectation.guessed,
+        pages_right=pages_right,
+        pages_total=pages_total,
     )
+
+
+def _pages(reading: dict[str, int], wanted: dict[str, int]) -> tuple[int, int]:
+    """How many of the titles stand on the page the document says.
+
+    A title is a title whatever its case and its spaces are: the ruler folds
+    the two the same way it folds the titles themselves.
+    """
+    right = 0
+    for title, page in wanted.items():
+        if reading.get(folded(title)) == page:
+            right += 1
+    return right, len(wanted)
 
 
 def _titles(reading: tuple[str, ...], wanted: tuple[str, ...]) -> tuple[list[str], bool, list[str]]:
@@ -337,9 +405,27 @@ def load_golden(path: str | Path) -> list[Expectation]:
                 sentences=tuple(str(sentence) for sentence in item.get("sentences") or ()),
                 letters=int(item.get("letters") or 0),
                 breaks=_breaks_of(item),
+                guessed=_guessed_of(item),
+                title_pages={str(title): int(page) for title, page in (item.get("title_pages") or {}).items()},
             )
         )
     return found
+
+
+def _guessed_of(item: dict[str, Any]) -> int | None:
+    """How many letters the reading is to say are guesses.
+
+    Nothing is said when the annotation says nothing: a document of words has
+    no guesses in it, and the number of the guesses of a scan is the number
+    of the program that read it (§7.3).
+    """
+    raw = item.get("guessed")
+    if raw is None:
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def _breaks_of(item: dict[str, Any]) -> int | None:
@@ -356,16 +442,35 @@ def _breaks_of(item: dict[str, Any]) -> int | None:
     return int(raw)
 
 
-def of_file(path: Path, document: str) -> str:
+def of_file(path: Path, document: str) -> Reading:
     """The reading of a file: the reader of the agent reads it, or it is one.
 
     A file whose name is not the name of the document is the reading of
     another program: a layout model writes markdown, and that markdown is
     measured as it is written down.
+
+    The reading of the agent is measured with the gate of the house: the
+    number of the guessed letters is a number of the house, and the knob of
+    the user is not allowed to change the ruler (§7.3).
     """
     if path.suffix.lower() == Path(document).suffix.lower():
-        return loader.read(path).text
-    return path.read_text(encoding="utf-8", errors="replace")
+        with ocr.forced(ocr.GATE * 100):
+            read = loader.read(path)
+        return of_document(read)
+    return of_text(path.read_text(encoding="utf-8", errors="replace"))
+
+
+def of_document(read: document.Document) -> Reading:
+    """The reading of a document of the agent: its words, and what it says.
+
+    A reading of the agent says two things a markdown of another program does
+    not: how many of its letters are guesses, and the page every title of it
+    stands on (§7.3).
+    """
+    found = of_text(read.text)
+    guessed = sum(document.letters_of(guess.text) for guess in read.guesses)
+    pages = {folded(title): page for title, page in read.titles}
+    return replace(found, guessed=guessed, pages=pages)
 
 
 def file_of(corpus: Path, document: str) -> Path | None:
@@ -398,8 +503,7 @@ def run(expectations: list[Expectation], corpus: str | Path) -> list[Measurement
         if path is None:
             found.append(_absent(expectation))
             continue
-        reading = of_text(of_file(path, expectation.document))
-        measurement = measure(reading, expectation)
+        measurement = measure(of_file(path, expectation.document), expectation)
         stale = False
         if expectation.sha256 and path.suffix.lower() == Path(expectation.document).suffix.lower():
             stale = sha256_of(path) != expectation.sha256
@@ -428,6 +532,10 @@ def _absent(expectation: Expectation) -> Measurement:
         breaks_allowed=expectation.breaks,
         letters=0,
         letters_expected=expectation.letters,
+        guessed=None,
+        guessed_expected=expectation.guessed,
+        pages_right=0,
+        pages_total=len(expectation.title_pages),
     )
 
 
@@ -440,6 +548,8 @@ def table(measurements: list[Measurement], language: str = "en") -> str:
         words.text("the_tables", language),
         words.text("the_breaks", language),
         words.text("the_letters", language),
+        words.text("the_guessed_letters", language),
+        words.text("the_pages_of_the_titles", language),
         "",
     )
     rows: list[tuple[str, ...]] = [head]
@@ -453,12 +563,16 @@ def table(measurements: list[Measurement], language: str = "en") -> str:
                     "-",
                     "-",
                     "-",
+                    "-",
+                    "-",
                     words.text("the_document_is_not_here", language),
                 )
             )
             continue
         titles = f"{measurement.titles_found}/{measurement.titles_total}"
         mark = words.text("the_reading_is_right" if measurement.ok else "the_reading_is_wrong", language)
+        guessed = _pair(measurement.guessed, measurement.guessed_expected)
+        pages = f"{measurement.pages_right}/{measurement.pages_total}"
         rows.append(
             (
                 measurement.document,
@@ -467,6 +581,8 @@ def table(measurements: list[Measurement], language: str = "en") -> str:
                 f"{measurement.tables}/{measurement.tables_expected}",
                 f"{measurement.breaks}/{measurement.breaks_allowed if measurement.breaks_allowed is not None else '-'}",
                 f"{measurement.letters}/{measurement.letters_expected}",
+                guessed,
+                pages,
                 mark,
             )
         )
@@ -478,6 +594,16 @@ def table(measurements: list[Measurement], language: str = "en") -> str:
         if at == 0:
             lines.append("  ".join("-" * width for width in widths))
     return "\n".join(lines)
+
+
+def _pair(found: int | None, wanted: int | None) -> str:
+    """A number of the reading and the number of the annotation.
+
+    Nothing said is nothing judged: a number that is not said is a dash.
+    """
+    if found is None or wanted is None:
+        return "-"
+    return f"{found}/{wanted}"
 
 
 def width_of(text: str) -> int:
@@ -511,4 +637,8 @@ def words_of(measurement: Measurement) -> dict[str, Any]:
         "breaks_allowed": measurement.breaks_allowed,
         "letters": measurement.letters,
         "letters_expected": measurement.letters_expected,
+        "guessed": measurement.guessed,
+        "guessed_expected": measurement.guessed_expected,
+        "pages_right": measurement.pages_right,
+        "pages_total": measurement.pages_total,
     }

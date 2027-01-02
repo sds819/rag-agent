@@ -27,6 +27,16 @@
 # `letters` are the letters of the document (the spaces do not count, so a
 # Chinese book and an English paper are counted the same way) and `breaks`
 # are the paragraphs that may end in the middle of a sentence.
+#
+# `guessed` is how many letters the reading is to say are guesses: a word the
+# OCR program was not sure of is a word of the document, and it says that it
+# is a guess (§7.3). Nothing is said when the document says nothing — a
+# document of words has no guesses in it, and the number of the guesses of a
+# scan is the number of the program that read it.
+#
+# `title_pages` is the page every title stands on. The page of a title is not
+# a word of the document (M116): it travels beside it, and the ruler says
+# whether the pages are right.
 
 
 items:
@@ -180,6 +190,25 @@ items:
       - "ReAct 27.4 60.9"
     letters: 86575
     breaks: 2
+    # A document of words has no guesses in it: the program of the machine
+    # never saw a picture of it.
+    guessed: 0
+    # The pages of the titles, counted by another program (pymupdf), so that
+    # the annotation does not come from the reader that is measured.
+    title_pages:
+      "ReAct: Synergizing Reasoning and Acting in Language Models": 1
+      "Abstract": 1
+      "1 Introduction": 1
+      "2 ReAct: Synergizing Reasoning + Acting": 3
+      "3 Knowledge-Intensive Reasoning Tasks": 4
+      "4 Decision Making Tasks": 7
+      "5 Related Work": 9
+      "6 Conclusion": 10
+      "References": 11
+      "A Prompts": 14
+      "B Trajectories": 23
+      "C More Analysis": 30
+      "D HotpotQA Finetuning Details": 31
   # A book of words. The facts are the text layer of the pdf; the titles
   # are the chapters and the little titles under them. The breaks are two:
   # the two formulas of the book stand on their own, and a formula ends
