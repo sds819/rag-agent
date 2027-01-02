@@ -470,6 +470,10 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the doubtful places: {count} on {pages} pages",
         "zh": "可疑的地方：{pages} 页里有 {count} 处",
     },
+    "the_doubts_of_the_code": {
+        "en": "the doubts the code found: {count}",
+        "zh": "代码找到的疑点：{count} 处",
+    },
     "the_pieces_of_the_places": {
         "en": "the pieces the places make: {count}",
         "zh": "这些地方切成的块：{count} 块",

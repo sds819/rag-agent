@@ -27,6 +27,7 @@ from typing import Any
 
 from rag_agent import (
     agree,
+    check,
     compat,
     config,
     crop,
@@ -1209,11 +1210,14 @@ def _reread(args: Any, language: str) -> int:
         return 1
     places: list[crop.Place] = []
     regions: list[crop.Region] = []
+    doubts = 0
     for number in pages:
         readings = ocr.readings_of(path, number, ocr.dpi())
         one = readings[0][1] if readings else []
         other = readings[1][1] if len(readings) > 1 else []
-        found = crop.suspects_of(one, other, number)
+        found_by_code = check.doubts_of(one, number)
+        doubts += len(found_by_code)
+        found = crop.suspects_of(one, other, number, found_by_code)
         places.extend(found)
         regions.extend(crop.regions_of(found))
         print(
@@ -1223,6 +1227,7 @@ def _reread(args: Any, language: str) -> int:
         )
     pieces = [crop.with_neighbours(region) for region in regions]
     print(words.text("the_doubtful_places", language).format(count=len(places), pages=len(pages)))
+    print(words.text("the_doubts_of_the_code", language).format(count=doubts))
     print(words.text("the_pieces_of_the_places", language).format(count=len(pieces)))
     with _room(args.crops) as folder:
         written = _pieces_written(path, pieces, folder)

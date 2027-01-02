@@ -15,6 +15,7 @@ picture that a reader at the door is asked about (§7.3).
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -107,17 +108,19 @@ def places_of(guesses: list[ocr.Guess], disagreements: list[agree.Disagreement])
     return [place_of(one) for one in guesses] + [place_of(one) for one in disagreements]
 
 
-def suspects_of(one: list[ocr.Line], other: list[ocr.Line], page: int) -> list[Place]:
+def suspects_of(one: list[ocr.Line], other: list[ocr.Line], page: int, doubts: Sequence[Any] = ()) -> list[Place]:
     """The places of a page that are worth reading again.
 
     The first reading is the one of the program that read the document, and
     its guesses are the words it was not sure of. The second one is the
     other reader, and the places where the two do not say the same thing
-    are worth another look too.
+    are worth another look too. The doubts of the code are worth another
+    look as well: an equation that does not hold is a line that was read
+    wrong (§7.3).
     """
     guesses = [guess for line in one for guess in line.guesses]
     disagreements = agree.of_lines(one, other, page) if other else []
-    return places_of(guesses, disagreements)
+    return places_of(guesses, disagreements) + [place_of(doubt) for doubt in doubts]
 
 
 def regions_of(places: list[Place]) -> list[Region]:
