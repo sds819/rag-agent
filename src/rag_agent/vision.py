@@ -79,6 +79,17 @@ Chinese chart comes back as the title of a Chinese chart, and the search knows
 it.
 """
 
+READS = (
+    "Read the words that are written in this picture. Write the words as they are written, "
+    "and nothing else: no description of the picture, no explanation of the words."
+)
+"""The words the model is asked when the picture is a piece of a page.
+
+The piece of a page is not described: it is read. A description of a line of
+words is not the words of it, and the words of the document are what the
+agent is after (§7.3).
+"""
+
 LIMIT = 600
 """How many characters of the answer are kept: a description is not a chapter."""
 

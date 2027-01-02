@@ -482,6 +482,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the pieces are written to {folder}",
         "zh": "这些块写到了 {folder}",
     },
+    "the_door": {
+        "en": "the door",
+        "zh": "门",
+    },
+    "reread_set": {
+        "en": "the door is {door}",
+        "zh": "门是{door}",
+    },
+    "the_door_is_open": {
+        "en": "open",
+        "zh": "开着的",
+    },
+    "the_door_is_shut": {
+        "en": "shut",
+        "zh": "关着的",
+    },
     "the_door_is_opened": {
         "en": "ask the model that sees about the pieces (it costs money)",
         "zh": "让看图的模型再看一遍那些块（要花钱）",
@@ -691,6 +707,10 @@ WORDS: dict[str, dict[str, str]] = {
     "the_pages_of_the_titles": {
         "en": "pages of the titles",
         "zh": "标题的页码",
+    },
+    "reread_notice": {
+        "en": "the reader at the door read {count} places again: its words are guesses",
+        "zh": "门口的读者又读了一遍 {count} 处：它的话是猜的",
     },
     "guessed_notice": {
         "en": (

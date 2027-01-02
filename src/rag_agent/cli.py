@@ -940,6 +940,8 @@ def _config_command(args: Any, language: str) -> int:
         entry = shown["roles"][role]
         name = entry["name"] or words.text("none", language)
         print(f"  {role:<10} {name}  ({entry['source']})")
+    door = "the_door_is_open" if config.reread() else "the_door_is_shut"
+    print(f"  {words.text('the_door', language):<10} {words.text(door, language)}")
     judge = shown["judge"]
     print(f"  {words.text('judge', language):<10} {judge['name'] or words.text('none', language)}  ({judge['source']})")
     compress = shown["compress"]
@@ -983,6 +985,14 @@ def _config_set(args: Any, language: str) -> int:
         print(words.text("collection_set", language).format(name=name or words.text("none", language)))
         if name and not _known_collection(str(getattr(args, "db", "") or ""), name):
             print(f"  {words.text('no_such_collection', language).format(name=name)}")
+        print(f"  {written}")
+        return 0
+    if args.role == config.REREAD:
+        """The door is opened or shut: the doubtful places are read again."""
+        opened = str(args.name or "").strip().lower() in ("true", "yes", "on", "1")
+        written = config.write_reread(opened)
+        state = words.text("the_door_is_open" if opened else "the_door_is_shut", language)
+        print(words.text("reread_set", language).format(door=state))
         print(f"  {written}")
         return 0
     if args.role == config.JUDGE:
@@ -1273,7 +1283,7 @@ def _ask_the_door(written: list[tuple[Path, crop.Region]], language: str) -> Non
     the user may pin another one.
     """
     model = _models().vision_model()
-    chosen = loader.reader_of("a.png") or reread.reader()
+    chosen = loader.reader_of("a.png") or loader.picture_reader()
     readings = reread.of(model, written, chosen)
     print(words.text("what_the_model_that_sees_said", language))
     print(reread.table(readings, language))

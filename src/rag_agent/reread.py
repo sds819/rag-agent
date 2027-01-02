@@ -19,33 +19,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from rag_agent import crop, document, loader, scan, vision
+from rag_agent import crop, vision
 from rag_agent.protocols import Usage
 
-KIND = "picture"
-"""The kind of the reader of the pictures."""
-
-SUFFIXES = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff")
-"""The suffixes of the pictures of the disk that the reader of the pictures reads."""
-
-SEES = "the model that sees"
-"""What the reader at the door is called, when the words of it are named."""
-
-READS = (
-    "Read the words that are written in this picture. Write the words as they are written, "
-    "and nothing else: no description of the picture, no explanation of the words."
-)
-"""The question the reader at the door is asked about a piece of a page.
-
-The piece of a page is not described: it is read. A description of a line of
-words is not the words of it, and the words of the document are what the
-agent is after.
-"""
+if TYPE_CHECKING:
+    from rag_agent.loader import Reader
 
 NO_READER = "no_reader"
 """There is no reader of the pictures: the door is shut."""
+
+LIMIT = 20
+"""How many places of a document the door is asked about.
+
+The door is asked about the places that are worth another look, and a book of
+scans may have a thousand of them: the money of a thousand questions is not a
+question the user meant to ask. The places that are the worst are the ones
+that are asked about first, and the places that are left are said to be left.
+"""
 
 
 @dataclass(frozen=True)
@@ -81,36 +73,30 @@ class Reading:
     """Why there are no words, when the reader knows: a code of the house."""
 
 
-def reader() -> loader.Reader:
-    """The reader of the pictures: the model that is given is asked what it sees.
+def of_picture(model: Any, region: crop.Region, picture: bytes) -> Reading:
+    """The model that sees is asked about the picture of a piece.
 
-    The reader is not registered by the house: the door is shut by default,
-    and the user opens it — with `loader.register(reread.reader())` in their
-    own code, or with the flag of the command that asks about the pieces.
-
-    The model is the one that is given: the agent names no model and opens no
-    key. A reader that is given no model says that there is none, and the
-    words of it are none.
+    The picture is the piece of the page, drawn by the rasterizer of the
+    house: the question is what it says, and the answer comes back with the
+    money of the asking.
     """
-
-    def _read(path: Path, model: Any = None, root: str = "", progress: Any = None) -> document.Document:
-        """The words of a picture, by the model that sees."""
-        try:
-            picture = path.read_bytes()
-        except OSError:
-            return document.Document("", [document.Notice(document.UNREADABLE, [], scan.NO_PICTURE, 1)])
-        kind = vision.KINDS.get(path.suffix.lower(), "image/png")
-        words, spent, why = vision.of(model, picture, kind, READS)
-        notices = [document.Notice(document.UNREADABLE, [], why, 1)] if why else []
-        return document.Document(words, notices, spent)
-
-    return loader.Reader(KIND, SUFFIXES, _read)
+    words, spent, why = vision.of(model, picture, "image/png", vision.READS)
+    return Reading(
+        region.page,
+        region.left,
+        region.top,
+        region.width,
+        region.height,
+        words,
+        spent,
+        why,
+    )
 
 
 def of(
     model: Any,
     pieces: list[tuple[Path, crop.Region]],
-    reader: loader.Reader | None = None,
+    reader: Reader | None = None,
 ) -> list[Reading]:
     """The reader at the door is asked about the pieces of a page.
 
@@ -119,16 +105,30 @@ def of(
     A reader that is not there, a model that is not there and a model that
     refuses are all a piece with no words and a reason.
 
-    The reader that is given wins: the user may have a reader of their own.
+    The reader of the user comes first: the door is open only when the user
+    opened it, and the reader of the house is used by the commands that ask
+    for it (§7.3).
     """
-    chosen = reader or loader.reader_of("a.png")
+    chosen = reader if reader is not None else _reader_of()
     found: list[Reading] = []
     for target, region in pieces:
         found.append(_of_one(chosen, model, target, region))
     return found
 
 
-def _of_one(reader: loader.Reader | None, model: Any, target: Path, region: crop.Region) -> Reading:
+def _reader_of() -> Reader | None:
+    """The reader of the pictures of the user, if the user opened the door.
+
+    The loader is imported late: the loader knows the readers, and the loader
+    knows the documents, and the documents know the readings — so the three
+    of them cannot know each other at once.
+    """
+    from rag_agent import loader
+
+    return loader.reader_of("a.png")
+
+
+def _of_one(reader: Reader | None, model: Any, target: Path, region: crop.Region) -> Reading:
     """The words of one piece, and the reason when there are none."""
     if reader is None:
         """The door is shut: nobody was asked."""

@@ -77,6 +77,14 @@ program: the path is written in the file of the user, and that path is asked
 for first. The user wins, as with the roles and the numbers.
 """
 
+REREAD = "reread"
+"""The key of the setting that says whether the door is open.
+
+The door is the reader at the door: the model that sees is asked about the
+doubtful places of a page, and it costs money. The door is shut by default
+(§7.3): the user opens it with `config set reread true`.
+"""
+
 FILE_NAME = "settings.yaml"
 """The name of the file of the user in the home of the agent."""
 
@@ -245,6 +253,21 @@ def compress() -> str:
 def write_compress(name: str) -> Path:
     """The model that compresses the talk is written down. An empty name unpins it."""
     return _write({COMPRESS: name})
+
+
+def reread() -> bool:
+    """Whether the door is open: whether the doubtful places are read again.
+
+    The door is shut by default: the reading of a document costs nothing but
+    the time of the program of the machine, and the model that sees is asked
+    only when the user opens the door (§7.3).
+    """
+    return str(_written().get(REREAD) or "").strip().lower() in ("true", "yes", "on", "1")
+
+
+def write_reread(open_door: bool) -> Path:
+    """The door is opened, or shut. The setting of the user is written down."""
+    return _write({REREAD: "true" if open_door else ""})
 
 
 def numbers() -> dict[str, Any]:

@@ -53,6 +53,10 @@ POWERPOINT = "powerpoint"
 IMAGE = vision.MARK
 """The mark of a picture: it has no words until the model that sees says them."""
 
+PICTURE = "picture"
+"""The kind of the reader of the pictures: the files of the disk that are
+pictures, and the words that are said of them."""
+
 PDF_EXTRA = pdf.EXTRA
 """The words that say how to get the reader of a pdf."""
 
@@ -420,6 +424,33 @@ def register(reader: Reader) -> Reader:
     """
     READERS.insert(0, reader)
     return reader
+
+
+def picture_reader() -> Reader:
+    """The reader of the pictures: the model that is given is asked what it says.
+
+    The reader is not registered by the house: the door is shut by default,
+    and the user opens it — with `loader.register(loader.picture_reader())` in
+    their own code, or with the flag of the command that asks about the
+    pieces (§7.3).
+
+    The model is the one that is given: the agent names no model and opens no
+    key. A reader that is given no model says that there is none, and the
+    words of it are none.
+    """
+
+    def _read(path: Path, model: Any = None, root: str = "", progress: Any = None) -> document.Document:
+        """The words of a picture, by the model that sees."""
+        try:
+            picture = path.read_bytes()
+        except OSError:
+            return document.Document("", [document.Notice(document.UNREADABLE, [], scan.NO_PICTURE, 1)])
+        kind = vision.KINDS.get(path.suffix.lower(), "image/png")
+        words, spent, why = vision.of(model, picture, kind, vision.READS)
+        notices = [document.Notice(document.UNREADABLE, [], why, 1)] if why else []
+        return document.Document(words, notices, spent)
+
+    return Reader(PICTURE, tuple(vision.KINDS), _read)
 
 
 def unregister(reader: Reader) -> None:

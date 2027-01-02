@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from rag_agent import ocr, scan, words
+from rag_agent import ocr, reread, scan, words
 from rag_agent.protocols import Usage
 
 EMBEDDED = "embedded"
@@ -36,6 +36,14 @@ GUESSED = "guessed"
 A guess is a word of the document: the reading does not change. But it may
 be a word that was never written, and the document says how many of them
 there are and where they stand (§7.3).
+"""
+
+REREAD = "reread"
+"""The notice of the places of the document that were read again by the door.
+
+The reader at the door reads the doubtful places of a page, and what it says
+is a guess: it stands beside the words of the document, and the document says
+that it is there and how much the reading cost (§7.3).
 """
 
 SENTENCE = "。！？；.!?;…"
@@ -106,6 +114,15 @@ class Document:
     beside it, so that the ruler can say whether the pages are right (§7.3).
     """
 
+    rereadings: list[reread.Reading] = field(default_factory=list)
+    """The words the reader at the door said about the doubtful places.
+
+    They are a reading of the pieces, not a reading of the document: the
+    words of the document are the words of the fast program, and the words of
+    the door stand beside them until the checks say which reading stays
+    (§7.3).
+    """
+
 
 def deeper(text: str) -> str:
     """The words of a document that is said inside the words of another one.
@@ -151,6 +168,14 @@ def notice_words(notice: Notice, language: str = "en") -> str:
         number of the pages says it in one.
         """
         text = words.text("guessed_notice", language).format(count=notice.count, pages=len(notice.pages))
+    elif notice.kind == REREAD:
+        """The places the reader at the door read again: how many of them.
+
+        The words of the door are guesses, and the document says that they
+        are there: they stand beside the words of the document, and the
+        checks have the last word on which reading stays (§7.3).
+        """
+        text = words.text("reread_notice", language).format(count=notice.count)
     elif notice.kind == EMBEDDED:
         """The file the document carries could not be read: it is not a page,
         and it is not a picture."""

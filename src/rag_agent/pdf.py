@@ -71,7 +71,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
-from rag_agent import document, ocr, scan, stream, table, vision
+from rag_agent import config, crop, document, ocr, reread, scan, stream, table, vision
 from rag_agent.protocols import Usage
 
 DEPTH = 1
@@ -2621,6 +2621,48 @@ def scans_of(path: Path | str) -> list[int]:
     return [page.number for page in pages if page.kind == scan.SCAN]
 
 
+def _reread_of(pages: list[_Page], path: Path, model: Any) -> tuple[list[reread.Reading], Usage]:
+    """The doubtful places of the pages, read again by the reader at the door.
+
+    The places are the words the OCR program was not sure of: they are the
+    words of the page that are worth another look. The pieces are cut out of
+    the page — with the words above and below them — and the model that sees
+    is asked about each of them.
+
+    The door asks about so many places and no more: the money of a thousand
+    questions is not a question the user meant to ask (§7.3).
+    """
+    doubts = [guess for page in pages for line in page.lines for guess in line.guesses]
+    doubts.sort(key=lambda guess: guess.confidence)
+    places = [crop.place_of(guess) for guess in doubts][: reread.LIMIT]
+    regions = [crop.with_neighbours(region) for region in crop.regions_of(places)]
+    readings: list[reread.Reading] = []
+    spent = Usage()
+    for region in regions:
+        if model is None:
+            """Nobody was asked: the place is said, and who would read it is said too."""
+            readings.append(
+                reread.Reading(
+                    region.page, region.left, region.top, region.width, region.height, "", Usage(), scan.NO_MODEL
+                )
+            )
+            continue
+        try:
+            picture = crop.picture_of(path, region.page, region)
+        except ocr.OcrError as error:
+            """The piece could not be drawn: the place is said, and nobody was asked."""
+            readings.append(
+                reread.Reading(
+                    region.page, region.left, region.top, region.width, region.height, "", Usage(), error.reason
+                )
+            )
+            continue
+        asked = reread.of_picture(model, region, picture)
+        readings.append(asked)
+        spent = spent + asked.spent
+    return readings, spent
+
+
 def read(
     path: Path | str,
     model: Any = None,
@@ -2662,6 +2704,11 @@ def read(
             if page.kind == scan.PICTURE:
                 """Nobody was asked: the page says who would read it."""
                 page.reason = scan.NO_MODEL
+    rereadings: list[reread.Reading] = []
+    if model is not None and config.reread():
+        """The door is open: the doubtful places are read again (§7.3)."""
+        rereadings, spent = _reread_of(pages, path, model)
+        usage = usage + spent
     body = _body_size([page for page in pages if page.kind == scan.TEXT]) or _most_lines(pages)
     _normalize(pages, body)
     text, titles = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
@@ -2673,6 +2720,13 @@ def read(
         where = sorted({guess.page for guess in guesses})
         letters = sum(document.letters_of(guess.text) for guess in guesses)
         notices.append(document.Notice(document.GUESSED, where, "", letters))
+    if rereadings:
+        """The places the reader at the door read again: they are said, and
+        they stand beside the words of the document (§7.3)."""
+        where = sorted({one.page for one in rereadings})
+        said = [one for one in rereadings if one.words]
+        why = next((one.why for one in rereadings if one.why), "")
+        notices.append(document.Notice(document.REREAD, where, why, len(said)))
     if fonts.unreadable:
         """The words a font could not say are not words: the document says so."""
         notices.append(document.Notice(document.UNREADABLE, [], scan.NO_FONT, fonts.unreadable))
@@ -2687,4 +2741,4 @@ def read(
         text = f"{text}\n\n### embedded\n\n{document.deeper(carried)}"
     if unreadable:
         notices.append(document.Notice(document.EMBEDDED, [], scan.NO_OBJECT, unreadable))
-    return document.Document(text, notices, usage + spent, guesses, titles)
+    return document.Document(text, notices, usage + spent, guesses, titles, rereadings)
