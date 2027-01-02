@@ -71,7 +71,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
 
-from rag_agent import config, crop, document, ocr, reread, scan, stream, table, vision
+from rag_agent import check, config, crop, document, ocr, reread, scan, stream, table, vision
 from rag_agent.protocols import Usage
 
 DEPTH = 1
@@ -344,6 +344,12 @@ class _Line:
 
     They are words of the document, and they say that they are guesses
     (§7.3): the region of them may be cut out of the page and read again."""
+
+    width: float = 0.0
+    """How wide the words of the line are, in points."""
+
+    top: float = 0.0
+    """The place of the line from the top of the page, in points."""
 
 
 @dataclass
@@ -1737,6 +1743,8 @@ def _line_of(line: ocr.Line) -> _Line:
         joined=text.replace(" ", ""),
         block=line.block,
         guesses=list(line.guesses),
+        width=line.width,
+        top=line.top,
     )
 
 
@@ -2621,6 +2629,26 @@ def scans_of(path: Path | str) -> list[int]:
     return [page.number for page in pages if page.kind == scan.SCAN]
 
 
+def _ocr_lines(page: _Page) -> list[ocr.Line]:
+    """The lines of a page, as the OCR program gave them.
+
+    The checks of the code want the lines of the program: the words of the
+    page are joined the way the page joins them, and the checks look at the
+    words as they were written.
+    """
+    return [
+        ocr.Line(
+            x=line.x,
+            y=line.y,
+            size=line.size,
+            text=line.text,
+            width=line.width,
+            top=line.top,
+        )
+        for line in page.lines
+    ]
+
+
 def _reread_of(pages: list[_Page], path: Path, model: Any) -> tuple[list[reread.Reading], Usage]:
     """The doubtful places of the pages, read again by the reader at the door.
 
@@ -2632,9 +2660,12 @@ def _reread_of(pages: list[_Page], path: Path, model: Any) -> tuple[list[reread.
     The door asks about so many places and no more: the money of a thousand
     questions is not a question the user meant to ask (§7.3).
     """
+    said = [doubt for page in pages for doubt in check.doubts_of(_ocr_lines(page), page.number)]
     doubts = [guess for page in pages for line in page.lines for guess in line.guesses]
     doubts.sort(key=lambda guess: guess.confidence)
-    places = [crop.place_of(guess) for guess in doubts][: reread.LIMIT]
+    places = [crop.place_of(doubt) for doubt in said]
+    places += [crop.place_of(guess) for guess in doubts]
+    places = places[: reread.LIMIT]
     regions = [crop.with_neighbours(region) for region in crop.regions_of(places)]
     readings: list[reread.Reading] = []
     spent = Usage()

@@ -98,3 +98,73 @@ def test_the_command_says_how_many_doubts_the_code_found(monkeypatch, capsys, tm
 
     out = capsys.readouterr().out
     assert "doubts the code found: 1" in out
+
+
+def test_a_letter_inside_a_number_is_a_doubt():
+    """The letter "l" is not the digit one: the words were read wrong."""
+    found = check.numbers_of([_line("The price was 1O00 yuan and nobody said so.")])
+
+    assert len(found) == 1
+    assert found[0].kind == check.NUMBER
+    assert found[0].words == "1O00"
+
+
+def test_a_comma_in_the_wrong_place_is_a_doubt():
+    """A comma that does not have three digits behind it is a comma in the wrong place."""
+    found = check.numbers_of([_line("The price was 1,23 yuan and nobody said so.")])
+
+    assert len(found) == 1
+    assert found[0].words == "1,23"
+
+
+def test_a_number_with_its_unit_is_not_a_doubt():
+    """A letter that is the unit behind the number is not a mistake."""
+    found = check.numbers_of([_line("The bag weighs 12kg and the road is 3km long.")])
+
+    assert found == []
+
+
+def test_a_number_that_is_written_well_is_not_a_doubt():
+    """The words of a price are the words of a price."""
+    found = check.numbers_of([_line("The price was 1,234.56 yuan, and it was 24% higher.")])
+
+    assert found == []
+
+
+def test_the_letters_of_the_book_are_not_numbers():
+    """The letters of a word are the letters of a word, not a number."""
+    found = check.numbers_of([_line("The A-share of the CEO of the 3G network was bought.")])
+
+    assert found == []
+
+
+def test_the_doubt_of_a_number_stands_where_the_line_stands():
+    """The doubt of a number is a place of the page."""
+    found = check.numbers_of([_line("The price was 1O00 yuan.")], 7)
+
+    assert found[0].page == 7
+    assert found[0].left == 10.0
+    assert found[0].top == 100.0
+
+
+def test_letters_where_the_digits_of_a_number_should_be_are_a_doubt():
+    """The unit says that a number is there, and the letter says it was not read."""
+    found = check.numbers_of([_line("年赚LOO万是一种什么样的体验")])
+
+    assert len(found) == 1
+    assert found[0].kind == check.NUMBER
+    assert found[0].words == "LOO万"
+
+
+def test_a_number_with_its_chinese_unit_is_not_a_doubt():
+    """The number and the unit that follows it are the words of the book."""
+    found = check.numbers_of([_line("年赚100万是一种什么样的体验")])
+
+    assert found == []
+
+
+def test_a_comma_of_a_list_is_not_a_doubt():
+    """A comma that has nothing behind it is the comma of a list."""
+    found = check.numbers_of([_line("The price was 414, because the road was long.")])
+
+    assert found == []

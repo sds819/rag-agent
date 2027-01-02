@@ -27,6 +27,9 @@ ARITHMETIC = "arithmetic"
 SHAPE = "shape"
 """The words of a line say a date or an hour that cannot be."""
 
+NUMBER = "number"
+"""The words of a line say a number whose shape is not the shape of a number."""
+
 TOLERANCE = 0.01
 """How far a sum may be from the sum that was said.
 
@@ -46,6 +49,58 @@ HOUR = re.compile(r"(?<!\d)(\d{1,2})\s*[:：]\s*(\d{2})(?!\d)")
 
 DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 """How many days a month has, from January on: a day is compared with the month it stands in."""
+
+TOKEN = re.compile(r"[0-9A-Za-z][0-9A-Za-z.,%]*")
+"""A run of digits and letters: the shape of a number is written in one of these."""
+
+COMMA = re.compile(r",(?=\d)(?!\d{3}(?!\d))")
+"""A comma that does not have three digits behind it: a comma in the wrong place.
+
+A comma that has nothing behind it is not a comma of a number: it is the
+comma of a list, and it does not say that a digit was read wrong.
+"""
+
+CHINESE_UNITS = ("万", "亿", "元", "块", "％", "‰")
+"""The units of a number that a Chinese book writes with them."""
+
+UNIT_AFTER = re.compile(r"([A-Za-z]+)[ \t]*([万亿])")
+"""A letter that stands where the digits of a number should be.
+
+The unit says that a number is there: the number is written with digits, and
+the letter means that a digit was not seen as a digit ("年赚LOO万" is
+"年赚100万" that was read wrong).
+"""
+
+UNITS = (
+    "%",
+    "‰",
+    "kg",
+    "km",
+    "cm",
+    "mm",
+    "mg",
+    "ml",
+    "g",
+    "m",
+    "k",
+    "b",
+    "t",
+    "hz",
+    "khz",
+    "mhz",
+    "ghz",
+    "v",
+    "w",
+    "kw",
+    "mw",
+    "l",
+)
+"""The units that may stand behind a number: the agent's own table.
+
+A letter that is a unit is not a mistake: a number is written with the unit
+that follows it, and the unit is a letter. The letters that are left, after
+the unit is taken off, are the digits the OCR program did not see as digits.
+"""
 
 
 @dataclass(frozen=True)
@@ -132,6 +187,51 @@ def shapes_of(lines: list[ocr.Line], page: int = 0) -> list[Doubt]:
     return found
 
 
+def numbers_of(lines: list[ocr.Line], page: int = 0) -> list[Doubt]:
+    """The lines that say a number whose shape is not the shape of a number.
+
+    A number is written with digits, with the marks of a number, and with the
+    unit that follows it. A letter inside a number is a digit that was not
+    seen as a digit — the letter "l" for the digit one, the letter "O" for
+    the digit zero — and a comma that does not have three digits behind it is
+    a comma in the wrong place.
+
+    The line is a place worth another look: the crop cuts it out, and the
+    reader at the door reads it (§7.3).
+    """
+    found: list[Doubt] = []
+    for line in lines:
+        for said in TOKEN.finditer(line.text):
+            token = said.group(0)
+            if not any(mark.isdigit() for mark in token):
+                """Not a number at all: the letters are the words of the book."""
+                continue
+            if COMMA.search(token):
+                found.append(_doubt(NUMBER, line, said.group(0), page))
+                continue
+            if _letters_of(token):
+                found.append(_doubt(NUMBER, line, said.group(0), page))
+        for said in UNIT_AFTER.finditer(line.text):
+            """The unit says that a number is there, and the letter says it was not read."""
+            found.append(_doubt(NUMBER, line, said.group(0), page))
+    return found
+
+
+def _letters_of(token: str) -> str:
+    """The letters of a number that are not the unit behind it.
+
+    The unit is taken off the end of the number: what is left is the letters
+    that have no business being there.
+    """
+    body = token
+    lowered = body.lower()
+    for unit in UNITS:
+        if lowered.endswith(unit) and len(body) > len(unit):
+            body = body[: -len(unit)]
+            break
+    return "".join(mark for mark in body if mark.isalpha())
+
+
 def doubts_of(lines: list[ocr.Line], page: int = 0) -> list[Doubt]:
     """The places of a page that the code does not believe.
 
@@ -139,7 +239,7 @@ def doubts_of(lines: list[ocr.Line], page: int = 0) -> list[Doubt]:
     between the ways it can be wrong, and the reader at the door is asked
     about all of them (§7.3).
     """
-    return arithmetics_of(lines, page) + shapes_of(lines, page)
+    return arithmetics_of(lines, page) + shapes_of(lines, page) + numbers_of(lines, page)
 
 
 def _doubt(kind: str, line: ocr.Line, words: str, page: int) -> Doubt:
