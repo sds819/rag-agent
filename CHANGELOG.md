@@ -3,6 +3,72 @@
 The versions of the agent, and what each of them brought. The house style of
 the commits is kept: `feat(agent)`, `fix(agent)`, `docs(agent)`.
 
+## 0.27.0 — the cut walks the tree, the ruler is in the house, one port speaks both languages
+
+**0.27.0 is published.** The version is numbered, the work is committed and
+the wheel is on PyPI.
+
+- **Where 0.27.0 came from.** The wheel and the sdist of 0.27.0 on PyPI were
+  built from the commit `410a5fc`, by the workflow, on its tag — every file of
+  the sdist and of the wheel is the copy of the file in that commit, byte for
+  byte (53 files each). That tag was removed afterwards, so 0.27.0 has no tag
+  of its own either.
+
+This version carries **M79–M122**: the page, the cut, and the ruler of the
+reading.
+
+**The page** (M79–M107, M121). The citations are links now: the mark in the
+answer opens the piece, the piece opens its neighbours and its section, and
+the original file is served behind them. The talk reads forwards, the question
+is a bubble on the left and the answer a bubble on the right, the documents of
+a turn stand at its end as one line per book, and the answer comes out word
+by word — the page is written while it is written. The documents page was
+rebuilt around the reader: a document is read in the background, the progress
+comes over a stream, the way in is one line, the write into the index happens
+behind a mask with a bar of its own, only the parts that changed are swapped,
+the messages stand in the middle of the screen, the list is paged, and a
+document can be deleted — its pieces leave the index with it, and a link that
+points at nothing is taken away by its name alone. And **one port speaks both
+languages** now: the language is the language of the request (the reader's
+button, then the reader's address, then the language the page was started
+with), the page starts in Chinese, and the address of a reader never leaves
+the machine — the house holds the networks of China itself.
+
+**The cut** (M108–M114). The boundaries fall on sentences, the tokens are
+counted by the encoding of the industry (`o200k_base` — the words of it live
+in the layer, so the count needs no key and no network), the cut walks the
+tree of the headings (a piece never crosses a heading), and the boundary
+falls where the two sides share the least words — the free half of the
+semantic cut. The parent of a piece is its section, and a parent that holds a
+marked piece does not go into the answer: one injection in a file does not
+cost the whole file its context. The size of a piece follows the level of its
+heading, and the paragraphs of a document follow each other. The finger
+print of the cut names all of this, so **the old collections are to be
+rebuilt**: `rag-agent ingest ... --collection NAME --replace`.
+
+**The ruler of the reading** (M115, M116, M120). The question "should a pdf
+be read by a layout model" was answered by taste; now it is answered by
+numbers. `eval/reading.yaml` says what each document has to look like after it
+was read — the titles, the tables, the sentences that have to survive, the
+letters, the paragraphs that may not end in the middle of a sentence — and
+`rag-agent reading --golden ... --corpus ... --check` measures any reader
+under one ruler: the house's own, or the markdown of another program. The CI
+runs it on every change. The paragraph is the layout and the sentence
+together, and the golden of a scan says the truth (the words of the book, not
+the mistakes of the OCR program).
+
+**The other readers** (M117–M119, M122). Docling, MinerU and Marker were
+measured under the same ruler: the best of them is five hundred times slower
+and none of them reads better — **they do not enter the core**. The two OCR
+programs were measured too: PaddleOCR reads the Chinese pages better (0.976 →
+0.999) and is seven times slower, so the core stays tesseract and Paddle is
+pinned at the door — the agent asks the program in the way it speaks (the TSV
+of tesseract, the json of paddle), and the one that answers is the one that
+reads. And the online reader was measured last: **MinerU's official API** wins
+one sentence of the scanned book (the door's Paddle wins it too), loses the
+two vector books, is slow, metered and will not take a book of 204 pages — so
+it does not enter the core either.
+
 ## 0.26.0 — the page is two columns: the rail and the talk
 
 **0.26.0 is published.** The version is numbered, the work is committed and
