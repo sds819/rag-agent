@@ -612,6 +612,12 @@ WORDS: dict[str, dict[str, str]] = {
         "en": ("words not read: {count} of them"),
         "zh": ("没有读出来的词：{count} 处"),
     },
+    "guessed_notice": {
+        "en": (
+            "guessed words: {count} letters on pages {pages}. the program was not sure of them, so they may be wrong"
+        ),
+        "zh": "猜出来的字：第 {pages} 页共 {count} 个。程序对它们没有把握，所以可能认错了",
+    },
     "ocr_notice": {
         "en": (
             "read by the OCR program {program}: pages {pages}. the words of them come from a picture, "

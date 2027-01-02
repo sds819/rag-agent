@@ -12,7 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from rag_agent import scan, words
+from rag_agent import ocr, scan, words
 from rag_agent.protocols import Usage
 
 EMBEDDED = "embedded"
@@ -28,6 +28,14 @@ UNREADABLE = "unreadable"
 Some words are codes and not letters: a font that does not say what its
 characters are. They are not words of the document, and the document says
 that they are missing — wrong words are worse than missing ones.
+"""
+
+GUESSED = "guessed"
+"""The notice of the words the OCR program was not sure of.
+
+A guess is a word of the document: the reading does not change. But it may
+be a word that was never written, and the document says how many of them
+there are and where they stand (§7.3).
 """
 
 SENTENCE = "。！？；.!?;…"
@@ -83,6 +91,14 @@ class Document:
     and the cost of a model without a price is unknown, not zero.
     """
 
+    guesses: list[ocr.Guess] = field(default_factory=list)
+    """The words the OCR program was not sure of.
+
+    They are words of the document and they stand where they were found: the
+    region of a guess may be cut out of the page and read again by somebody
+    else (§7.3).
+    """
+
 
 def deeper(text: str) -> str:
     """The words of a document that is said inside the words of another one.
@@ -101,6 +117,15 @@ def deeper(text: str) -> str:
     return re.sub(r"^(#{1,6}) ", push, text, flags=re.MULTILINE)
 
 
+def letters_of(text: str) -> int:
+    """How many letters a text has: the spaces do not count.
+
+    The reader and the ruler count the same way: the spaces of a reader are
+    not the letters of a document.
+    """
+    return sum(1 for char in text if not char.isspace())
+
+
 def notice_words(notice: Notice, language: str = "en") -> str:
     """The words of a notice: what was not read, and what would read it.
 
@@ -111,7 +136,15 @@ def notice_words(notice: Notice, language: str = "en") -> str:
     picture, and a picture is read by guessing.
     """
     pages = ", ".join(str(page) for page in notice.pages)
-    if notice.kind == EMBEDDED:
+    if notice.kind == GUESSED:
+        """The words the program was not sure of: how many, and on how many pages.
+
+        The pages themselves are not all said: a book of a hundred pages with
+        a guess on every one of them would say a hundred numbers, and the
+        number of the pages says it in one.
+        """
+        text = words.text("guessed_notice", language).format(count=notice.count, pages=len(notice.pages))
+    elif notice.kind == EMBEDDED:
         """The file the document carries could not be read: it is not a page,
         and it is not a picture."""
         text = words.text("embedded_notice", language).format(count=notice.count)

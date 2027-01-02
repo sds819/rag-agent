@@ -31,6 +31,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -71,6 +73,26 @@ CONFIDENCE = 30.0
 The program says how sure it is of every word it finds. A word it is not
 sure of is a guess, and a guess in the middle of a paragraph is a sentence
 that was never written.
+"""
+
+GATE = 0.75
+"""How sure the program must be of a word for the word to be sure of itself.
+
+The program counts from 0 to 100, the user counts in shares: three words out
+of four have to be sure of themselves. The words that are not sure of are
+kept — the reading does not change — but they are marked as guesses, and the
+document says which ones they are and where they stand (§7.3).
+
+The share is the user's: `config set ocr_confidence 0.75`. The default is
+the common one of the trade, and it has not been measured here (§16 R32).
+"""
+
+_FORCED: float | None = None
+"""The gate in force, when somebody forces it.
+
+The ruler measures the house's own standard and not the knob of the user: the
+number of the guessed letters of a document is a number of the house, and the
+knob of the user is not allowed to change the ruler.
 """
 
 ASCENDER = 0.72
@@ -137,6 +159,41 @@ class Word:
 
 
 @dataclass(frozen=True)
+class Guess:
+    """A word the program was not sure of: the word, and where it stands.
+
+    The place is the place of the page of the pdf, in points, and it is
+    measured from the top of the page: the crop of the region is made with
+    it, and the reader of the pdf puts the words back where they were.
+
+    The guess is a word of the document — the reading does not change — and
+    it says that it is a guess: a word the program was not sure of may be a
+    word that was never written (§7.3).
+    """
+
+    text: str
+    """The word the program found."""
+
+    confidence: float
+    """How sure the program was of it, from 0 to 100."""
+
+    page: int
+    """The page of the document the word stands on."""
+
+    left: float
+    """The place of the word, in points, from the left of the page."""
+
+    top: float
+    """The place of the word, in points, from the top of the page."""
+
+    width: float
+    """How wide the word is, in points."""
+
+    height: float
+    """How tall the word is, in points."""
+
+
+@dataclass(frozen=True)
 class Line:
     """A line of the page: the words that stand on one height, in points.
 
@@ -147,6 +204,9 @@ class Line:
     The block is the block of the layout the program found: a block is a
     paragraph of the page, and the program knows where one ends and the next
     begins even when the words of it stand at the same place.
+
+    The guesses are the words of the line the program was not sure of: they
+    are words of the document, and they are marked as guesses (§7.3).
     """
 
     x: float
@@ -154,6 +214,7 @@ class Line:
     size: float
     text: str
     block: int = 0
+    guesses: tuple[Guess, ...] = ()
 
 
 def available() -> bool:
@@ -209,6 +270,43 @@ def dpi() -> int:
         return DPI
 
 
+@contextmanager
+def forced(value: float | None) -> Iterator[None]:
+    """The gate in force for a while, and the gate of the user after it.
+
+    The ruler asks for the gate of the house: the number of the guessed
+    letters of a document is a number of the house, and the knob of the user
+    is not allowed to change the ruler.
+    """
+    global _FORCED
+    before = _FORCED
+    _FORCED = value
+    try:
+        yield
+    finally:
+        _FORCED = before
+
+
+def gate() -> float:
+    """How sure a word has to be of itself, in the count of the program (0 to 100).
+
+    The program says how sure it is of every word, from 0 to 100. The user
+    says in shares: `config set ocr_confidence 0.75`. A share that is not a
+    share is not pinned: the default is used, and the words of the book are
+    the words the program is sure of at three words out of four.
+    """
+    if _FORCED is not None:
+        return _FORCED
+    pinned = config.numbers().get("ocr_confidence")
+    try:
+        share = float(pinned) if pinned is not None else GATE
+    except (TypeError, ValueError):
+        share = GATE
+    if not 0.0 < share <= 1.0:
+        share = GATE
+    return share * 100.0
+
+
 def parse(text: str) -> list[Word]:
     """The words of the table of the program: the ones it is sure of.
 
@@ -242,7 +340,7 @@ def parse(text: str) -> list[Word]:
     return found
 
 
-def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
+def lines_of(words: list[Word], scale: float, height: float, page: int = 0) -> list[Line]:
     """The lines of the page: the words that stand on one height.
 
     The program says where every word stands in the picture, and the picture
@@ -253,11 +351,17 @@ def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
     The size of a line is the size of its tallest word: the ink of a letter
     is shorter than the letter, and the reader of the pdf compares the sizes
     of the words with each other.
+
+    The words the program was not sure of are kept in the line — a guess is
+    still a word — and they are marked: the guess says where it stands, so
+    that the region of it can be cut out of the page and read again by
+    somebody else (§7.3).
     """
     groups: dict[tuple[int, int, int], list[Word]] = {}
     for word in words:
         groups.setdefault((word.block, word.paragraph, word.line), []).append(word)
 
+    limit = gate()
     found: list[Line] = []
     for group in groups.values():
         found.append(
@@ -267,10 +371,34 @@ def lines_of(words: list[Word], scale: float, height: float) -> list[Line]:
                 size=max(word.height for word in group) / scale / ASCENDER,
                 text=" ".join(word.text for word in group),
                 block=group[0].block,
+                guesses=_guesses_of(group, scale, page, limit),
             )
         )
     found.sort(key=lambda line: line.y, reverse=True)
     return found
+
+
+def _guesses_of(group: list[Word], scale: float, page: int, limit: float) -> tuple[Guess, ...]:
+    """The words of the line the program was not sure of.
+
+    The words that are not sure of themselves are the guesses: they are
+    words of the document, and the document has to say that they are guesses
+    and where they stand (§7.3). Their place is in the points of the page,
+    from the top of it: the crop of the region is made with it.
+    """
+    return tuple(
+        Guess(
+            text=word.text,
+            confidence=word.confidence,
+            page=page,
+            left=word.left / scale,
+            top=word.top / scale,
+            width=word.width / scale,
+            height=word.height / scale,
+        )
+        for word in group
+        if word.confidence < limit
+    )
 
 
 def read(path: Path | str, number: int, dpi: int | None = None) -> list[Line]:
@@ -287,7 +415,7 @@ def read(path: Path | str, number: int, dpi: int | None = None) -> list[Line]:
     if not found:
         raise OcrError(scan.NO_PROGRAM, NOT_THERE.format(program=PROGRAM))
     picture, scale, height = _draw(path, number, DPI if dpi is None else dpi)
-    return lines_of(_run(picture, found), scale, height)
+    return lines_of(_run(picture, found), scale, height, number)
 
 
 def drawn(path: Path | str, number: int) -> bytes:

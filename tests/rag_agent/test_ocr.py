@@ -12,7 +12,7 @@ import importlib.util
 
 import pytest
 
-from rag_agent import document, loader, ocr, scan
+from rag_agent import config, document, loader, ocr, scan
 
 from .documents import pdf_placed
 from .programs import PAGE, SCALE, on_the_path, paddle_program, program, table, without_the_path
@@ -37,6 +37,61 @@ def test_the_words_of_the_table_are_the_ones_the_program_is_sure_of():
     assert [word.text for word in found] == ["Hello"]
     assert found[0].left == 100
     assert found[0].confidence == 95.0
+
+
+def test_the_words_the_program_is_not_sure_of_are_guesses():
+    """A word the program is not sure of is a word, and it is marked as one.
+
+    The reading does not change: the word is in the line. But it says that it
+    is a guess, and where it stands, so that the region of it may be cut out
+    of the page and read again (§7.3).
+    """
+    answer = (
+        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+        "5\t1\t1\t1\t1\t0\t100\t200\t60\t20\t95.0\tHello\n"
+        "5\t1\t1\t1\t1\t1\t170\t200\t60\t20\t40.0\tworld\n"
+    )
+
+    lines = ocr.lines_of(ocr.parse(answer), SCALE, PAGE[1], 3)
+
+    assert lines[0].text == "Hello world"
+    assert [guess.text for guess in lines[0].guesses] == ["world"]
+    assert lines[0].guesses[0].confidence == 40.0
+    assert lines[0].guesses[0].page == 3
+    assert lines[0].guesses[0].left == pytest.approx(170 / SCALE, abs=1)
+
+
+def test_a_word_the_program_is_sure_of_is_not_a_guess():
+    """The gate is a gate: the words above it are words and nothing more."""
+    words = ocr.parse(table([(70, 600, 20, "the words of the line")]))
+
+    lines = ocr.lines_of(words, SCALE, PAGE[1], 1)
+
+    assert lines[0].guesses == ()
+
+
+def test_the_gate_is_the_share_of_the_user(monkeypatch):
+    """The user pins the share of the words that have to be sure of themselves."""
+    assert ocr.gate() == pytest.approx(75.0)
+
+    monkeypatch.setattr(config, "numbers", lambda: {"ocr_confidence": 0.5})
+
+    assert ocr.gate() == pytest.approx(50.0)
+
+
+def test_a_share_that_is_not_a_share_is_not_pinned(monkeypatch):
+    """The file of the user does not get to break the reading of a scan."""
+    monkeypatch.setattr(config, "numbers", lambda: {"ocr_confidence": 7})
+
+    assert ocr.gate() == pytest.approx(75.0)
+
+
+def test_the_gate_of_the_ruler_is_the_gate_of_the_house():
+    """The ruler measures the house's standard, and the knob of the user comes back."""
+    with ocr.forced(50.0):
+        assert ocr.gate() == 50.0
+
+    assert ocr.gate() == pytest.approx(75.0)
 
 
 def test_the_words_of_a_line_are_one_line():
@@ -155,6 +210,31 @@ def test_a_scan_that_the_program_reads_is_a_page_of_the_document(tmp_path, monke
     assert "the words of the scan" in read.text
     assert read.notices[0].kind == scan.READ
     assert read.notices[0].pages == [1]
+
+
+def test_the_guessed_words_of_a_document_are_said(tmp_path, monkeypatch):
+    """The document says how many of its words are guesses, and where they are.
+
+    A guess is a word of the document — the reading does not change — but it
+    may be a word that was never written, and the user has to know which ones
+    (§7.3).
+    """
+    pytest.importorskip("pypdf")
+    program(tmp_path, table([(70, 600, 20, "the words of the scan", 1, 40.0)]))
+    on_the_path(monkeypatch, tmp_path)
+    path = tmp_path / "a.pdf"
+    path.write_bytes(pdf_placed([[]], pictures=[(0, 0, 0, 500, 700)]))
+
+    read = loader.read(path)
+
+    said = [notice for notice in read.notices if notice.kind == document.GUESSED]
+    assert said
+    assert said[0].pages == [1]
+    assert said[0].count == 17
+    assert len(read.guesses) == 5
+    assert {guess.page for guess in read.guesses} == {1}
+    assert "17" in document.notice_words(said[0], "en")
+    assert "17" in document.notice_words(said[0], "zh")
 
 
 def test_the_words_of_a_scan_are_joined_the_way_the_words_of_a_page_are(tmp_path, monkeypatch):

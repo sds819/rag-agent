@@ -415,7 +415,7 @@ def _ingest(args: Any, language: str) -> int:
             return 4
     if notices:
         """The pages that were not read are said: a page of a scan has no words."""
-        guessed_kinds = (scan.READ, scan.SEEN)
+        guessed_kinds = (scan.READ, scan.SEEN, document.GUESSED)
         unread = [(path, notice) for path, notice in notices if notice.kind not in guessed_kinds]
         guessed = [(path, notice) for path, notice in notices if notice.kind in guessed_kinds]
         if unread:
@@ -930,7 +930,7 @@ def _config_command(args: Any, language: str) -> int:
     print(words.text("the_knobs", language))
     for name, entry in shown["knobs"].items():
         value = entry["value"]
-        print(f"  {name:<10} {_knob_text(value)}  ({entry['source']})")
+        print(f"  {name:<14} {_knob_text(value)}  ({entry['source']})")
     return 0
 
 
@@ -942,6 +942,7 @@ def _knob_defaults() -> dict[str, Any]:
         "weights": None,
         "mmr_lambda": fusion.LAMBDA,
         "ocr_dpi": ocr.DPI,
+        "ocr_confidence": ocr.GATE,
     }
 
 
@@ -1038,6 +1039,12 @@ def _number_is_sane(name: str, value: str) -> bool:
         """The dots of a page: too few and the page has no words in it."""
         try:
             return 72 <= int(value) <= 600
+        except ValueError:
+            return False
+    if name == "ocr_confidence":
+        """The share of the words that have to be sure of themselves."""
+        try:
+            return 0.0 < float(value) <= 1.0
         except ValueError:
             return False
     return False

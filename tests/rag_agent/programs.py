@@ -32,17 +32,22 @@ def table(lines: list[tuple[float, float, float, str] | tuple[float, float, floa
     stand together. A line may say which block of the layout it stands in:
     the block is a paragraph of the page, and the program knows where one
     ends and the next begins.
+
+    A line may say how sure the program is of it: the confidence of a line
+    is the confidence of its words, and a word the program is not sure of is
+    a guess (§7.3).
     """
     rows = ["level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"]
     for number, line in enumerate(lines):
         x, y, size, text = line[:4]
         block = line[4] if len(line) > 4 else 1
+        sure = line[5] if len(line) > 5 else 95.0
         left = round(x * SCALE)
         bottom = round((PAGE[1] - y) * SCALE)
         height = round(size * ocr.ASCENDER * SCALE)
         for piece in text.split(" "):
             rows.append(
-                f"5\t1\t{block}\t1\t{number}\t{len(rows)}\t{left}\t{bottom - height}\t60\t{height}\t95.0\t{piece}"
+                f"5\t1\t{block}\t1\t{number}\t{len(rows)}\t{left}\t{bottom - height}\t60\t{height}\t{sure}\t{piece}"
             )
             left += 60
     return "\n".join(rows) + "\n"

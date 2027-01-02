@@ -54,16 +54,17 @@ user pins one here, and the user wins; nobody pins one, and the model that
 writes the answer compresses the talk too.
 """
 
-KNOBS = ("top_k", "top_n", "weights", "mmr_lambda", "ocr_dpi")
+KNOBS = ("top_k", "top_n", "weights", "mmr_lambda", "ocr_dpi", "ocr_confidence")
 """The numbers the user may pin.
 
 The defaults are good; a different corpus, or a different question, may want
 another. The numbers are written in the file of the user, and the commands
 read them before their own defaults: the user wins, as with the roles.
 
-The numbers of the search are the first four; the last one is the way a
-page of a picture is drawn — the dots an inch of it is worth — and the
-program of the machine reads the dots.
+The numbers of the search are the first four; the fifth is the way a page of
+a picture is drawn — the dots an inch of it is worth — and the program of the
+machine reads the dots; the sixth is the share of the words that have to be
+sure of themselves, and the words that are not are marked as guesses (§7.3).
 """
 
 PROGRAMS = ("ocr_program",)
@@ -288,6 +289,16 @@ def numbers() -> dict[str, Any]:
             """A page that is drawn with too few dots has no words in it, and
             one that is drawn with too many is a picture of nothing but dust."""
             out["ocr_dpi"] = value
+    raw = str(written.get("ocr_confidence") or "").strip()
+    if raw:
+        try:
+            value = float(raw)
+        except ValueError:
+            value = 0.0
+        if 0.0 < value <= 1.0:
+            """A share of the words that have to be sure of themselves: a share
+            that is not a share is not pinned, and the default is used."""
+            out["ocr_confidence"] = value
     return out
 
 

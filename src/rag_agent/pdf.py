@@ -339,6 +339,11 @@ class _Line:
     """The block of the layout the line stands in: the OCR program says where
     one block ends and the next begins, and a block is a paragraph of a
     scan. It is zero when nobody said."""
+    guesses: list[ocr.Guess] = field(default_factory=list)
+    """The words of the line the OCR program was not sure of.
+
+    They are words of the document, and they say that they are guesses
+    (§7.3): the region of them may be cut out of the page and read again."""
 
 
 @dataclass
@@ -1731,6 +1736,7 @@ def _line_of(line: ocr.Line) -> _Line:
         text=text,
         joined=text.replace(" ", ""),
         block=line.block,
+        guesses=list(line.guesses),
     )
 
 
@@ -2621,6 +2627,13 @@ def read(
     _normalize(pages, body)
     text = _markdown(pages, body, _gap_of(pages, body), _levels(pages, body))
     notices = _notices_of(pages)
+    guesses = [guess for page in pages for line in page.lines for guess in line.guesses]
+    if guesses:
+        """The words the program was not sure of: they are said, and where they
+        stand is kept, so that the region of them may be read again (§7.3)."""
+        where = sorted({guess.page for guess in guesses})
+        letters = sum(document.letters_of(guess.text) for guess in guesses)
+        notices.append(document.Notice(document.GUESSED, where, "", letters))
     if fonts.unreadable:
         """The words a font could not say are not words: the document says so."""
         notices.append(document.Notice(document.UNREADABLE, [], scan.NO_FONT, fonts.unreadable))
@@ -2635,4 +2648,4 @@ def read(
         text = f"{text}\n\n### embedded\n\n{document.deeper(carried)}"
     if unreadable:
         notices.append(document.Notice(document.EMBEDDED, [], scan.NO_OBJECT, unreadable))
-    return document.Document(text, notices, usage + spent)
+    return document.Document(text, notices, usage + spent, guesses)
