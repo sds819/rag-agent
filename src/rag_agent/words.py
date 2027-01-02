@@ -478,6 +478,22 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the pieces are written to {folder}",
         "zh": "这些块写到了 {folder}",
     },
+    "the_door_is_opened": {
+        "en": "ask the model that sees about the pieces (it costs money)",
+        "zh": "让看图的模型再看一遍那些块（要花钱）",
+    },
+    "what_the_model_that_sees_said": {
+        "en": "what the model that sees said of the pieces:",
+        "zh": "看图的模型对那些块说了什么：",
+    },
+    "the_money_of_the_reading": {
+        "en": "the money of the reading",
+        "zh": "这一遍读的钱",
+    },
+    "the_money_of_the_reading_is_unknown": {
+        "en": "the money of the reading is unknown: the model has no price",
+        "zh": "这一遍读的钱是未知的：这个模型没有价",
+    },
     "the_sentences_that_stayed": {
         "en": "sentences",
         "zh": "句子还在",
@@ -749,6 +765,10 @@ WORDS: dict[str, dict[str, str]] = {
     "reason_no_font": {
         "en": "the reason: a font of the document did not say what its characters are",
         "zh": "原因：文档里的一个字体没说它的字符是什么",
+    },
+    "reason_no_reader": {
+        "en": "the reason: there is no reader of the pictures: the door is shut",
+        "zh": "原因：没有读图的读者：门是关着的",
     },
     "can_do": {
         "en": "can do",

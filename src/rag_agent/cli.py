@@ -34,6 +34,7 @@ from rag_agent import (
     evaluate,
     fusion,
     index,
+    loader,
     mcp,
     memory,
     migrate,
@@ -41,6 +42,7 @@ from rag_agent import (
     pdf,
     reading,
     report,
+    reread,
     scan,
     suites,
     words,
@@ -207,6 +209,7 @@ def _parser() -> argparse.ArgumentParser:
     again.add_argument("document", help=words.text("the_document_to_read_again"))
     again.add_argument("--pages", default="", help=words.text("the_pages_to_read"))
     again.add_argument("--crops", default="", help=words.text("the_folder_the_pieces_are_written_to"))
+    again.add_argument("--see", action="store_true", help=words.text("the_door_is_opened"))
 
     return parser
 
@@ -1182,7 +1185,10 @@ def _reread(args: Any, language: str) -> int:
     word is read in the company of the words around it (§7.3).
 
     The pieces are pictures: they are written out, and a reader at the door
-    may be asked about them later. Nothing here costs money.
+    may be asked about them. Without the flag nothing costs money; with it
+    the door is opened, the model that sees is asked about every piece, and
+    the money of the asking is said. The words it says are guesses, and
+    they do not replace the words of the document (§7.3).
     """
     path = Path(args.document)
     if not path.exists():
@@ -1218,14 +1224,64 @@ def _reread(args: Any, language: str) -> int:
     pieces = [crop.with_neighbours(region) for region in regions]
     print(words.text("the_doubtful_places", language).format(count=len(places), pages=len(pages)))
     print(words.text("the_pieces_of_the_places", language).format(count=len(pieces)))
-    if args.crops:
-        folder = Path(args.crops)
-        folder.mkdir(parents=True, exist_ok=True)
-        for number, piece in enumerate(pieces, start=1):
-            picture = crop.picture_of(path, piece.page, piece)
-            (folder / f"page-{piece.page}-{number:03d}.png").write_bytes(picture)
-        print(words.text("the_pieces_are_written", language).format(folder=folder))
+    with _room(args.crops) as folder:
+        written = _pieces_written(path, pieces, folder)
+        if args.crops:
+            print(words.text("the_pieces_are_written", language).format(folder=folder))
+        if args.see:
+            _ask_the_door(written, language)
     return 0
+
+
+@contextlib.contextmanager
+def _room(given: str) -> Any:
+    """The folder the pieces are written to: the one of the user, or one of ours.
+
+    The room of ours is a room of the machine: it is gone when the command is
+    done, and the pieces that were in it are gone with it.
+    """
+    if given:
+        folder = Path(given)
+        folder.mkdir(parents=True, exist_ok=True)
+        yield folder
+        return
+    with tempfile.TemporaryDirectory() as room:
+        yield Path(room)
+
+
+def _pieces_written(path: Path, pieces: list[crop.Region], folder: Path) -> list[tuple[Path, crop.Region]]:
+    """The pictures of the pieces, written out: the file of each, and where it stands."""
+    written: list[tuple[Path, crop.Region]] = []
+    for number, piece in enumerate(pieces, start=1):
+        picture = crop.picture_of(path, piece.page, piece)
+        target = folder / f"page-{piece.page}-{number:03d}.png"
+        target.write_bytes(picture)
+        written.append((target, piece))
+    return written
+
+
+def _ask_the_door(written: list[tuple[Path, crop.Region]], language: str) -> None:
+    """The reader at the door is asked about the pieces: the words, and the money.
+
+    The reader of the user comes first: the user may have a reader of the
+    pictures of their own. The model that sees is the one of the house, and
+    the user may pin another one.
+    """
+    model = _models().vision_model()
+    chosen = loader.reader_of("a.png") or reread.reader()
+    readings = reread.of(model, written, chosen)
+    print(words.text("what_the_model_that_sees_said", language))
+    print(reread.table(readings, language))
+    spent = reread.spent_of(readings)
+    if spent.priced:
+        print(
+            f"{words.text('the_money_of_the_reading', language)}: {spent.cost or 0.0:.6f}"
+            f"   {words.text('tokens', language)}: {spent.tokens}"
+        )
+    else:
+        print(
+            f"{words.text('the_money_of_the_reading_is_unknown', language)}   {words.text('tokens', language)}: {spent.tokens}"
+        )
 
 
 def _pages_wanted(given: str) -> list[int]:

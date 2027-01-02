@@ -250,19 +250,22 @@ def prepare(picture: bytes, mime: str = "image/png") -> tuple[bytes, str, str]:
         return b"", "", scan.NO_PICTURE
 
 
-def ask(model: Any, picture: bytes, mime: str = "image/png") -> tuple[str, Usage]:
+def ask(model: Any, picture: bytes, mime: str = "image/png", prompt: str = PROMPT) -> tuple[str, Usage]:
     """The model that sees is asked what is in the picture.
 
     The picture goes into the message as the picture it is: the bytes of it,
     written the way a face of the OpenAI protocol wants them. The answer is
     the words of the picture, and what the call cost.
+
+    The question is the one of the house, unless another one is given: a
+    piece of a page is not described, it is read (§7.3).
     """
     url = f"data:{mime};base64," + base64.b64encode(picture).decode("ascii")
     messages = [
         {
             "role": "user",
             "content": [
-                {"type": "text", "text": PROMPT},
+                {"type": "text", "text": prompt},
                 {"type": "image_url", "image_url": {"url": url}},
             ],
         }
@@ -274,7 +277,7 @@ def ask(model: Any, picture: bytes, mime: str = "image/png") -> tuple[str, Usage
     return clean(text), usage
 
 
-def of(model: Any, picture: bytes, mime: str = "") -> tuple[str, Usage, str]:
+def of(model: Any, picture: bytes, mime: str = "", prompt: str = PROMPT) -> tuple[str, Usage, str]:
     """The words of a picture, and the reason when there are none.
 
     The model that sees is asked about the picture, and what it says are the
@@ -290,7 +293,7 @@ def of(model: Any, picture: bytes, mime: str = "") -> tuple[str, Usage, str]:
     if not ready:
         return "", Usage(), why
     try:
-        words, spent = ask(model, ready, kind)
+        words, spent = ask(model, ready, kind, prompt)
     except VisionError as error:
         return "", Usage(), error.reason
     if not words:
