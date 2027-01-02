@@ -98,13 +98,12 @@ The embedding is asked in the OpenAI protocol and the rerank on the face of the
 vendor, so the two names of the same key are both wanted.
 
 The mode of an entry is what makes it a role: `mode: embedding`, `mode: rerank`,
-`mode: vision`, and everything else chats. An entry without a mode chats.
+and everything else chats. An entry without a mode chats.
 
-The role `vision` is the one the layer does not know: the layer reads three
-modes and drops the others, so the agent reads the file of the layer once more,
-for that one field only. An entry with `mode: vision` is a model that looks at
-a picture — the agent asks it with a picture in the message, and what it says
-becomes words of the document.
+There are three roles: the embedding, the rerank and the chat. The reading of
+a document asks for none of them — **the parsing is free** (the OCR program of
+the machine reads the scans, the agent reads the layout itself), so there is no
+fourth role for the pictures of a document.
 
 The agent's own file, `~/.rag-agent/settings.yaml`, pins the roles when the
 registry holds more than one of them:
@@ -113,7 +112,6 @@ registry holds more than one of them:
 embedding: embed
 rerank: rerank
 chat: chat
-vision: vision
 ```
 
 Check what the agent sees:
@@ -442,8 +440,9 @@ says that it is there, and where: `[image (page 12)]` for a pdf, `[image]` and
 not paragraphs: they do not become pieces of their own.
 
 Every page is judged before it is read, and then routed: a **scan** (almost no
-words, and a picture that covers the page) goes to the OCR program, and a
-**figure** inside a page of words goes to the role `vision` of the registry.
+words, and a picture that covers the page) goes to the OCR program of the
+machine, and a **figure** inside a page of words stays a figure — **nobody
+looks at it**, so it costs nothing.
 
 The scan is read: the page is drawn (the extra `rag-agent-lite[scan]` brings
 the rasterizer), and the program `tesseract` of the machine reads the drawing
