@@ -11,6 +11,7 @@ rag-agent web                the page that asks
 rag-agent migrate            bring an index of the old shape into a new one
 rag-agent reading            measure the reading of the documents
 rag-agent agree DOCUMENT     let the two readers read the same page
+rag-agent reread DOCUMENT    cut the doubtful places out of the pages
 """
 
 from __future__ import annotations
@@ -28,6 +29,7 @@ from rag_agent import (
     agree,
     compat,
     config,
+    crop,
     document,
     evaluate,
     fusion,
@@ -200,6 +202,11 @@ def _parser() -> argparse.ArgumentParser:
     quarrel.add_argument("document", help=words.text("the_document_to_read_twice"))
     quarrel.add_argument("--pages", default="", help=words.text("the_pages_to_read"))
     quarrel.add_argument("--json", default="", help="the file the places are written to")
+
+    again = sub.add_parser("reread", help=words.text("reread"))
+    again.add_argument("document", help=words.text("the_document_to_read_again"))
+    again.add_argument("--pages", default="", help=words.text("the_pages_to_read"))
+    again.add_argument("--crops", default="", help=words.text("the_folder_the_pieces_are_written_to"))
 
     return parser
 
@@ -1166,6 +1173,61 @@ def _agree(args: Any, language: str) -> int:
     return 0
 
 
+def _reread(args: Any, language: str) -> int:
+    """The doubtful places of a document, cut out of the pages they stand on.
+
+    The places are the words a program was not sure of and the words two
+    readers do not say the same thing. The places that stand close together
+    are one piece, and every piece carries the words above and below it: a
+    word is read in the company of the words around it (§7.3).
+
+    The pieces are pictures: they are written out, and a reader at the door
+    may be asked about them later. Nothing here costs money.
+    """
+    path = Path(args.document)
+    if not path.exists():
+        print(words.text("the_file_is_not_there", language).format(name=path.name))
+        return 1
+    try:
+        scans = pdf.scans_of(path)
+    except pdf.PdfError as error:
+        print(str(error))
+        return 1
+    if not scans:
+        print(words.text("the_document_has_no_scans", language))
+        return 1
+    wanted = _pages_wanted(args.pages)
+    pages = [number for number in wanted if number in scans] if wanted else scans
+    if not pages:
+        print(words.text("the_document_has_no_scans", language))
+        return 1
+    places: list[crop.Place] = []
+    regions: list[crop.Region] = []
+    for number in pages:
+        readings = ocr.readings_of(path, number, ocr.dpi())
+        one = readings[0][1] if readings else []
+        other = readings[1][1] if len(readings) > 1 else []
+        found = crop.suspects_of(one, other, number)
+        places.extend(found)
+        regions.extend(crop.regions_of(found))
+        print(
+            words.text("reading_the_page", language).format(name=path.name, done=number, total=len(pages)),
+            file=sys.stderr,
+            flush=True,
+        )
+    pieces = [crop.with_neighbours(region) for region in regions]
+    print(words.text("the_doubtful_places", language).format(count=len(places), pages=len(pages)))
+    print(words.text("the_pieces_of_the_places", language).format(count=len(pieces)))
+    if args.crops:
+        folder = Path(args.crops)
+        folder.mkdir(parents=True, exist_ok=True)
+        for number, piece in enumerate(pieces, start=1):
+            picture = crop.picture_of(path, piece.page, piece)
+            (folder / f"page-{piece.page}-{number:03d}.png").write_bytes(picture)
+        print(words.text("the_pieces_are_written", language).format(folder=folder))
+    return 0
+
+
 def _pages_wanted(given: str) -> list[int]:
     """The pages the user asked for: a number, a range, or a list of them.
 
@@ -1600,6 +1662,8 @@ def main(argv: list[str] | None = None) -> int:
         return _reading(args, language)
     if args.command == "agree":
         return _agree(args, language)
+    if args.command == "reread":
+        return _reread(args, language)
     if args.command == "web":
         from rag_agent import web
 

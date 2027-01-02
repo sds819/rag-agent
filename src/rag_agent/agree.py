@@ -78,6 +78,9 @@ def of_lines(one: list[ocr.Line], other: list[ocr.Line], page: int = 1) -> list[
     The two readings are put side by side and their letters are compared one
     after the other: the two programs do not cut a page the same way, and
     the letters are what both of them found.
+
+    The number of the page is not a quarrel: it is not a word of the
+    document, and the two readers do not always see it.
     """
     mine = _letters(one)
     theirs = _letters(other)
@@ -86,7 +89,10 @@ def of_lines(one: list[ocr.Line], other: list[ocr.Line], page: int = 1) -> list[
     for tag, first, last, other_first, other_last in matcher.get_opcodes():
         if tag == "equal":
             continue
-        found.append(_place_of(page, mine[first:last], theirs[other_first:other_last]))
+        place = _place_of(page, mine[first:last], theirs[other_first:other_last])
+        if _is_stamp(place, [one, other]):
+            continue
+        found.append(place)
     return found
 
 
@@ -106,9 +112,7 @@ def of_page(path: Path | str, number: int, dpi: int | None = None) -> Comparison
         """A program that read nothing of the page has nothing to say about
         it: the page it did not read is not a place where two disagree."""
         return Comparison(number, programs, ())
-    lines = [one, other]
-    found = [place for place in of_lines(one, other, number) if not _is_stamp(place, lines)]
-    return Comparison(number, programs, tuple(found))
+    return Comparison(number, programs, tuple(of_lines(one, other, number)))
 
 
 def _is_stamp(place: Disagreement, readings: list[list[ocr.Line]]) -> bool:

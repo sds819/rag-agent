@@ -454,6 +454,30 @@ WORDS: dict[str, dict[str, str]] = {
         "en": "the two readers do not say the same thing in {count} places on {pages} pages",
         "zh": "两个读法在 {pages} 页里有 {count} 处说不一",
     },
+    "reread": {
+        "en": "cut the doubtful places out of the pages",
+        "zh": "把可疑的地方从页上切下来",
+    },
+    "the_document_to_read_again": {
+        "en": "the document to read again",
+        "zh": "要再读一遍的文档",
+    },
+    "the_folder_the_pieces_are_written_to": {
+        "en": "the folder the pieces are written to",
+        "zh": "写这些块的文件夹",
+    },
+    "the_doubtful_places": {
+        "en": "the doubtful places: {count} on {pages} pages",
+        "zh": "可疑的地方：{pages} 页里有 {count} 处",
+    },
+    "the_pieces_of_the_places": {
+        "en": "the pieces the places make: {count}",
+        "zh": "这些地方切成的块：{count} 块",
+    },
+    "the_pieces_are_written": {
+        "en": "the pieces are written to {folder}",
+        "zh": "这些块写到了 {folder}",
+    },
     "the_sentences_that_stayed": {
         "en": "sentences",
         "zh": "句子还在",
