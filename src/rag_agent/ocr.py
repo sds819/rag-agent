@@ -95,6 +95,14 @@ number of the guessed letters of a document is a number of the house, and the
 knob of the user is not allowed to change the ruler.
 """
 
+_TONGUE: dict[str, str] = {}
+"""The tongue of every program of the machine that has answered.
+
+The program of the machine is asked in the ways the agent knows, and the
+way that answers is the way the program speaks. A program that has spoken
+once is asked in that way first, and the other ways are asked after it.
+"""
+
 ASCENDER = 0.72
 """How much of a letter the ink of it is: the rest of it stands below."""
 
@@ -548,14 +556,32 @@ def _run(picture: bytes, found: str = "") -> list[Word]:
         raise OcrError(scan.NO_PROGRAM, NOT_THERE.format(program=PROGRAM))
 
     reason = ""
-    for dialect in DIALECTS:
+    for dialect in _tongues_of(program_path):
         try:
             if dialect == "tesseract":
-                return _tesseract(picture, program_path)
-            return _paddle(picture, program_path)
+                words = _tesseract(picture, program_path)
+            else:
+                words = _paddle(picture, program_path)
         except _NoAnswer as error:
             reason = reason or str(error)
+            continue
+        _TONGUE[program_path] = dialect
+        return words
     raise OcrError(scan.NO_ANSWER, f"the OCR program {program_path} did not answer: {reason}")
+
+
+def _tongues_of(program_path: str) -> list[str]:
+    """The ways a program of the machine is asked: the one it speaks first.
+
+    A program that has answered once is asked in that way first: the
+    program of paddle loads its models before it looks at the page, and
+    asking it in the tongue of tesseract buys the load of the models and
+    nothing else.
+    """
+    known = _TONGUE.get(program_path, "")
+    if not known:
+        return list(DIALECTS)
+    return [known] + [one for one in DIALECTS if one != known]
 
 
 class _NoAnswer(RuntimeError):

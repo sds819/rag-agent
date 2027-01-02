@@ -479,3 +479,30 @@ def test_the_reader_of_a_scan_is_its_own_module():
     assert ocr.PROGRAM == "tesseract"
     assert ocr.EXTRA == "pip install 'rag-agent-lite[scan]'"
     assert issubclass(ocr.OcrError, RuntimeError)
+
+
+def test_the_program_of_the_machine_is_asked_in_the_tongue_it_speaks(monkeypatch):
+    """A program that has answered once is asked in that way first.
+
+    The program of paddle loads its models before it looks at the page:
+    asking it in the tongue of tesseract buys the load of the models and
+    nothing else.
+    """
+    asked: list[str] = []
+
+    def _no_answer(picture: bytes, program_path: str) -> list[ocr.Word]:
+        asked.append("tesseract")
+        raise ocr._NoAnswer("the program did not answer")
+
+    def _answer(picture: bytes, program_path: str) -> list[ocr.Word]:
+        asked.append("paddle")
+        return [ocr.Word("a", 0.0, 0.0, 1.0, 1.0, 90.0)]
+
+    monkeypatch.setattr(ocr, "_tesseract", _no_answer)
+    monkeypatch.setattr(ocr, "_paddle", _answer)
+    ocr._TONGUE.clear()
+
+    assert ocr._run(b"", "/bin/program")
+    assert ocr._run(b"", "/bin/program")
+
+    assert asked == ["tesseract", "paddle", "paddle"]
